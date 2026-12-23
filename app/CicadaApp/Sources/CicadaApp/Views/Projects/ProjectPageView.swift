@@ -40,6 +40,9 @@ struct ProjectPageView: View {
     @State private var eventsShown = Self.eventsAtOnce
     @State private var addingInfluence = false
     @State private var addingPage = false
+    @State private var taken: [ProjectMemories.Taken] = []
+    /// The one group of memories the person asked for whole.
+    @State var memoryGroup: ProjectMemoryGroup?
     @FocusState private var pageFocused: Bool
     @FocusState private var logFocused: Bool
     @FocusState private var nameFocused: Bool
@@ -69,7 +72,7 @@ struct ProjectPageView: View {
                 let fresh = isEmpty(t, work)
                 summary(t)
                 if !fresh {
-                    TextTabs(tabs: tabs(t, work), selection: Binding(get: { tab }, set: { new in
+                    TextTabs(tabs: tabs(t, work), selection: Binding(get: { shownTab }, set: { new in
                         if let new { show(new) }
                     }), large: true)
                         .padding(.leading, gutter - CicadaTheme.scaled(12))
@@ -81,7 +84,7 @@ struct ProjectPageView: View {
                             if fresh {
                                 emptyPage(t)
                             } else {
-                                switch tab {
+                                switch shownTab {
                                 case .now: nowTab(t, work)
                                 case .work: workTab(t, work)
                                 case .plan: planTab(t)
@@ -94,7 +97,7 @@ struct ProjectPageView: View {
                         .padding(.top, CicadaTheme.scaled(18))
                         .padding(.bottom, CicadaTheme.scaled(72))
                     }
-                    .id(tab)
+                    .id(shownTab)
                     .onChange(of: cursor) { _, id in
                         if let id { Instant.run { proxy.scrollTo(id) } }
                     }
@@ -141,11 +144,18 @@ struct ProjectPageView: View {
 
     // MARK: - Moving around (never animated: DR-60)
 
+    private var finished: Bool { cache.display(projectId)?.project.finishedOn != nil }
+
+    /// A finished project has no Now: it opens on what was done (ruling 119).
+    private var shownTab: ProjectPageTab { finished && tab == .now ? .work : tab }
+
     private func show(_ new: ProjectPageTab) {
         Instant.run {
             tab = new
             day = nil
             cursor = nil
+            taken = []
+            memoryGroup = nil
         }
     }
 
@@ -156,10 +166,15 @@ struct ProjectPageView: View {
         }
     }
 
-    /// DR-28 — Esc closes the rightmost open thing first; then the day, then the project.
+    /// DR-28 — Esc closes the rightmost open thing first; then the day or the one group, then the project.
     private func back() {
         if pickingCalendars { pickingCalendars = false; return }
-        if day != nil, !provenance.isPresented, openCard == nil, openItemId == nil { pick(nil) } else { onEscape() }
+        guard !provenance.isPresented, openCard == nil, openItemId == nil else { return onEscape() }
+        if day != nil { pick(nil) } else if memoryGroup != nil { show(group: nil) } else { onEscape() }
+    }
+
+    private func show(group: ProjectMemoryGroup?) {
+        Instant.run { memoryGroup = group; taken = [] }
     }
 
     private func pressed(_ key: KeyEquivalent) -> Bool {
@@ -168,21 +183,21 @@ struct ProjectPageView: View {
         switch key {
         case "l":
             guard !blocked else { return false }
-            if tab != .now && tab != .work { show(.now) }
+            if shownTab != .now && shownTab != .work { show(.now) }
             startLogging()
         case "m":
-            guard !blocked else { return false }
+            guard !blocked, !finished else { return false }
             if tab != .now && tab != .plan { show(.now) }
             goalRequest += 1
         case .leftArrow, .rightArrow:
-            guard tab == .now || tab == .work, let last = strip(t, cache.displayWork(projectId)).squares.last?.day,
+            guard !finished, tab == .now || tab == .work, let last = strip(t, cache.displayWork(projectId)).squares.last?.day,
                   let first = strip(t, cache.displayWork(projectId)).squares.first?.day else { return false }
             let next = day.map { $0.adding(key == .leftArrow ? -1 : 1) } ?? today
             guard next >= first, next <= last else { return true }
             Instant.run { day = next; cursor = nil }
         case .upArrow, .downArrow:
             let ids = shownRows().map(\.id)
-            guard tab == .now || tab == .work, !ids.isEmpty else { return false }
+            guard shownTab == .now || shownTab == .work, !ids.isEmpty else { return false }
             let at = cursor.flatMap(ids.firstIndex) ?? (key == .downArrow ? -1 : ids.count)
             cursor = ids[min(max(at + (key == .downArrow ? 1 : -1), 0), ids.count - 1)]
         case .return:
@@ -218,6 +233,11 @@ struct ProjectPageView: View {
                     Button(Copy.Projects.openCard) { openEntity(projectId) }
                     if let t, t.project.mine {
                         Divider()
+                        Button(t.project.finishedOn == nil ? Copy.ProjectPages.markFinished : Copy.ProjectPages.reopen) {
+                            let day = t.project.finishedOn == nil ? today.description : nil
+                            Task { await change(.finish(id: projectId, day: day)) }
+                        }
+                        .disabled(blocked)
                         Button(Copy.ProjectsMine.removeFromMine) {
                             Task { if await change(.dismiss(id: projectId))?.retyped == true { onClose() } }
                         }
@@ -263,15 +283,19 @@ struct ProjectPageView: View {
     @ViewBuilder
     private func summary(_ t: ProjectTimeline) -> some View {
         // A page nobody described answers with its own name: the title already said it.
-        let line = tab == .memories ? nil : t.project.oneLiner.split(separator: "\n").first.map(String.init)
+        let line = t.project.oneLiner.split(separator: "\n").first.map(String.init)
             .flatMap { $0.caseInsensitiveCompare(t.project.name) == .orderedSame ? nil : $0 }
-        if parentName != nil || !(line ?? "").isEmpty {
+        let finished = ISODay(t.project.finishedOn).map { Copy.ProjectPages.finishedOn(RelativeDay.absolute($0, today: today)) }
+        if parentName != nil || finished != nil || !(line ?? "").isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                 if let parentName, let parent = t.project.parent {
                     InlineLink(title: Copy.ProjectPages.partOf(parentName), help: Copy.Projects.openHelp) { openProject(parent) }
                 }
                 if let line {
                     Text(DayWords.inText(line)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary).lineLimit(2)
+                }
+                if let finished {
+                    Text(finished).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).fixedSize()
                 }
             }
             .padding(.horizontal, gutter).padding(.top, -CicadaTheme.scaled(8))
@@ -287,10 +311,13 @@ struct ProjectPageView: View {
     private func tabs(_ t: ProjectTimeline, _ work: ProjectWork?) -> [TextTab<ProjectPageTab>] {
         let words = Copy.ProjectPages.self
         let memories = partOf(t)
-        return [TextTab(id: .now, label: words.now),
-                TextTab(id: .work, label: words.work, count: (work?.total).flatMap { $0 > 0 ? $0 : nil }),
-                TextTab(id: .plan, label: words.plan),
-                TextTab(id: .memories, label: words.memories, count: memories > 0 ? memories : nil)]
+        let all = [TextTab(id: ProjectPageTab.now, label: words.now),
+                   TextTab(id: .work, label: words.work, count: (work?.total).flatMap { $0 > 0 ? $0 : nil }),
+                   TextTab(id: .plan, label: words.plan),
+                   TextTab(id: .memories, label: words.memories, count: memories > 0 ? memories : nil)]
+        guard finished else { return all }
+        let planned = !t.milestones.isEmpty || !t.now.threads.isEmpty || !(backlogCache.list(projectId)?.items ?? []).isEmpty
+        return all.filter { $0.id != .now && ($0.id != .plan || planned) }
     }
 
     private func partOf(_ t: ProjectTimeline) -> Int { max(0, t.pagesTotal - (t.pageCounts["proposed"] ?? 0)) }
@@ -330,10 +357,13 @@ struct ProjectPageView: View {
                            days: work?.days ?? [], milestones: t.milestones, events: t.events)
     }
 
+    @ViewBuilder
     private func daysStrip(_ t: ProjectTimeline, _ work: ProjectWork?) -> some View {
-        ProjectDaysStrip(layout: strip(t, work), selected: day) { pick($0) }
-            .accessibilityHint(Copy.ProjectPages.keysHint)
-            .padding(.bottom, CicadaTheme.scaled(22))
+        if !finished {
+            ProjectDaysStrip(layout: strip(t, work), selected: day) { pick($0) }
+                .accessibilityHint(Copy.ProjectPages.keysHint)
+                .padding(.bottom, CicadaTheme.scaled(22))
+        }
     }
 
     // MARK: - Work
@@ -343,7 +373,7 @@ struct ProjectPageView: View {
         guard let work = cache.displayWork(projectId) else { return [] }
         if let day { return cache.displayWork(projectId, day: day.description)?.rows ?? [] }
         let rows = listed(work)
-        return onTop(work) + (tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)
+        return onTop(work) + (shownTab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)
     }
 
     /// The card on top: what is at work now, else where he left off.
@@ -376,7 +406,7 @@ struct ProjectPageView: View {
         } else {
             ProjectHeading(title: Copy.ProjectPages.work) {
                 if !logging { TextButton(title: Copy.ProjectPages.addLine, inline: true, action: startLogging).disabled(blocked) }
-                if tab == .now, let work, ProjectWorkDay.first(Self.workShown, of: work.rows).count < work.rows.count || work.nextBefore != nil {
+                if shownTab == .now, let work, ProjectWorkDay.first(Self.workShown, of: work.rows).count < work.rows.count || work.nextBefore != nil {
                     TextButton(title: Copy.ProjectPages.allOf(work.total), inline: true) { show(.work) }
                 }
             }
@@ -406,7 +436,7 @@ struct ProjectPageView: View {
                 topCard { leftOff(row, t, owner) }
             }
             let rows = listed(work)
-            ForEach(ProjectWorkDay.group(tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)) { group in
+            ForEach(ProjectWorkDay.group(shownTab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)) { group in
                 if let day = ISODay(group.day) {
                     Text(RelativeDay.phrase(day, today: today)).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                         .help(RelativeDay.full(day)).accessibilityAddTraits(.isHeader)
@@ -417,7 +447,7 @@ struct ProjectPageView: View {
             if work.rows.isEmpty, live.isEmpty {
                 if work.partial { ListSkeleton(message: Copy.Projects.reading) } else { hint(Copy.ProjectPages.emptyHint(t.project.name)) }
             }
-            if tab == .work, let before = work.nextBefore {
+            if shownTab == .work, let before = work.nextBefore {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, CicadaTheme.spacingMD)
                     .id(before)
                     .task { await cache.loadMoreWork(projectId) }
@@ -592,7 +622,7 @@ struct ProjectPageView: View {
         let shown = ProjectNext.first(limit, of: rows).filter { !held.contains($0.id) }
         ProjectAddSection(title: Copy.ProjectPages.next,
                           prompt: t.milestones.isEmpty ? Copy.ProjectPages.firstGoalPrompt : Copy.ProjectPages.goalPrompt,
-                          dated: true, alwaysOpen: rows.isEmpty, blocked: blocked,
+                          dated: true, alwaysOpen: rows.isEmpty && !finished, blocked: blocked,
                           all: limit != nil && shown.count < rows.count ? (Copy.ProjectPages.allOf(rows.count), { show(.plan) }) : nil,
                           request: goalRequest, also: AnyView(calendarsButton(t)),
                           save: { name, day in Task { await write(.addMilestone(name: name, target: day)) } }) {
@@ -651,12 +681,12 @@ struct ProjectPageView: View {
     private func toDos(_ t: ProjectTimeline, limit: Int?) -> some View {
         let state = ProjectState.state(ProjectState.Input(t), today: today)
         let threads = ProjectAsk.order(t.now.threads, state)
-        let asked = ProjectAsk.pick(t.now.threads, state)
+        let asked = t.project.finishedOn == nil ? ProjectAsk.pick(t.now.threads, state) : nil
         let items = (backlogCache.list(projectId)?.items ?? []).filter { $0.backlogStatus == .open || $0.backlogStatus == .doing }
         let total = threads.count + items.count
         let room = limit ?? total
         ProjectAddSection(title: Copy.ProjectPages.toDo, prompt: Copy.ProjectPages.toDoPrompt, dated: false,
-                          alwaysOpen: total == 0, blocked: blocked,
+                          alwaysOpen: total == 0 && !finished, blocked: blocked,
                           all: total > room ? (Copy.ProjectPages.allOf(total), { show(.plan) }) : nil,
                           save: { title, _ in backlog(.add(title: title, description: "")) }) {
             ForEach(threads.prefix(room)) { threadRow($0, t, asks: $0.claimId == asked) }
@@ -709,14 +739,16 @@ struct ProjectPageView: View {
         let past = ProjectPlan.rows(t.milestones.filter { $0.status != "planned" && $0.source != "expectedEnd" }, today: today)
             .sorted { ($0.milestone.doneOn ?? $0.milestone.target ?? "") > ($1.milestone.doneOn ?? $1.milestone.target ?? "") }
         let closed = (backlogCache.list(projectId)?.items ?? []).filter { $0.backlogStatus == .done }
+        // Nothing asks a finished project for more: what is still open shows, an empty list does not.
+        let ahead = !finished || t.milestones.contains { $0.status == "planned" }
         twoColumns {
-            goals(t, limit: nil)
+            if ahead { goals(t, limit: nil) }
             if !past.isEmpty {
-                ProjectHeading(title: Copy.Projects.done) { EmptyView() }.padding(.top, sectionGap)
+                ProjectHeading(title: Copy.Projects.done) { EmptyView() }.padding(.top, ahead ? sectionGap : 0)
                 ForEach(past) { goalRow($0, t) }
             }
         } _: {
-            toDos(t, limit: nil)
+            if !finished || !t.now.threads.isEmpty || !(backlogCache.list(projectId)?.items ?? []).isEmpty { toDos(t, limit: nil) }
             ForEach(closed) { item in
                 ProjectToDoRow(title: item.title, meta: nil, state: .done, selected: openItemId == item.id, blocked: blocked,
                                toggle: { backlog(.update(item: item.id, change: BacklogChange(title: nil, status: "open"))) },
@@ -729,62 +761,90 @@ struct ProjectPageView: View {
 
     @ViewBuilder
     private func memoriesPeek(_ t: ProjectTimeline) -> some View {
-        let shown = t.pages.filter { !$0.isProposed }.prefix(Self.memoriesShown)
-        if !shown.isEmpty {
+        let lines = ProjectMemories.lines(t.pages.filter { !$0.isProposed }, taken: taken)
+        if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ProjectHeading(title: Copy.ProjectPages.memories) {
                     TextButton(title: Copy.ProjectPages.allOf(partOf(t)), inline: true) { show(.memories) }
                 }
-                ForEach(shown) { memory($0) }
+                ForEach(Array(lines.prefix(Self.memoriesShown).enumerated()), id: \.element.id) { memory($1, at: $0, full: false) }
             }
             .padding(.top, sectionGap)
         }
     }
 
-    @ViewBuilder
     private func memoriesTab(_ t: ProjectTimeline) -> some View {
-        let people = t.pages.filter { $0.type == "person" }
-        let pages = t.pages.filter { $0.type != "person" }
-        twoColumns {
-            if !people.isEmpty {
-                ProjectHeading(title: Copy.ProjectPages.people) { EmptyView() }
-                ForEach(people) { memory($0, full: true) }
+        let groups = memoryGroup.map { [$0] } ?? ProjectMemoryGroup.allCases.filter { group in
+            // Pages is where one is added, so it is there with nothing in it.
+            group == .pages || t.pages.contains { $0.group == group } || taken.contains { $0.page.group == group }
+        }
+        return twoColumns {
+            ForEach(groups, id: \.self) { group in
+                memories(group, t).padding(.top, group == groups.first ? 0 : sectionGap)
             }
-            ProjectHeading(title: Copy.ProjectPages.pages) {
-                TextButton(title: Copy.ProjectPages.add, help: Copy.ProjectsOpen.addPageHelp, inline: true) { addingPage = true }
-                    .disabled(blocked)
-            }
-            .padding(.top, people.isEmpty ? 0 : sectionGap)
-            ForEach(pages) { memory($0, full: true) }
         } _: {
             about(t)
         }
     }
 
-    /// Why it is here, when that says something: a page they added themselves is the plain case and is not told so on every
-    /// row (2026-12-22). Else who put it there, or what the person said about it. A role of one bare word ("from") says nothing
-    /// without its sentence.
-    static func why(_ p: ProjectPageRow, full: Bool, today: ISODay) -> String? {
-        switch p.tie {
-        case "agent": return Copy.ProjectPages.addedBy(p.by, reason: p.reason, person: p.type == "person")
-        case "proposed": return Copy.ProjectsOpen.suggestedBy(p.by)
-        default:
-            // "this project uses" is half a sentence beside a name, so the whole one stands in for it.
-            let said = p.rolePhrase == "this project uses" ? Copy.ProjectPages.usedHere
-                : p.rolePhrase.contains(" ") && !p.rolePhrase.hasPrefix("this project ") ? p.rolePhrase : p.fact
-            let last = full ? ISODay(p.lastSeen).map { Copy.ProjectPages.last(RelativeDay.absolute($0, today: today)) } : nil
-            return [said.nilIfEmpty, last].compactMap { $0 }.joined(separator: ", ").nilIfEmpty
+    private func memories(_ group: ProjectMemoryGroup, _ t: ProjectTimeline) -> some View {
+        let lines = ProjectMemories.lines(t.pages.filter { $0.group == group }, taken: taken.filter { $0.page.group == group })
+        let shown = ProjectMemories.shown(lines, whole: memoryGroup != nil)
+        return VStack(alignment: .leading, spacing: 0) {
+            ProjectHeading(title: group.title) {
+                if memoryGroup != nil {
+                    TextButton(title: Copy.ProjectPages.everyMemory, inline: true) { show(group: nil) }
+                } else if shown.count < lines.count {
+                    TextButton(title: Copy.ProjectPages.allOf(lines.count), inline: true) { show(group: group) }
+                }
+                if group == .pages {
+                    TextButton(title: Copy.ProjectPages.add, help: Copy.ProjectsOpen.addPageHelp, inline: true) { addingPage = true }
+                        .disabled(blocked)
+                }
+            }
+            ForEach(Array(shown.enumerated()), id: \.element.id) { memory($1, at: $0, full: true) }
         }
     }
 
-    private func memory(_ p: ProjectPageRow, full: Bool = false) -> some View {
-        func tie(remove: Bool) {
-            Task { await change(.tiePage(id: projectId, entity: p.id, name: p.name, type: p.type, remove: remove)) }
+    @ViewBuilder
+    private func memory(_ line: ProjectMemories.Line, at place: Int, full: Bool) -> some View {
+        let p = line.page
+        if line.taken {
+            ProjectTakenRow(name: p.shownName, undo: blocked ? nil : { giveBack(p) })
+        } else {
+            ProjectMemoryRow(id: p.id, name: p.shownName, type: EntityType(rawValue: p.type ?? "") ?? .concept,
+                             why: ProjectMemories.why(p, full: full, today: today), isFile: p.folder != nil, selected: openCard == p.id,
+                             open: { open(p) }, takeOut: blocked ? nil : { takeOut(p, at: place) },
+                             take: p.isProposed && !blocked ? {
+                                 Task { await change(.tiePage(id: projectId, entity: p.id, name: p.name, type: p.type, remove: false)) }
+                             } : nil)
         }
-        return ProjectMemoryRow(id: p.id, name: p.shownName, type: EntityType(rawValue: p.type ?? "") ?? .concept,
-                                why: Self.why(p, full: full, today: today), selected: openCard == p.id,
-                                open: { openEntity(p.id) }, takeOut: blocked ? nil : { tie(remove: true) },
-                                take: p.isProposed && !blocked ? { tie(remove: false) } : nil)
+    }
+
+    private func open(_ p: ProjectPageRow) {
+        guard let episode = p.episodeId else { return openEntity(p.id) }
+        Instant.run { provenance.open(ReaderTarget(episode: episode, subjectId: projectId, knownTitle: p.name, fromProject: projectId)) }
+    }
+
+    private func takeOut(_ p: ProjectPageRow, at place: Int) {
+        taken.removeAll { $0.page.id == p.id }
+        // A suggestion turned down was never part of the project: nothing to put back.
+        if !p.isProposed { taken.append(.init(page: p, at: place)) }
+        Task {
+            let out: ProjectChange = p.episodeId.map { .tie(id: projectId, episode: $0, remove: true) }
+                ?? .tiePage(id: projectId, entity: p.id, name: p.name, type: p.type, remove: true)
+            if await change(out) == nil { taken.removeAll { $0.page.id == p.id } }
+        }
+    }
+
+    private func giveBack(_ p: ProjectPageRow) {
+        func mark(_ undone: Bool) {
+            if let i = taken.firstIndex(where: { $0.page.id == p.id }) { taken[i].undone = undone }
+        }
+        mark(true)
+        Task {
+            if await change(.giveBack(id: projectId, page: p)) == nil { mark(false) } else { taken.removeAll { $0.page.id == p.id } }
+        }
     }
 
     @ViewBuilder

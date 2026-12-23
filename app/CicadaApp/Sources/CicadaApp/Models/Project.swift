@@ -489,9 +489,10 @@ struct ProjectRef: Decodable, Equatable, Sendable {
     var mineVia: String?
     var description: String?
     var descriptionBy: ProjectDescriptionBy?
+    var finishedOn: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, oneLiner, parent, children, status, created, mine, mineVia, description, descriptionBy
+        case id, name, oneLiner, parent, children, status, created, mine, mineVia, description, descriptionBy, finishedOn
     }
 
     init(from decoder: Decoder) throws {
@@ -507,6 +508,7 @@ struct ProjectRef: Decodable, Equatable, Sendable {
         mineVia = c.lenient(.mineVia)
         description = c.lenient(.description)
         descriptionBy = c.lenient(.descriptionBy)
+        finishedOn = c.lenient(.finishedOn)
     }
 }
 
@@ -560,10 +562,13 @@ struct ProjectRow: Decodable, Equatable, Identifiable, Sendable {
     /// g141-7 (ruling 45): in the person's list. Since g141-10 (ruling 56) the list carries only those.
     var mine: Bool
     var description: String?
+    /// g141-12 (ruling 119): the day the person called it finished, and the newest row of its Work.
+    var finishedOn: String?
+    var last: ProjectWorkRow?
 
     enum CodingKeys: String, CodingKey {
         case id, name, oneLiner, parent, children, status, created, planned, lastMomentDay, medianGapDays
-        case openThreads, milestones, progress, activity, followups, mine, description
+        case openThreads, milestones, progress, activity, followups, mine, description, finishedOn, last
     }
 
     init(from decoder: Decoder) throws {
@@ -586,6 +591,8 @@ struct ProjectRow: Decodable, Equatable, Identifiable, Sendable {
         // A server before g141-7 sends no `mine`: every project then reads as the person's, as the page always drew.
         mine = c.lenient(.mine, !c.contains(.mine))
         description = c.lenient(.description)
+        finishedOn = c.lenient(.finishedOn)
+        last = c.lenient(.last)
     }
 }
 

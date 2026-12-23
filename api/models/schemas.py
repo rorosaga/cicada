@@ -2315,6 +2315,7 @@ class ProjectRef(CamelModel):
     mine_via: Optional[str] = None   # app | cli | agent | accepted | folder | import | progress
     description: Optional[str] = None
     description_by: Optional[ProjectDescriptionBy] = None
+    finished_on: Optional[str] = None  # g141-12 (ruling 119): the day the person called it finished
 
 
 class ProjectNow(CamelModel):
@@ -2387,6 +2388,8 @@ class ProjectRow(ProjectRef):
     progress: ProjectProgress = Field(default_factory=ProjectProgress)
     activity: list[ActivityDay] = []
     followups: int = 0
+    # Ruling 119: the newest row of its Work, the same one its page opens with. Only on `GET /projects`.
+    last: Optional["ProjectWorkRow"] = None
 
 
 class SuggestedProject(CamelModel):
@@ -2505,6 +2508,12 @@ class ProjectPageRow(CamelModel):
     qualifier: Optional[str] = None
     display_name: Optional[str] = None
     reason: Optional[str] = None    # ruling 56 (g141-10): an agent's one sentence on why it tied or proposed it
+    # g141-13 (ruling 119): the group it is listed in (people | pages | files | saves), the app a save or a file came
+    # from, and for a file of a watched folder its episode and the folder's name; ``by`` is then who last wrote it.
+    group: str = "pages"
+    origin: Optional[str] = None
+    episode_id: Optional[str] = None
+    folder: Optional[str] = None
 
 
 class ProjectInfluence(CamelModel):
@@ -2627,17 +2636,20 @@ class ProjectAccept(CamelModel):
 class ProjectPatch(CamelModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    finished: Optional[bool] = None
 
 
 class ConversationTie(CamelModel):
     episode: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own untie back, as it was before
 
 
 class PageTie(CamelModel):
     """"Add" (a page id) or "Not part of it" (``remove``) on "Pages in this project"."""
     entity: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own "Take out" back, as it was before
 
 
 class InfluenceCreate(CamelModel):

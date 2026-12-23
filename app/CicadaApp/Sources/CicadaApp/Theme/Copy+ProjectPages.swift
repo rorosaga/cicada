@@ -10,6 +10,17 @@ extension Copy {
         static let memories = "Memories"
         static func allOf(_ n: Int) -> String { "All \(UsageFormat.count(n))" }
 
+        // MARK: The list
+        static let last = "Last"
+        static let everyShelf = "All"
+        static let inMotion = "In motion"
+        static let quiet = "Quiet"
+        static let finished = "Finished"
+        static func nextIs(_ goal: String) -> String { "Next: \(goal)" }
+        static func started(_ day: String) -> String { "Started \(day)" }
+        static func finishedOn(_ day: String) -> String { "Finished \(day)" }
+        static let markFinished = "Mark as finished"
+
         // MARK: Days
         static let days = "Days"
         static let keysHint = "Left and right go through the days, up and down through the work, Return opens"
@@ -95,6 +106,19 @@ extension Copy {
         // MARK: Memories
         static let people = "People"
         static let pages = "Pages"
+        static let files = "Files"
+        static let saves = "Saves"
+        static let everyMemory = "All memories"
+        static func from(_ app: String) -> String { "From \(app)" }
+        /// A file of the project's folder: whose edit its words are, else when it changed.
+        static func wrote(_ harness: String, _ when: String?) -> String {
+            ["\(AgentName.cap(AgentName.name(harness: harness))) wrote it", when].compactMap { $0 }.joined(separator: " ")
+        }
+        static func changed(_ when: String?, in folder: String) -> String {
+            when.map { "In \(folder), changed \($0)" } ?? "In \(folder)"
+        }
+        static func takenOut(_ name: String) -> String { "\(name), taken out" }
+        static let undoTakeOutHelp = "Put it back in the project"
         static let usedHere = "used here"
         static func addedBy(_ by: String?, reason: String?, person: Bool) -> String {
             let who = "\(AgentName.cap(AgentName.name(harness: by))) added \(person ? "them" : "it")"

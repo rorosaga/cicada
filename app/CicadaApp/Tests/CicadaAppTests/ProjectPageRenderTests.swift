@@ -83,12 +83,29 @@ final class ProjectPageRenderTests: XCTestCase {
         tied.events = [ProjectEvent(id: "e0", title: "Lab closed", day: today.adding(3).description, calendar: "lab")]
             + stride(from: 6, through: 55, by: 7).map { ProjectEvent(id: "s\($0)", title: "Lab slot", day: today.adding($0).description,
                                                    at: "\(today.adding($0))T19:00:00Z", calendar: "lab", series: "slot") }
+        var kept = rover
+        kept.pages += [("talk", "Global-shutter cameras under 100 €", "saves", "youtube", "user", nil, nil),
+                       ("post", "Diffusion policy, explained", "saves", "chrome", "agent", "claude-code", "The gripper learns from it."),
+                       ("tear", "gripper-teardown.pdf", "files", nil, "user", nil, nil)].map { id, name, group, origin, tie, by, reason in
+            var p = ProjectPageRow(id: id, name: name, type: "media", tie: tie, by: by)
+            p.group = ProjectMemoryGroup(rawValue: group) ?? .pages; p.origin = origin; p.reason = reason
+            return p
+        }
+        kept.pages += (0..<9).map { i in
+            var p = ProjectPageRow(id: "ep-\(i)", name: ["tray-sizes", "camera", "servo-order"][i % 3] + "-\(i + 1).md", type: nil,
+                                   lastSeen: today.adding(-i * 3).description, by: i == 1 ? "claude-code" : nil)
+            p.group = .files; p.episodeId = p.id; p.folder = "Bench notes"
+            return p
+        }
+        kept.pagesTotal = kept.pages.count
         let shots: [(String, ProjectTimeline, ProjectWork, ProjectPageTab, ISODay?, CGFloat)] = [
             ("now", rover, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216), ("hundreds", many, busy(), .now, nil, 1216),
             ("day", many, busy(), .now, today.adding(-1), 1216), ("work", many, busy(), .work, nil, 1216),
-            ("plan", many, busy(), .plan, nil, 1216), ("memories", rover, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 1216),
+            ("plan", many, busy(), .plan, nil, 1216),
             ("one", one, oneWork, .now, nil, 1216), ("none", empty, ProjectWork(project: "p"), .now, nil, 1216),
             ("narrow", many, busy(), .now, nil, 696), ("working", many, working, .now, nil, 1216),
+            ("memories", kept, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 1216),
+            ("memories-narrow", kept, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 696),
             ("calendars", tied, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216),
             ("calendars-day", tied, try ProjectFixtures.work("rover-arm-project"), .now, today, 1216),
             ("calendars-narrow", tied, try ProjectFixtures.work("rover-arm-project"), .now, nil, 696),
@@ -109,6 +126,48 @@ final class ProjectPageRenderTests: XCTestCase {
                                            tab: tab, day: day)
                 try await write(page, size: CGSize(width: width, height: 848), scheme: dark ? .dark : .light, store: store, cache: cache,
                                 backlog: BacklogCache(api: FakeBacklogAPI()), to: base.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
+            }
+        }
+    }
+
+    /// Forty made-up projects: eight in motion, twenty-six quiet, six finished.
+    private func forty() throws -> [ProjectRow] {
+        let said = ["The ablation runs finished, two of the five seeds diverged", "Moved the slides to the new template",
+                    "The enclosure print failed at the third hour, the bed was cold", "Asked the lab for the second camera"]
+        return try (0..<40).map { i in
+            let back = i < 8 ? i * 2 : i < 34 ? 100 + i * 9 : 60 + i * 5
+            let day = today.adding(-back)
+            var row = try ProjectFixtures.row(i % 3 == 0 && i < 8 ? "rover-arm-project" : "garden-sensor-project")
+            row.id = "p\(i)"; row.name = ["Rover Arm", "Garden Sensors", "Thesis Draft", "Kitchen Shelf"][i % 4] + " \(i + 1)"
+            row.lastMomentDay = day.description; row.parent = nil
+            row.last = ProjectWorkRow(id: "w\(i)", day: day.description, text: said[i % 4], said: "sleep", app: "claude-code")
+            row.finishedOn = i >= 34 ? day.description : nil
+            return row
+        }
+    }
+
+    func testRenderTheList() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["PROJECT_PAGE_RENDER_DIR"], !dir.isEmpty else {
+            throw XCTSkip("set PROJECT_PAGE_RENDER_DIR to render the list")
+        }
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
+        CicadaTheme.uiScale = 1.0
+        let held = CicadaTheme.mode
+        defer { CicadaTheme.mode = held }
+        let few = try ProjectFixtures.load().projects.projects
+        let shots: [(String, [ProjectRow], ProjectsShelf?, CGFloat)] = [
+            ("list", few, nil, 1216), ("list-40", try forty(), nil, 1216), ("list-quiet", try forty(), .quiet, 1216), ("list-narrow", try forty(), nil, 560),
+        ]
+        for (name, rows, shelf, width) in shots {
+            for dark in [false, true] {
+                CicadaTheme.mode = dark ? .dark : .light
+                let shelves = ProjectsModel.shelves(rows, today: today)
+                let list = ProjectsHome(shelves: shelves, state: .list, today: today, query: "", width: width, cursor: shelves.moving.dropFirst().first?.id,
+                                        shelf: .constant(shelf), isNew: { $0.id == rows.first?.id }, open: { _ in }, retry: {})
+                try await write(list, size: CGSize(width: width, height: 848), scheme: dark ? .dark : .light, store: store,
+                                cache: ProjectsCache(api: FakeProjectsAPI()), backlog: BacklogCache(api: FakeBacklogAPI()),
+                                to: URL(fileURLWithPath: dir).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
             }
         }
     }

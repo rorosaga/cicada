@@ -27,6 +27,7 @@ Pure and engine-free; writes nothing.
 """
 from __future__ import annotations
 
+import contextlib
 import re
 import sqlite3
 from datetime import date, timedelta
@@ -55,13 +56,14 @@ def _phrase(name: str) -> str | None:
     return '"' + " ".join(words) + '"' if words else None
 
 
-def _fts_candidates(memory_path: Path, names: list[str]) -> set[str] | None:
-    """Episode ids whose text holds one of the names as a phrase, or ``None`` when the index cannot answer."""
-    if search_index.ensure_fresh(memory_path) != "ready":
+def _fts_candidates(memory_path: Path, names: list[str], reader: search_index.Reader | None = None) -> set[str] | None:
+    """Episode ids whose text holds one of the names as a phrase, or ``None`` when the index cannot answer. ``reader``:
+    a caller asking for many projects holds one open."""
+    if reader is None and search_index.ensure_fresh(memory_path) != "ready":
         return None
     out: set[str] = set()
     try:
-        with search_index.Reader(memory_path) as r:
+        with contextlib.nullcontext(reader) if reader is not None else search_index.Reader(memory_path) as r:
             for name in names:
                 phrase = _phrase(name)
                 if phrase is None:
@@ -113,8 +115,8 @@ def ep_relay_project(efm: dict) -> str | None:
     return " ".join(str(name).split()) if isinstance(name, str) and name.strip() else None
 
 
-def tie_reasons(memory_path: Path, stem: str, *, tz_name: str | None, bank: _Bank | None = None
-                ) -> tuple[dict[str, set[str]], bool]:
+def tie_reasons(memory_path: Path, stem: str, *, tz_name: str | None, bank: _Bank | None = None,
+                reader: search_index.Reader | None = None) -> tuple[dict[str, set[str]], bool]:
     """``({episode: {signal, …}}, partial)`` for every conversation tied to the project, untied ones dropped."""
     bank = bank or _Bank(memory_path, tz_name)
     fm = bank.fm(stem)
@@ -133,10 +135,7 @@ def tie_reasons(memory_path: Path, stem: str, *, tz_name: str | None, bank: _Ban
     # the same carries the page's alias, and the name rule below ties it. Ruling 56: a repository the project LISTS does.
     listed = bank.listed_remotes(fm)
     current = bank.current_remotes() if listed else {}
-    for ep, f in bank.episodes.items():
-        efm = f.frontmatter or {}
-        if "workspace_identity" not in efm:
-            continue
+    for ep, efm in bank.in_repos():
         repo = project_birth.observed_repo(efm)
         if repo is None:
             continue
@@ -152,13 +151,12 @@ def tie_reasons(memory_path: Path, stem: str, *, tz_name: str | None, bank: _Ban
     for ep in project_ownership.tied(fm, project_ownership.ADDED_KEY):
         add(ep, "added")
     # provider and relay: the provider's own grouping, the relaying app's word.
-    ids = _provider_ids(fm)
-    folds = {project_birth.fold(n) for n in _names(fm, stem)}
-    for ep, f in bank.episodes.items():
-        efm = f.frontmatter or {}
-        if ids and (p := ep_provider(efm)) is not None and p in ids:
+    grouped = bank.grouped()
+    for provider, key in sorted(_provider_ids(fm)):
+        for ep in grouped.get(("provider", provider, key), ()):
             add(ep, "provider")
-        if (said := ep_relay_project(efm)) is not None and project_birth.fold(said) in folds:
+    for fold in sorted({project_birth.fold(n) for n in _names(fm, stem)}):
+        for ep in grouped.get(("relay", fold), ()):
             add(ep, "relay")
     # named: the person's own words, found through FTS, checked in the text.
     partial = False
@@ -166,7 +164,7 @@ def tie_reasons(memory_path: Path, stem: str, *, tz_name: str | None, bank: _Ban
     pattern = project_birth._name_pattern(entity)
     several = _several_words(names)
     if pattern is not None and names:
-        candidates = _fts_candidates(bank.path, names)
+        candidates = _fts_candidates(bank.path, names, reader)
         if candidates is None:
             partial = True
             candidates = set(sorted(bank.episodes)[-MAX_RAW_SCAN:])

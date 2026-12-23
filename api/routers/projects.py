@@ -102,7 +102,11 @@ async def _list_projects(request: Request, response: Response, settings: Setting
     result = await run_in_threadpool(project_timeline.list_projects, mp, tz_name=tz)
     _unpin_degraded(response, index_state, result)
     # Ruling 56: the list is the person's own. Follow-ups and the read model still see every page; this door does not.
-    return result.model_copy(update={"projects": [r for r in result.projects if r.mine]})
+    from api.services import project_work
+
+    mine = [r for r in result.projects if r.mine]
+    last = await run_in_threadpool(project_work.newest, mp, [r.id for r in mine], tz_name=tz)
+    return result.model_copy(update={"projects": [r.model_copy(update={"last": last.get(r.id)}) for r in mine]})
 
 
 @router.get("/projects/{project_id}/timeline", response_model=ProjectTimeline)
@@ -114,7 +118,7 @@ async def get_project_timeline(project_id: str, request: Request, response: Resp
 
 async def _project_timeline(project_id: str, request: Request, response: Response, since: Optional[str],
                             settings: Settings):
-    from api.services import project_calendars
+    from api.services import project_calendars, project_pages
 
     mp, tz = settings.memory_path, _tz()
     since_day = None
@@ -126,7 +130,8 @@ async def _project_timeline(project_id: str, request: Request, response: Respons
     stem = _project_stem(mp, project_id)
     etag = await sync_service.etag_for_async(mp, "entities", "episodes", "inbox",
                                              extra=f"project|{stem}|{since_day or ''}|{project_timeline.PROJECT_SHAPE}|{git_service.AUTHOR_SHAPE}|{tz}"
-                                                   f"|{project_timeline.owner_token(mp)}|{project_calendars.token(mp)}")
+                                                   f"|{project_timeline.owner_token(mp)}|{project_calendars.token(mp)}"
+                                                   f"|{project_pages.folders_token(mp)}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     index_state = await run_in_threadpool(_index_state, mp)
@@ -550,17 +555,22 @@ async def dismiss_project(project_id: str, settings: Settings = Depends(get_sett
 @_admitted
 async def patch_project(project_id: str, body: ProjectPatch, settings: Settings = Depends(get_settings)):
     """The header, edited in place: a rename (the slug never changes; the old name stays findable as an alias) and the
-    person's description, which Sleep never rewrites (Q5)."""
+    person's description, which Sleep never rewrites (Q5). ``finished``: their word that it is done, or open again."""
     from api.services import project_ownership
 
     mp = settings.memory_path
-    if body.name is None and body.description is None:
-        raise HTTPException(400, "Say what to change: a name or a description")
+    if body.name is None and body.description is None and body.finished is None:
+        raise HTTPException(400, "Say what to change: a name, a description, or whether it is finished")
     async with _write_lock:
         stem = _suggestable_stem(mp, project_id)
         try:
-            paths = await run_in_threadpool(project_ownership.set_header, mp, stem, name=body.name,
-                                            desc=body.description, by="user", today=_now().date())
+            paths = []
+            if body.name is not None or body.description is not None:
+                paths = await run_in_threadpool(project_ownership.set_header, mp, stem, name=body.name,
+                                                desc=body.description, by="user", today=_now().date())
+            if body.finished is not None:
+                paths = sorted({*paths, *await run_in_threadpool(project_ownership.set_finished, mp, stem, body.finished,
+                                                                 today=_now().date())})
         except project_ownership.OwnershipError as exc:
             raise _refuse(exc)
         if paths:
@@ -658,7 +668,8 @@ async def tie_conversation(project_id: str, body: ConversationTie, settings: Set
     async with _write_lock:
         stem = _project_stem(mp, project_id)
         try:
-            paths = await run_in_threadpool(project_ownership.tie, mp, stem, body.episode, remove=body.remove)
+            paths = await run_in_threadpool(project_ownership.tie, mp, stem, body.episode, remove=body.remove,
+                                            undo=body.undo)
         except project_ownership.OwnershipError as exc:
             raise _refuse(exc)
         if paths:
@@ -679,7 +690,8 @@ async def tie_page(project_id: str, body: PageTie, settings: Settings = Depends(
         stem = _project_stem(mp, project_id)
         try:
             # A repository page is one of the project's repositories (ruling 53); any other page a hand tie.
-            paths = await run_in_threadpool(project_ownership.attach, mp, stem, body.entity, remove=body.remove)
+            paths = await run_in_threadpool(project_ownership.attach, mp, stem, body.entity, remove=body.remove,
+                                            undo=body.undo)
         except project_ownership.OwnershipError as exc:
             raise _refuse(exc)
         if paths:

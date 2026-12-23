@@ -626,7 +626,7 @@ def _ranked_projects(memory_path: Path, today: date, n: int) -> list[tuple[bank_
     own = [f for f in ranked if project_ownership.listed(f.frontmatter, f.path)]
     mine = {f.stem for f in own}
     rest = [f for f in ranked if f.stem not in mine and not project_ownership.dismissed(f.frontmatter)]
-    top = own[:max(0, n)]
+    top = [f for f in own if project_ownership.finished_on(f.frontmatter) is None][:max(0, n)]   # ruling 119: theirs, not current
     return [(f, True) for f in top] + [(f, False) for f in rest[:max(0, n - len(top))]]
 
 
