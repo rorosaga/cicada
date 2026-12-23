@@ -50,7 +50,7 @@ final class MutationTests: XCTestCase {
 
         XCTAssertFalse(ok)
         XCTAssertEqual(store.visibleInbox.map(\.id), ["a", "b", "c"], "rollback restores it at its index")
-        XCTAssertEqual(store.toast, "Couldn't resolve that item (reverted)")
+        XCTAssertEqual(store.toast, Copy.Inbox.answerFailed)
         XCTAssertEqual(api.writes, ["resolveInbox:b:archive:nil:nil"])
     }
 
@@ -77,7 +77,7 @@ final class MutationTests: XCTestCase {
         api.replies[.inbox] = .notModified
         api.writeError = APIError.httpError(409, #"{"detail":"claims block on alpha-project will not parse"}"#)
         _ = await store.perform(InboxResolve(id: "a", action: "archive"))
-        XCTAssertEqual(store.toast, "Couldn't resolve that item (reverted)")
+        XCTAssertEqual(store.toast, Copy.Inbox.answerFailed)
     }
 
     /// G177 review finding 3 — the stable code decides; an older backend's refusal is known by its exact opening words

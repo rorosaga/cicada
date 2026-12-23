@@ -217,3 +217,18 @@ def test_the_phone_answers_what_only_the_person_answers_and_an_agent_still_may_n
     # A phone cannot pass for an agent to be refused, nor as the Mac: it is the person's own tap.
     mine = client.post("/inbox/inbox-004/resolve", json={"action": "dismiss", "via": "agent"}, headers=_auth(token))
     assert mine.status_code != 403, mine.text
+
+
+def test_the_queue_says_what_is_stopped_until_the_person_says_and_never_how_many():
+    """Ruling 120: the one line Home may show, the Mac's `HomeCannotWait`: held-back text before an app's request."""
+    def row(n, kind, status="pending"):
+        return inbox_service.InboxItem(id=f"inbox-{n:03d}", kind=kind, required_input="choice", title="t", body="", status=status, priority=0.5,
+                         created_date="2026-12-20")
+
+    def said(*items):
+        return catchup_queue.build(list(items))["stopped"]
+
+    assert said() is None and said(row(1, "followup")) is None
+    assert said(row(1, "agent_request")) == "agent_request"
+    assert said(row(1, "agent_request"), row(2, "sensitive"), row(3, "sensitive")) == "sensitive"
+    assert said(row(2, "sensitive", status="resolved")) is None

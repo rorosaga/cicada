@@ -214,6 +214,42 @@ def test_the_body_never_names_a_page(bank):
     assert "delta-zero" not in {d.ref for d in docs.values()}, "R-H3: title and aliases only"
 
 
+def test_the_note_reads_its_rows_in_one_step_and_in_the_same_order(bank):
+    """2026-12-22: each row stepped to gives the interpreter up, so beside one busy thread the name lookup took ~1 s."""
+    import json
+
+    class Counting:
+        def __init__(self, conn):
+            self.conn, self.rows, self.sql = conn, 0, []
+
+        def execute(self, sql, params=()):
+            self.sql.append((sql, params))
+            got = self.conn.execute(sql, params).fetchall()
+            self.rows += len(got)
+
+            class Cursor(list):
+                fetchone = lambda s: s[0] if s else None  # noqa: E731
+                fetchall = lambda s: list(s)  # noqa: E731
+            return Cursor(got)
+
+        def close(self):
+            self.conn.close()
+
+    with search_index.Reader(bank) as reader:
+        reader.conn = counting = Counting(reader.conn)
+        found = reader.name_candidates(["alpha", "bob", "example", "python", "corp"], 40)
+        assert len(found) >= 4 and counting.rows == 1
+        docs = reader.docs([d for d, _ in found])
+        assert set(docs) == {d for d, _ in found} and counting.rows == 2
+        assert docs[found[0][0]].meta["name"] and docs[found[0][0]].stamp is not None
+        inbox = reader.inbox_docs()
+        assert counting.rows == 3
+        one_by_one = [(int(i), k, r, json.loads(m)) for i, k, r, m in counting.conn.execute(
+            "SELECT id, kind, ref, meta FROM docs WHERE kind = 'inbox' ORDER BY id")]
+        assert [(d.id, d.kind, d.ref, d.meta) for d in inbox] == one_by_one
+    assert [s for _d, s in found] == sorted(s for _d, s in found), "best first, as SQLite ranked them"
+
+
 ENGLISH = [
     "Fix the failing test in the parser", "Summarize this error log for me", "Write a function that parses dates",
     "What does this stack trace mean", "Rename the variables to be clearer", "Make the button bigger on mobile",

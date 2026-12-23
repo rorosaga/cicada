@@ -50,3 +50,32 @@ def test_a_terminal_reads_an_instant_as_its_day_and_time():
     assert day_words.for_terminal("Updated 2025-05-17.", now=now) == "Updated May 17th, 2025."
     kept = "Run `cicada timeline --since 2026-05-17`; see ep_2026-05-17_001."
     assert day_words.for_terminal(kept, now=now) == kept
+
+
+@pytest.mark.parametrize("written,read", [
+    ("The first grasp slipped on Dec 10, and it waits.", "The first grasp slipped on December 10th, and it waits."),
+    ("Assembled by Nov 9 (noted Dec. 20): done.", "Assembled by November 9th (noted December 20th): done."),
+    ("Due Jan 4, 2027 and Feb 1, 2027. Set Dec 9, 2026.", "Due January 4th, 2027 and February 1st, 2027. Set December 9th."),
+    ("Dec 10: slipped. December 22 and 2026-12-23 too.", "December 10th: slipped. December 22nd and December 23rd too."),
+    ("Born Feb 29, moved Sept 3.", "Born February 29th, moved September 3rd."),
+])
+def test_an_answer_says_every_day_one_way(written, read):
+    """Orchestrator 2026-12-22: "Dec 10" in an answer reads "December 10th"."""
+    assert day_words.in_answer(written, today=TODAY) == read
+    assert day_words.in_answer(read, today=TODAY) == read, "a day already in words is left alone"
+
+
+@pytest.mark.parametrize("kept", [
+    "You said \u201cdone by Dec 10\u201d.", 'He wrote "due Dec 10" there.', "> ship on Dec 10", "Run `log Dec 10`.",
+    "See https://example.com/Dec 10a for it.", "[[Review Dec 10]]", "In Dec 2026 it moved.", "From Dec 9\u201312 it ran.",
+    "It ran Dec 10-12.", "At Dec 10:30 it ran.", "Feb 30 is no day.", "They may 10 times.", "Dec 10th was fine.",
+    "El brazo de la mesa se movi\u00f3 y el plan es del Nov 9.",
+])
+def test_what_is_not_a_short_day_of_the_answers_stays(kept):
+    assert day_words.in_answer(kept, today=TODAY) == kept
+
+
+def test_a_page_or_conversation_keeps_its_own_name_in_an_answer():
+    said = day_words.in_answer("Dec 10 bench notes say it slipped on Dec 10.", keeping=["Dec 10 bench notes", "Alpha"], today=TODAY)
+    assert said == "Dec 10 bench notes say it slipped on December 10th."
+    assert day_words.in_words("Dec 10 bench notes", today=TODAY) == "Dec 10 bench notes", "a title is never re-spelled"

@@ -492,8 +492,6 @@ struct InboxItem: Identifiable, Codable {
     /// and a fold's two names. Derived by the server at read; optional, so an older server or cache still decodes.
     var subject: InboxSubject? = nil
     var fold: InboxFold? = nil
-    /// A merge question's other page, so the chat can say both pages side by side (`CatchupContext`).
-    var otherSubject: InboxSubject? = nil
     /// G205 — an `agent_request`'s agent, site, reason and notification words. Lenient; nil on every other kind.
     var request: AgentRequestInfo? = nil
     /// G61 "Where to check" — the links waiting (`asks: "sources"`), and whether this is the ONE grouped review.
@@ -503,7 +501,7 @@ struct InboxItem: Identifiable, Codable {
     var sensitiveRows: [SensitiveRow]? = nil
     var replaced: Int? = nil
     /// Ruling 48 (1) — the question as a person would ask it and its reason (`inbox_wording`, derived at read). Home's
-    /// rows, a page's questions strip and the catch-up chat say these; nil from an older server or cache.
+    /// rows, and a page's questions strip say these; nil from an older server or cache.
     var spokenQuestion: String? = nil
     var spokenReason: String? = nil
     /// #501's same-person chain, served at read: every member's item ids (served order), the chain's one question and
@@ -542,7 +540,7 @@ struct InboxItem: Identifiable, Codable {
         case extractorConfidence, extractorModel, recommendedKey, informational, checks
         case subject, fold, request, rows, review, spokenQuestion, spokenReason, sensitiveRows, replaced
         case chain, chainQuestion, chainReason, chainPairs
-        case entityDisplayName, mergeTargetDisplayName, sameTitle, orderIndex, otherSubject, askedBy, chatSource, details, yesLabel
+        case entityDisplayName, mergeTargetDisplayName, sameTitle, orderIndex, askedBy, chatSource, details, yesLabel
         case decision
     }
 
@@ -614,7 +612,6 @@ struct InboxItem: Identifiable, Codable {
         mergeTargetDisplayName = (try? c.decodeIfPresent(String.self, forKey: .mergeTargetDisplayName)) ?? nil
         sameTitle = (try? c.decodeIfPresent([String].self, forKey: .sameTitle)) ?? nil
         orderIndex = (try? c.decodeIfPresent(Int.self, forKey: .orderIndex)) ?? nil
-        otherSubject = (try? c.decodeIfPresent(InboxSubject.self, forKey: .otherSubject)) ?? nil
         askedBy = (try? c.decodeIfPresent(InboxAskedBy.self, forKey: .askedBy)) ?? nil
         chatSource = (try? c.decodeIfPresent(String.self, forKey: .chatSource)) ?? nil
         details = (try? c.decodeIfPresent(String.self, forKey: .details)) ?? nil

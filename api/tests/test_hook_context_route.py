@@ -223,7 +223,11 @@ def test_one_ledger_row_per_firing_ids_and_enums_only_filed_beside_reads(client,
     first = rows[0]
     assert set(first.refs) == {"harness", "event", "reason", "injected", "entity_ids", "inbox", "tokens",
                                "latency", "model", "continuity", "rendering", "registry",   # G110: enums only
-                               "stages", "late_in", "cpu_ms"}   # the stage clock: numbers and stage names only
+                               "stages", "late_in", "cpu_ms",   # the stage clock: numbers and stage names only
+                               "steps", "late_step"}   # G149: the parts of the note stage, a prompt's row only
+    assert set(first.refs["steps"]) <= set(hook_recall.STEPS) and first.refs["late_step"] is None
+    assert all(type(v) is int and v >= 0 for v in first.refs["steps"].values())
+    assert "steps" not in rows[1].refs, "a session start has no note stage"
     for row in rows:
         assert set(row.refs["stages"]) <= set(hook_recall.STAGES) and "queue" in row.refs["stages"]
         assert all(type(v) is int and v >= 0 for v in row.refs["stages"].values())

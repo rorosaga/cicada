@@ -689,7 +689,7 @@ def resolve_llm_fn(
 
                     sleep_drain.note_spend(agent_engine_cycle_id(), cost if cost is not None else equiv)
                     counted = True
-            kept = {"model": event_model, "tokens": {k: v for k, v in usage.items() if k.endswith("_tokens")},
+            kept = {"model": event_model, "tokens": {k: v for k, v in usage.items() if k.endswith("_tokens") and v is not None},
                     "cost_usd": cost, "equiv_cost_usd": equiv}
             sink(telemetry.UsageEvent(
                 kind="llm_call", stage=stage or "unknown", connection=connection,
@@ -697,6 +697,7 @@ def resolve_llm_fn(
                 input_tokens=usage["input_tokens"], output_tokens=usage["output_tokens"],
                 cache_read_tokens=usage["cache_read_tokens"],
                 cache_write_tokens=usage["cache_write_tokens"],
+                thinking_tokens=usage["thinking_tokens"],
                 cost_usd=cost, equiv_cost_usd=equiv,
                 duration_ms=int((time.perf_counter() - started) * 1000), ok=ok,
                 refs=_with_cycle(refs),

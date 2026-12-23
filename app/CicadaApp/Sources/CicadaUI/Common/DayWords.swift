@@ -123,11 +123,53 @@ public enum DayWords {
         }
     }
 
-    private static let prose = try! NSRegularExpression(pattern: [
+    /// Quotes, code, links and page links: a day inside one is not ours to spell.
+    private static let notProse = [
         "```[\\s\\S]*?```", "`[^`\\n]*`", "https?://\\S+", "\\]\\([^)\\n]*\\)", "\\[\\[[^\\]\\n]*\\]\\]",
         "\"[^\"\\n]*\"", "\u{201C}[^\u{201D}\\n]*\u{201D}", "\u{AB}[^\u{BB}\\n]*\u{BB}", "(?m:^[ \\t]*>.*)",
+    ]
+    private static let prose = try! NSRegularExpression(pattern: (notProse + [
         "(?<![\\w/.:=#-])(\\d{4}-\\d{2}-\\d{2})(?![\\w/=-]|[.:]\\w)",
-    ].joined(separator: "|"))
+    ]).joined(separator: "|"))
+
+    /// An answer a model wrote, with every day in it said one way: `inText`, and "Dec 10" reads "December 10th" as
+    /// "2026-12-10" already did. `keeping`: names in it (a page, a conversation) whose own "Dec 10" is not ours to spell.
+    /// Only for the model's own words; a title or the person's text goes through `inText`. Mirrors `day_words.in_answer`.
+    public static func inAnswer(_ text: String, keeping names: [String] = [], now: Date = DayWords.today,
+                                locale: Locale = .autoupdatingCurrent) -> String {
+        let text = inText(text, now: now, locale: locale)
+        guard holdsShortDay(text) else { return text }
+        // English months are not a Spanish answer's words, so its short days stay.
+        guard Self.locale(of: text, app: locale).language.languageCode?.identifier == "en" else { return text }
+        let kept = Set(names).filter(holdsShortDay).sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
+        guard let find = try? NSRegularExpression(pattern: (notProse + kept + [shortDayPattern]).joined(separator: "|"))
+        else { return text }
+        let source = text as NSString
+        let out = NSMutableString(string: text)
+        for match in find.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
+            let parts = (1...3).map { match.range(at: $0).location == NSNotFound ? nil : source.substring(with: match.range(at: $0)) }
+            guard let name = parts[0], let month = months.firstIndex(where: { $0.hasPrefix(name.prefix(3)) }),
+                  let number = parts[1].flatMap({ Int($0) }) else { continue }
+            // A leap year with no year said: "Feb 29" is a day.
+            let iso = String(format: "%04d-%02d-%02d", parts[2].flatMap { Int($0) } ?? 2028, month + 1, number)
+            guard calendarDay(iso) != nil else { continue }
+            let said = parts[2] == nil ? "\(months[month]) \(number)\(ending(number))"
+                : day(iso: iso, .long, now: now, locale: english) ?? source.substring(with: match.range)
+            out.replaceCharacters(in: match.range, with: said)
+        }
+        return out as String
+    }
+
+    private static func holdsShortDay(_ text: String) -> Bool {
+        shortDay.firstMatch(in: text, range: NSRange(location: 0, length: (text as NSString).length)) != nil
+    }
+
+    private static let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+                                 "October", "November", "December"]
+    /// "Dec 10", "Dec. 10, 2026", "December 10". Not a month and year, a range, a time or "Dec 10th".
+    private static let shortDayPattern = "(?<![\\w/.:=#-])(" + months.map { "\($0)|\($0.prefix(3))" }.joined(separator: "|")
+        + "|Sept)\\.?[ \u{A0}](\\d{1,2})(?:, (\\d{4}))?(?![\\w/=]|-\\w|:\\d|[ \u{A0}]?[\u{2013}\u{2014}-][ \u{A0}]?\\d|\\.\\d)"
+    private static let shortDay = try! NSRegularExpression(pattern: shortDayPattern)
 
     /// Two dashes with digits round them: the cheap check before the pattern, since every row drawn comes through here.
     private static func mayHoldDay(_ text: String) -> Bool {

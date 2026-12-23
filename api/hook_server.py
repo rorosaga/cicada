@@ -38,6 +38,9 @@ EMBED_RESERVE_S = 0.12
 #: A vector asked outside an answer (the open questions' own, in the background).
 BACKGROUND_EMBED_S = 30.0
 PARENT_CHECK_S = 2.0
+#: How long a busy thread keeps the interpreter once another asks for it (Python's own default is 5 ms). A note gives it
+#: up around every database call, dozens of times, and beside one busy thread waited the 5 ms each time.
+SWITCH_S = 0.0005
 #: The machine pages an idle process out (the owner's swap was 13.9 of 14.3 GB): the first note after a pause then
 #: paid ~350 MB of page-ins and timed out. A light note every this many seconds keeps what a note reads resident.
 KEEP_WARM_S = 20.0
@@ -274,6 +277,7 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     import uvicorn
 
+    sys.setswitchinterval(SWITCH_S)
     logger.remove()
     logger.add(sys.stderr, level="WARNING")
     path = Path(args.uds)

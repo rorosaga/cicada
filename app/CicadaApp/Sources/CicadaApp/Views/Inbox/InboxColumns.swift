@@ -10,6 +10,8 @@ struct InboxColumns: Equatable {
     var kindFilter: InboxKind?
     /// Where the open question sat, so one that vanishes hands the column to its neighbour.
     private(set) var openIndex: Int?
+    /// The last answer was given on its row, with its card closed: its Undo opens nothing.
+    private(set) var answeredOnRow: String?
 
     enum ReaderEffect: Equatable {
         case keep, close
@@ -87,6 +89,7 @@ struct InboxColumns: Equatable {
     /// DR-29 — the next row opens at once: the one now in the answered row's place, else the one
     /// before; the last answer returns the page to STATE 0. An answer made elsewhere moves nothing.
     mutating func afterAnswer(_ id: String, remaining: [InboxItem]) {
+        answeredOnRow = openId == id ? nil : id
         guard openId == id else { return }
         guard !remaining.isEmpty else { return close() }
         let i = min(openIndex ?? 0, remaining.count - 1)
@@ -94,11 +97,17 @@ struct InboxColumns: Equatable {
         openIndex = i
     }
 
-    /// DR-42 — Undo reopens its question, clearing a tab that would hide it.
-    mutating func undo(_ item: InboxItem) {
+    /// DR-42 — Undo puts the question back where it was answered: its card opens again, or, answered on its row
+    /// (ruling 116), its row is back and nothing opens. Either way a tab that would hide it is cleared. True when the
+    /// card opened.
+    @discardableResult
+    mutating func undo(_ item: InboxItem) -> Bool {
         if let k = kindFilter, k != item.kind { kindFilter = nil }
+        defer { answeredOnRow = nil }
+        guard answeredOnRow != item.id else { return false }
         openId = item.id
         openIndex = nil
+        return true
     }
 
     /// A snapshot moved: a vanished question hands over to its neighbour (or STATE 0), and a tab
@@ -167,38 +176,27 @@ enum InboxRows {
     }
 }
 
-/// R-DI26 / DR-31 — which fixed slots a STATE 0 row can afford. Glyph, gaps, age, chevron and
-/// padding take ~132 units and the question needs ~120 to say anything, so the entity (180) goes
-/// under 680 units of list and the source (220) under 480. A fixed frame in an `HStack` never
-/// shrinks: without this, a list beside a Reader at 1.4× draws its rows under the Reader.
-struct InboxRowSlots: Equatable {
-    var entity: Bool
-    var source: Bool
-
-    static let entityFloor: CGFloat = 680
-    static let sourceFloor: CGFloat = 480
-
-    static func of(listUnits: CGFloat) -> InboxRowSlots {
-        InboxRowSlots(entity: listUnits >= entityFloor, source: listUnits >= sourceFloor)
-    }
-}
-
 /// DR-25 — the page's name.
 enum InboxEyebrow {
-    /// Say it once (owner 2026-10-19; "Questions" since 2026-12-21) — the page's name, whatever is open: the tabs beside it carry the counts ("All 9"), the
+    /// Say it once (owner 2026-10-19; ruling 120) — the page's name, whatever is open: the tabs beside it carry the counts ("All 9"), the
     /// selected row says which question is open and the card names its kind, so the eyebrow repeats none of them.
     static func text(visible: [InboxItem], openId: String?) -> String { Copy.Inbox.pageTitle }
 }
 
-/// DR-45 — "All 6 · Decay 1 · Conflict 2 …": the kinds present, in a stable order, never a dot.
+/// DR-45 — "All · Fading · Conflict …": in a stable order, never a dot and never a count (ruling 120). Only a kind with
+/// enough questions to be worth narrowing to has a tab; with none the page has no tabs, and the groups' headings sort it.
 enum InboxTabs {
     static let order: [InboxKind] = [.decay, .conflict, .clarification, .followup, .mergeSuggestion,
                                      .removal, .divergence, .normalization, .pageEdit]
 
-    static func tabs(_ items: [InboxItem]) -> [TextTab<InboxKind>] {
+    static let worthATab = 5
+
+    /// `selected` keeps its tab while any of its questions is left: answering never takes the tab from under the person.
+    static func tabs(_ items: [InboxItem], selected: InboxKind? = nil) -> [TextTab<InboxKind>] {
         let counts = Dictionary(grouping: items, by: \.kind).mapValues(\.count)
-        return [TextTab(id: nil, label: Copy.Inbox.all, count: items.count)]
-            + order.compactMap { k in counts[k].map { TextTab(id: k, label: k.label, count: $0) } }
+        let kinds = order.filter { (counts[$0] ?? 0) >= ($0 == selected ? 1 : worthATab) }
+        guard !kinds.isEmpty else { return [] }
+        return [TextTab(id: nil, label: Copy.Inbox.all)] + kinds.map { TextTab(id: $0, label: $0.label) }
     }
 }
 

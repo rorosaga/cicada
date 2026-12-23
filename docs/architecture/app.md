@@ -567,7 +567,7 @@ for one release the first ⌘4 that lands on Skills toasts "The Feed is now part
 (`FeedMovedHint`, the key only — a click on the cell never shows it), and a stored "Feed" or "Capture" selection
 restores to Sleep. Each cell's tooltip
 naming its page and shortcut (450 ms, then instant while warm), selection by brightness and one neutral fill
-(`bgSelected` — never the accent, `SelectionTintLintTests`), the pending count on Questions a neutral `bgBadge` numeral, a spinner on
+(`bgSelected` — never the accent, `SelectionTintLintTests`), a spinner on
 Sleep while a cycle runs, Recently Deleted and the gear at its foot (the sun/moon toggle retired into Settings → General → Appearance,
 owner 2026-10-26), no wordmark. The gear's `warning` dot lights only
 when the engine the person chose is a plan that is installed but signed out (owner 2026-10-16,
@@ -933,44 +933,23 @@ all three empty is one `HomeEmptyBlock` (*Choose a file…*), or nothing while G
 the line for what can't wait, for that one session; once hidden or seen it lives only in Settings.
 
 **Same-person chains (2026-10-29, after #509).** A chain of duplicate questions about one person (`chain` on the wire)
-is ONE question on Home, a page's strip and in the chat — its first open member stands for it
-(`HomeQuestions.leads`), said as "Are A, B and C the same person?" with its reason. Its answers are one tap per pair
-("A is B" / "A isn't B", `CatchupAnswers.chainChips`, each the inbox's own merge or reject for that pair's question,
-held with Undo); the chat stays on the chain until every pair is answered or skipped. Typed words on a chain ("yes, all the same") are proposed pair by pair and by name — "Join A and B as one?", then
-"And C and B, one too?" — each joined only on its own *Yes* (#536 review). Never joined by one answer or
-by typed words (ruling 41); no fold, no placeholder tile.
+is ONE question on a page's strip and in Ask: its first open member stands for it (`HomeQuestions.leads`), said as "Are A,
+B and C the same person?" with its reason. Its answers are one tap per pair ("A is B" / "A isn't B",
+`CatchupAnswers.chainChips`, each the inbox's own merge or reject for that pair's question, held with Undo). Never joined
+by one answer (ruling 41); no fold, no placeholder tile.
 
-**A pick question (ruling 83):** the chat and the card draw the served spoken question and one button per option (a candidate in the person's words, then "Someone else"); `CatchupContext` adds no page summary under a question over two or more candidates. 
-**Catch me up, the chat (ruling 48 (8), owner 2026-10-28: "not a monotone interrogation").** *No way in on the Mac since
-ruling 120 took its button off Home; the code stays until it is removed on its own.* *Start* opened the chat in
-place on Home (`CatchupView`, mock `08-catchup`; held by `HomeSearch.catchup`, so opening a page from it and coming
-back resumes it; Home's cell, Esc, × or *Stop for now* leave it; a bank switch ends it). Cicada on the left, the person
-on the right (the 2026-10-19 Reader ruling); the eyebrow "Home · Catching up · 3 of 6". `CatchupSession` asks the
-askable questions (`HomeQuestions.askable`: not an agent's request, the grouped link review, a shown-never-asked
-conflict or a pair with no other side) in the inbox's order, each in its plain words with its reason and its page as a
-link. **One tap still answers** (DR-42): the chips are the inbox's own resolutions (`CatchupAnswers.chips` — the
-options, *Yes, the same* / *No, different* for a pair, Keep / Archive for a legacy decay, *Not now* = the 7-day defer,
-*Skip* sends nothing), held through `InboxViewModel.answer` for the same Undo window, with a "✓ Noted: … · Undo" line
-(Undo asks the question again, and removes the tap and its receipt). A tap is drawn on the person's side but is never
-their words: it stays out of the record and the model's history (only typed words are `user:`, review B1 of #509). **Their own words** go to `POST /inbox/catchup/turn` (`features.md`): one turn on the
-person's chosen engine that answers like a person — a follow-up, the question in other words, or a move to a related
-upcoming question (asked in the reply's words, never repeated from the template). **What their words clearly settled
-applies at once** (owner 2026-11-05: "if the agent is going to ask for confirmation on everything eventhough i just told him
-then thats bad user experience"): one line, "✓ Noted: A is B, C isn't B · Undo", no *Yes*, then the talk moves on and that
-question's tap row with it (`CatchupSession.take`). One message may settle several questions: every part goes in one hold
-(`InboxViewModel.answerAll`, `ResolveGrace.also`, partings before joins, each with its located `quote`), under one Undo that
-survives moving to the next question for its window; as with a tap, the next answer ends that window by sending. A chain with
-a pair left open stays on it, with that pair's taps. What stayed unclear is the reply, in plain words, and the question stays
-open; two names joined with no question to carry them get one aside line. *Yes* / *Not quite* remain only for raw words no model
-read (no engine, no usable reply). Their typed words stay in the record as theirs
-either way. With no engine the chat says "I can only take taps right now — <why>" and offers their words
-as a free answer for one tap where the question takes words. After each thing the person says the chat is posted to
-`POST /inbox/catchup/record` (one episode per session; posts never overlap). **The worm is Cicada's face**
-(`WormFace`): the menu bar's own 18 × 18 sheet at 32 pt beside the latest Cicada line only — *curious* while asking,
-*reading* while the person types, *digesting* while a turn is out, *happy* after a noted answer, *awake* at the end —
-the sheet's own clips on the shared sprite clock (ruling 18; no new frames), the menu bar's code-drawn badge left off; a
-mood swaps the clip in one frame, never through `withAnimation`, so typing and ⏎ never animate (DR-60), and Reduce
-Motion holds the key frame (DR-66). **A page's questions strip** (`PageQuestionsStrip`, first on every entity page's
+**A pick question (ruling 83):** the card draws the served spoken question and one button per option (a candidate in the person's words, then "Someone else").
+
+**One-tap answers (ruling 48 (8), DR-42).** The buttons under a question are the inbox's own resolutions
+(`CatchupAnswers.chips`: the options, *Yes, the same* / *No, different* for a pair, Keep / Archive for a legacy decay, *Not
+now* = the 7-day defer, *Skip* sends nothing), held through `InboxViewModel.answer` for the one Undo window. Which questions
+Cicada asks is `HomeQuestions.askable`: not an agent's request, the grouped link review, a shown-never-asked conflict or a
+pair with no other side. They stand under an answer in Ask, on the rows of *Not sure yet* and on a page's strip. The
+catch-up chat that also asked them is gone (ruling 120 (2) took its button off Home, its code went on 2026-12-22); an agent
+still catches up on request (`cicada_check_nudges(mode="catchup")`). **The worm is Cicada's face where it asks**
+(`WormFace`, in Ask and the notch's panels): the menu bar's own 18 × 18 sheet, *curious* while asking and *happy* after a
+noted answer, on the shared sprite clock (ruling 18; no new frames), the menu bar's code-drawn badge left off; a mood swaps
+the clip in one frame, never through `withAnimation` (DR-60), and Reduce Motion holds the key frame (DR-66). **A page's questions strip** (`PageQuestionsStrip`, first on every entity page's
 content): its open questions (either side of a pair, `HomeQuestions.onPage`), one at a time — "A question", never "of N" (ruling 120),
 with ‹ › — the plain question, its reason, the one-tap answers through the same hold, and *Open the full question*;
 nothing when the page has none. **The full list** (`InboxPage`) is unchanged but for its name, Esc back to
@@ -989,7 +968,7 @@ day is parsed once per day (`InboxCreatedDay`) and read once per sort (`InboxCol
 kept per `Store.inboxRevision` (bumped by `didSet` on the snapshot, the hidden and sending ids, the held answer and the
 bank), and `InboxViewModel.derived` / `lines` / `rows` per revision and tab, so a draw reads kept values and the views
 still observe the Store's inputs; `InboxRowWords.namesItsPage` is memoised. The list is a `LazyVStack` with one child per
-line (`InboxListDraw`: kind header, its explainer, page headers, questions — the groups never fold, ruling 48 (17)), so
+line (`InboxListDraw`: kind header, page headers, questions; the explainer only under a kind's own tab — the groups never fold, ruling 48 (17)), so
 the click builds the rows on screen. The held answer's ⌘Z moved off its (possibly unbuilt) Undo row to the list's
 `UndoShortcutKeeper` (R-DI4/R-DI25: one owner, none while a field has focus, none when DR-27 hides the list).
 `FullListSheet` is lazy too (pass a `ForEach` straight in; the settled groups' 895 rows do), as are a page's *Where to
@@ -997,6 +976,18 @@ check* popover, the Sleep queue's *Show all*, a run card's groups and Traces' ti
 run: derivations first build < 600 ms and a kept read < 15 ms, the list's first frame < 400 ms, the sheet's < 300 ms
 (measured 65 / 1 / 38 / 6 ms, debug). The click changes no Store rule: the list still draws the disk-hydrated snapshot,
 never blank.
+
+**Answers on the row (ruling 120 (3), owner 2026-12-21 and 2026-12-22; §9 2026-12-22; DR-31, 38, 40, 42, 45, 54, 60).**
+Every row of the full-width list carries its question's own answers as neutral buttons (`Views/Inbox/QuestionAnswers.swift`).
+`InPlaceAnswers.offer` takes them from `CatchupAnswers.chips`, so a tap sends exactly what the card and Ask send, through
+`InboxViewModel.answer` and `Store.hold`: one Undo window, one ⌘Z, and an Undo that opens nothing it had not opened
+(`InboxColumns.answeredOnRow`). `InPlaceAnswers.row` gives a row every answer it has room for, else the first three and
+*More*, else *Answer*, which opens the question; a conflict always opens. **The question is never cut:** it wraps
+(`InboxRow.question`, in every column width), its page's name goes first, then its source, and it keeps room for three
+lines beside its answers. `AnswerSettle` ignores a tap for 0.5 s after the questions move, and a group keeps its place
+while its answer can be undone. An answer whose request fails puts its question back and says so (`InboxResolve`).
+**No numbers:** headings and tabs name kinds only, and a kind has a tab only with five questions or more
+(`InboxTabs.worthATab`; the selected one stays until it is empty; none, no tabs).
 
 **Onboarding v2 (G92, G217, ruling 36; 2026-10-22; replaces G145's seven pages).** Six steps of one verb each in
 one full-window layer, raised by `FirstRunGate` (unknown is never empty; never over the demo) or by the one door,
@@ -3424,8 +3415,8 @@ and read-only; titles only (scrubbed, one line), never a body, and for Contacts 
 `?q=` (≤ 200 characters) narrows the list to the rows whose title, chat name or saved link's host holds every word
 (folded), or whose episode's words do where the words index answers (`search_index.episodes_with_words`, newest 2,000
 episodes, a chat found by any sitting); the page then carries `all` (the channel's whole count) and `latest` (the day the
-newest item came in, ruling 39's received day when later, never a day ahead — a UTC day, which the app clamps to its
-local today, `SourcePageStatus.cameIn`). The query rides the ETag's digest only, never a log: the access log cuts the
+newest item came in, ruling 39's received day when later, never a day ahead; the person's own day, like every row's,
+and an older backend's UTC day is still clamped to local today by `SourcePageStatus.cameIn`). The query rides the ETag's digest only, never a log: the access log cuts the
 query of any request naming `q`, `query`, `focus` or `code` (`api/main.py` `_REDACTED_PARAMS`, gated over every route
 by `test_main_access_log`). The app cuts a search at 200 code points, whole characters only — the backend's count. It ETags over
 `sources`+`episodes`+`entities`+`photos` with the shape, channel, page and query in `extra`, and is **not** a Store domain: `ChannelItemsCache`
@@ -4256,7 +4247,7 @@ Each request carries the ids this conversation has shown (`skipQuestions`). A tu
 one day per conversation, each day an `EvidenceChip`) and then the conversations no page cites (`POST /ask`
 `conversations`, 2026-10-19). Five show; *All N* opens `FullListSheet`, which steps aside when a day opens the Reader. A
 page's row carries the words behind it (`AskSourceRow`, `AskQuote`): the first span of the citation's
-`support` that `/span` still answers with words, who said them and when; a page with no `support` shows its days alone, a conversation
+`support` that `/span` still answers with words, who said them and when (`EpisodeSpan.day`, the day the answer gives the same words; the days beside a page are `AskCitation.episodeDays`, by the same rule); a page with no `support` shows its days alone, a conversation
 with none its title and day (`AskQuoteBlock` draws both); held, stale or gone spans give no quote, and `ProvenanceCache.spansRevision` has the
 words asked for again whenever the bank's episodes or pages change, so a deleted conversation's leave the screen. A
 conversation row is a glyph, the title ("A conversation" without one) and the day; the episode id only in `.help`
@@ -4450,9 +4441,9 @@ possible duplicates … When I open the drop-downs, it can be smoother"; DR-35, 
 66; §9 2026-10-26).** *Words:* a kind is named in a person's words (`InboxKind.label` — Fading, Conflict, Question,
 Possible duplicate, Disagreement, Wording, …; the wire values never change), a group by its plural (`groupTitle` —
 "Fading pages", "Possible duplicates"), and an open group starts with one plain sentence of what its questions ask and
-what the answers do (`InboxGroupExplainer`, `Copy.Inbox.kindExplainer`). *Density:* the kind's glyph leads its header
+what the answers do (`InboxGroupExplainer`, `Copy.Inbox.kindExplainer`; since ruling 120 that sentence is the group title's hover and VoiceOver hint, drawn only under a kind's own tab, which has no title). *Density:* the kind's glyph leads its header
 once and the rows under it leave theirs out (the slot stays, so the questions line up); groups sit `spacingLG` apart;
-*Review one at a time* shows only while its group is open, so a closed inbox is kinds and counts alone. *Motion:* a
+*Review one at a time* shows only while its group is open, so a closed inbox is kinds alone. *Motion:* a
 group's body is one block (`InboxListBlock`) that grows out of its header and fades in (`disclosureReveal()`), the
 groups below easing down with it. **Possible duplicate** (`MergeBody`, `MergePair`; cut down 2026-11-24, §9): the question names both sides and the evidence
 above it marks the name where it was said, so the card shows only who the existing page is — one line, no tiles: its

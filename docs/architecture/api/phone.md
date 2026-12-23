@@ -63,6 +63,9 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
   id twice is one question) and answers 202; the answer is read at `ask/{id}`: `{id, state: working | done, answer: {text,
   confidence, gaps, pages: [{id, name}], conversations: [{title, day}], conversationCount, failure, resetsAt}}`, by the asking
   device only, for 15 minutes, in memory only. 429 past two at once or 40 an hour. Never a conversation's text or id.
+  With `withQuestion` (ruling 120, 2026-12-22) the answer also has `question: {item, gaps} | null`: the one open question
+  about its subject, chosen by `ask_question` as for the Mac, as a whole row of `/inbox/catchup/queue`, and the `gaps`
+  lines it says already; `skipQuestions` names the ones the conversation has shown. Without it the key is absent.
   `text` and `gaps` are for a person, so their days are in words (`day_words`); agents' `/ask` keeps them exact.
   The times a phone asked are in `$CICADA_HOME/devices/phone_asks.json` (ids and times only). These routes are answered
   where they arrive (`replica_routes` `LOCAL`), never forwarded.
@@ -107,7 +110,8 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
   asks in a sentence, in the served order (`question_order`, the most used pages first), with the one-tap answers under
   each — `{total, pages, items: [{itemId, kind, variant, entityId, entityName, line, reason, onPage, options: [{key,
   label}], taps: [{id, label, role: answer | notNow | skip, resolution | null, noted?, itemId?}], words, mergeSame,
-  mergeDifferent, chain?, pairs?}]}`. `catchup_queue` is the Mac's `HomeQuestions` (`askable`, `leads`) and
+  mergeDifferent, chain?, pairs?}], stopped}`. `stopped` (2026-12-22, ruling 120): `sensitive` while private text is held
+  back, else `agent_request` while an app asks for more, else null; never how many. `catchup_queue` is the Mac's `HomeQuestions` (`askable`, `leads`) and
   `CatchupAnswers` (`chips`, `ownWords`, `noted`) in Python, pinned row for row by `test_catchup_queue.py`: a
   divergence, a fold, an agent's request, a shown-never-asked conflict and a merge with no other side are not in it (they
   wait in the Mac's list). A `resolution` is the resolve route's own body (`action`, `answer`, `optionKey`, `remindDays`,

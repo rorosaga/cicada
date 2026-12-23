@@ -6,36 +6,19 @@ import SwiftUI
 // (R-S8) has called them from the grid, the header card and the detail page
 // ever since. The card has left the Sleep page (design §4.2 — Sources v2 draws
 // the same projection), so the series live beside their only callers now.
-// The functions and their tests moved verbatim; nothing about the window
-// (UTC days, dense, oldest first) changed.
 
-/// `SourceOverview.activity` is keyed by **UTC** calendar day (Task 1 / P1), so
-/// every window that indexes it is built on a UTC calendar too. Mixing a local
-/// window against UTC keys would shift the whole series by a bucket for any
-/// reader west of Greenwich; at worst this labels the newest bucket by
-/// UTC-today rather than local-today, which is a one-bucket edge effect on an
-/// undated sparkline and never a wrong series.
+/// The keys of a histogram are days in ONE zone, so the window that looks them up is built in that zone:
+/// `SourceOverview.activityDays` in the person's own, `SourceOverview.activity` in UTC. Mixing the two shifts the whole
+/// series by a bucket (2026-12-22: Home said nothing was captured today every evening west of UTC).
 private enum ActivityWindow {
-    static let calendar: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "UTC")!
-        return c
-    }()
-
-    /// The same `yyyy-MM-dd` shape `source_overview._activity_day` writes.
-    /// `en_US_POSIX` because a formatter that follows the reader's locale would
-    /// stop matching the backend's keys on a non-Gregorian calendar setting.
-    static let dayFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f
-    }()
-
-    static func key(daysBefore offset: Int, from today: Date) -> String? {
+    static func key(daysBefore offset: Int, from today: Date, timeZone: TimeZone) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
         guard let date = calendar.date(byAdding: .day, value: -offset, to: today) else { return nil }
-        return dayFormatter.string(from: date)
+        let day = calendar.dateComponents([.year, .month, .day], from: date)
+        guard let y = day.year, let m = day.month, let d = day.day else { return nil }
+        // The backend's own `yyyy-MM-dd`, never a formatter that follows the reader's locale.
+        return String(format: "%04d-%02d-%02d", y, m, d)
     }
 }
 
@@ -48,11 +31,11 @@ private enum ActivityWindow {
 /// A key outside the window is ignored rather than folded into the edge bucket
 /// — the keys are absolute dates (R-A16), so a stale payload renders a day
 /// SHORT, never a day SHIFTED.
-func sparklinePoints(activity: [String: Int], days: Int, today: Date) -> [Int] {
+func sparklinePoints(activity: [String: Int], days: Int, today: Date, timeZone: TimeZone = .gmt) -> [Int] {
     guard days > 0 else { return [] }
     return (0..<days).map { index in
         // index 0 is the OLDEST bucket, so it sits `days - 1` days back.
-        guard let key = ActivityWindow.key(daysBefore: days - 1 - index, from: today) else { return 0 }
+        guard let key = ActivityWindow.key(daysBefore: days - 1 - index, from: today, timeZone: timeZone) else { return 0 }
         return activity[key] ?? 0
     }
 }
