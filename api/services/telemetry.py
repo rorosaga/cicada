@@ -98,6 +98,9 @@ class UsageEvent:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    #: The part of ``output_tokens`` that went to thinking, as the engine reported it; ``None`` when it said nothing. A 0 is
+    #: a reported 0. Never the thinking's words.
+    thinking_tokens: int | None = None
     cost_usd: float | None = None
     equiv_cost_usd: float | None = None
     billing: str = "usage"  # subscription | usage | free
@@ -152,12 +155,10 @@ class UsageEvent:
             value = getattr(event, counter)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"telemetry event field {counter!r} is not numeric: {value!r}")
-        if event.duration_ms is not None and (
-            isinstance(event.duration_ms, bool) or not isinstance(event.duration_ms, (int, float))
-        ):
-            raise ValueError(
-                f"telemetry event field 'duration_ms' is not numeric: {event.duration_ms!r}"
-            )
+        for optional in ("duration_ms", "thinking_tokens"):
+            value = getattr(event, optional)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+                raise ValueError(f"telemetry event field {optional!r} is not numeric: {value!r}")
         return event
 
 
@@ -386,6 +387,18 @@ def _get(obj, key: str, default=0):
     return getattr(obj, key, default)
 
 
+def thinking_of(usage) -> int | None:
+    """How many of a call's output tokens went to thinking, or ``None`` when the engine did not say: never a 0 of ours.
+
+    ``output_tokens_details.thinking_tokens`` is the Claude API's and Claude Code's own field;
+    ``completion_tokens_details.reasoning_tokens`` is the OpenAI shape litellm and every shim here answer in."""
+    for details, count in (("output_tokens_details", "thinking_tokens"), ("completion_tokens_details", "reasoning_tokens")):
+        value = _get(_get(usage, details, None), count, None)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return None
+
+
 def usage_from_response(resp) -> dict:
     """Normalize a provider response's ``usage`` to the ledger's four buckets.
 
@@ -416,6 +429,7 @@ def usage_from_response(resp) -> dict:
         "output_tokens": int(_get(usage, "completion_tokens", 0) or _get(usage, "output_tokens", 0) or 0),
         "cache_read_tokens": cache_read,
         "cache_write_tokens": cache_write,
+        "thinking_tokens": thinking_of(usage),
         "cost_usd": cost,
     }
 
