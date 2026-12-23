@@ -170,7 +170,7 @@ class Reasons:
         from api.services import private_store, save_folders
 
         self.memory_path = Path(memory_path)
-        folder = self.memory_path / "episodes"
+        folder = private_store.folder(self.memory_path)
         self.episodes = private_store.listing(folder, (".md",)) if folder.exists() else {}
         try:
             st = os.stat(self.memory_path / save_folders.STORE)
