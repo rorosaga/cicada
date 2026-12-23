@@ -4613,7 +4613,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    with what was said of each ("Is <short>, who sold you a kayak, the same person as <Full Name>, the notary who prepared
    your deed?"), at most three a run and ten open, brought up when either name is.
    (f) **Undo** is one tap in Settled by Sleep; undoing a join keeps the two apart for good.
-   (g) **Nothing is swept, and it ships off** (`CICADA_TWO_NAMES`). It looks at what changed since its last run. It goes on for
+   (g) **Nothing is swept, and it ships off** (its own switch, `api/scripts/two_names.py on|off`, no restart). It looks at what changed since its last run. It goes on for
    the owner after a dry run on a copy of his memory over the names of the last nights, the pairs read by a person; a pass
    over what was there before is a dry run of its own.
    Unchanged: an alias brings a page to the judge and never decides (2026-10-08), and a reference ("the wind house
