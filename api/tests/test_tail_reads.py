@@ -200,3 +200,16 @@ def test_the_audit_checks_the_claims_and_the_parsed_pages_a_run_answered_from_to
         run.entries[next(iter(run.entries))] = {key: (*held[:3], held[3].replace("robot", "ro-bo"))}
         assert tail_reads.audit(bank) == (1, 1)
         assert "robot" in markdown_parser.parse(page).body
+
+
+def test_a_page_whose_claims_are_in_its_ledger_is_no_difference(tmp_path):
+    bank = _bank(tmp_path)
+    _page(bank, "alpha-project", "Alpha Project", "## Summary\nA robot arm.",
+          [Claim(id=f"clm_{i}", text=f"uses part {i} " + "of the long arm " * 8, subject="alpha-project", predicate="uses",
+                 object=f"part-{i}") for i in range(400)])
+    page = bank / "entities" / "alpha-project.md"
+    assert markdown_parser.parse(page).frontmatter["claims_ledger"]["read"]
+    with markdown_parser.page_cache(bank, run_long=True):
+        for _ in range(2):
+            _tail(bank), claim_reads.bank_claims(bank), markdown_parser.parse(page)
+        assert tail_reads.audit(bank) == (8, 0)

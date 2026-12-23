@@ -215,10 +215,14 @@ def audit(memory_path: Path) -> tuple[int, int]:
 
 
 def _same_header(kept: dict, whole: dict) -> bool:
-    """Is ``kept`` (``bank_index``'s, which leaves out two long blocks) the header of a page read whole?"""
-    left_out = ("turns", markdown_parser.PROVENANCE)
-    return {k: v for k, v in dict.items(kept) if k not in left_out} == {
-        k: v for k, v in whole.items() if k not in left_out}
+    """Is ``kept`` (``bank_index``'s, which leaves out two long blocks) the header of a page read whole? A whole read
+    also marks which ledger it folded in (``claims_ledger``'s ``read``): the parse's own mark, not the file's."""
+    def of(fm: dict) -> dict:
+        out = {k: v for k, v in dict.items(fm) if k not in ("turns", markdown_parser.PROVENANCE)}
+        if isinstance(out.get("claims_ledger"), dict):
+            out["claims_ledger"] = {k: v for k, v in out["claims_ledger"].items() if k != "read"}
+        return out
+    return of(kept) == of(whole)
 
 
 def _stamp_of(path: Path) -> tuple[int, int] | None:
