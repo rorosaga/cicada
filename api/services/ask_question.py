@@ -65,7 +65,9 @@ def says_the_same(fm: dict, question: str, gap: str) -> bool:
     twice costs less than one the person never sees."""
     asked = text_fold.subject_terms(question)
     said = text_fold.subject_terms(str(gap or "")) - GAP_FRAME
-    own = {t for name in inbox_ask_gate.names(fm) for t in text_fold.subject_terms(name)}
+    # The page's name as the person reads it: its id can be an older or made-up name, whose words are no part of it.
+    names = inbox_ask_gate.names({**fm, "entity_id": ""}) or inbox_ask_gate.names(fm)
+    own = {t for name in names for t in text_fold.subject_terms(name)}
     shared = asked & said
     about_a_name = str(fm.get("kind") or "") in inbox_ask_gate.IDENTITY_KINDS
     if about_a_name:
