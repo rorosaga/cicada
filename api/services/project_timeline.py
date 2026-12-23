@@ -75,7 +75,8 @@ from api.services import sensitive_titles
 # conversation row adds `by` and `reason`, the conversations read adds `proposed`, a page row adds `reason`.
 # g141-11 (ruling 119, 2026-12-22): the timeline adds `calendars` (the ones the person ticked) and `events`.
 # g141-12 (ruling 119, slice 4): `finishedOn` on a project, `last` on the list.
-PROJECT_SHAPE = "g141-12"
+# g141-13 (ruling 119, slice 5): a page row's `group`, `origin`, `episodeId` and `folder`; the files of a tied folder.
+PROJECT_SHAPE = "g141-13"
 TREE_DEPTH = 2
 MAX_SCAN_PAGES = 200          # §6.6: raw scans are capped; hitting the cap sets `partial`
 COMMONS_DEGREE = 12           # R-PJ20

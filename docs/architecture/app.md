@@ -3605,8 +3605,12 @@ Reader, a backlog item and an entity's card still open as the one trailing colum
   conversation gives the card its words and its id (`ProjectWorking.row`), so it is listed once and the keyboard's place holds
   when the turn ends; before a first reply the card says the app's name only. The dot is `LiveDot`, still under Reduce Motion.
   No other app says when a turn ends, so none is shown working.
-- **Next** is the planned milestones and the events of the calendars the person ticked, by day, **To do** the open threads and the backlog's open items, **Memories** the pages
-  in the project. Each is at most five with "All N". At most one open thread asks how it went (`ProjectAsk`).
+- **Next** is the planned milestones and the events of the calendars the person ticked, by day, **To do** the open threads and the backlog's open items, **Memories** the first
+  three pages in the project. Each is at most five with "All N". At most one open thread asks how it went (`ProjectAsk`).
+- **Memories** (`ProjectMemories.swift`) is people, pages, files and saves (the server's `group`), five of each with "All N",
+  which shows that group alone (Esc or *All memories* returns). A row says why it is there only when that says something: a
+  page the person added says nothing. A file of the project's own folder opens in the Reader. *Take out* leaves the row's
+  place with an *Undo* until the person moves on; Undo is its own request, so an agent's tie comes back as the agent's.
 - **Calendars** (`ProjectCalendars.swift`). *Calendars* beside Next opens `ProjectCalendarPicker`: a tick a calendar, sent
   as the whole list, in order. It never asks for a permission: with Calendar not connected it opens Sources. An event is
   not work: it marks days ahead only, as an outline with a dot (a deadline on the same day wins), stands in Next once however

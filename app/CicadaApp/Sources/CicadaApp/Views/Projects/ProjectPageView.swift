@@ -40,6 +40,9 @@ struct ProjectPageView: View {
     @State private var eventsShown = Self.eventsAtOnce
     @State private var addingInfluence = false
     @State private var addingPage = false
+    @State private var taken: [ProjectMemories.Taken] = []
+    /// The one group of memories the person asked for whole.
+    @State var memoryGroup: ProjectMemoryGroup?
     @FocusState private var pageFocused: Bool
     @FocusState private var logFocused: Bool
     @FocusState private var nameFocused: Bool
@@ -151,6 +154,8 @@ struct ProjectPageView: View {
             tab = new
             day = nil
             cursor = nil
+            taken = []
+            memoryGroup = nil
         }
     }
 
@@ -161,10 +166,15 @@ struct ProjectPageView: View {
         }
     }
 
-    /// DR-28 — Esc closes the rightmost open thing first; then the day, then the project.
+    /// DR-28 — Esc closes the rightmost open thing first; then the day or the one group, then the project.
     private func back() {
         if pickingCalendars { pickingCalendars = false; return }
-        if day != nil, !provenance.isPresented, openCard == nil, openItemId == nil { pick(nil) } else { onEscape() }
+        guard !provenance.isPresented, openCard == nil, openItemId == nil else { return onEscape() }
+        if day != nil { pick(nil) } else if memoryGroup != nil { show(group: nil) } else { onEscape() }
+    }
+
+    private func show(group: ProjectMemoryGroup?) {
+        Instant.run { memoryGroup = group; taken = [] }
     }
 
     private func pressed(_ key: KeyEquivalent) -> Bool {
@@ -273,7 +283,7 @@ struct ProjectPageView: View {
     @ViewBuilder
     private func summary(_ t: ProjectTimeline) -> some View {
         // A page nobody described answers with its own name: the title already said it.
-        let line = tab == .memories ? nil : t.project.oneLiner.split(separator: "\n").first.map(String.init)
+        let line = t.project.oneLiner.split(separator: "\n").first.map(String.init)
             .flatMap { $0.caseInsensitiveCompare(t.project.name) == .orderedSame ? nil : $0 }
         let finished = ISODay(t.project.finishedOn).map { Copy.ProjectPages.finishedOn(RelativeDay.absolute($0, today: today)) }
         if parentName != nil || finished != nil || !(line ?? "").isEmpty {
@@ -751,62 +761,90 @@ struct ProjectPageView: View {
 
     @ViewBuilder
     private func memoriesPeek(_ t: ProjectTimeline) -> some View {
-        let shown = t.pages.filter { !$0.isProposed }.prefix(Self.memoriesShown)
-        if !shown.isEmpty {
+        let lines = ProjectMemories.lines(t.pages.filter { !$0.isProposed }, taken: taken)
+        if !lines.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
                 ProjectHeading(title: Copy.ProjectPages.memories) {
                     TextButton(title: Copy.ProjectPages.allOf(partOf(t)), inline: true) { show(.memories) }
                 }
-                ForEach(shown) { memory($0) }
+                ForEach(Array(lines.prefix(Self.memoriesShown).enumerated()), id: \.element.id) { memory($1, at: $0, full: false) }
             }
             .padding(.top, sectionGap)
         }
     }
 
-    @ViewBuilder
     private func memoriesTab(_ t: ProjectTimeline) -> some View {
-        let people = t.pages.filter { $0.type == "person" }
-        let pages = t.pages.filter { $0.type != "person" }
-        twoColumns {
-            if !people.isEmpty {
-                ProjectHeading(title: Copy.ProjectPages.people) { EmptyView() }
-                ForEach(people) { memory($0, full: true) }
+        let groups = memoryGroup.map { [$0] } ?? ProjectMemoryGroup.allCases.filter { group in
+            // Pages is where one is added, so it is there with nothing in it.
+            group == .pages || t.pages.contains { $0.group == group } || taken.contains { $0.page.group == group }
+        }
+        return twoColumns {
+            ForEach(groups, id: \.self) { group in
+                memories(group, t).padding(.top, group == groups.first ? 0 : sectionGap)
             }
-            ProjectHeading(title: Copy.ProjectPages.pages) {
-                TextButton(title: Copy.ProjectPages.add, help: Copy.ProjectsOpen.addPageHelp, inline: true) { addingPage = true }
-                    .disabled(blocked)
-            }
-            .padding(.top, people.isEmpty ? 0 : sectionGap)
-            ForEach(pages) { memory($0, full: true) }
         } _: {
             about(t)
         }
     }
 
-    /// Why it is here, when that says something: a page they added themselves is the plain case and is not told so on every
-    /// row (2026-12-22). Else who put it there, or what the person said about it. A role of one bare word ("from") says nothing
-    /// without its sentence.
-    static func why(_ p: ProjectPageRow, full: Bool, today: ISODay) -> String? {
-        switch p.tie {
-        case "agent": return Copy.ProjectPages.addedBy(p.by, reason: p.reason, person: p.type == "person")
-        case "proposed": return Copy.ProjectsOpen.suggestedBy(p.by)
-        default:
-            // "this project uses" is half a sentence beside a name, so the whole one stands in for it.
-            let said = p.rolePhrase == "this project uses" ? Copy.ProjectPages.usedHere
-                : p.rolePhrase.contains(" ") && !p.rolePhrase.hasPrefix("this project ") ? p.rolePhrase : p.fact
-            let last = full ? ISODay(p.lastSeen).map { Copy.ProjectPages.last(RelativeDay.absolute($0, today: today)) } : nil
-            return [said.nilIfEmpty, last].compactMap { $0 }.joined(separator: ", ").nilIfEmpty
+    private func memories(_ group: ProjectMemoryGroup, _ t: ProjectTimeline) -> some View {
+        let lines = ProjectMemories.lines(t.pages.filter { $0.group == group }, taken: taken.filter { $0.page.group == group })
+        let shown = ProjectMemories.shown(lines, whole: memoryGroup != nil)
+        return VStack(alignment: .leading, spacing: 0) {
+            ProjectHeading(title: group.title) {
+                if memoryGroup != nil {
+                    TextButton(title: Copy.ProjectPages.everyMemory, inline: true) { show(group: nil) }
+                } else if shown.count < lines.count {
+                    TextButton(title: Copy.ProjectPages.allOf(lines.count), inline: true) { show(group: group) }
+                }
+                if group == .pages {
+                    TextButton(title: Copy.ProjectPages.add, help: Copy.ProjectsOpen.addPageHelp, inline: true) { addingPage = true }
+                        .disabled(blocked)
+                }
+            }
+            ForEach(Array(shown.enumerated()), id: \.element.id) { memory($1, at: $0, full: true) }
         }
     }
 
-    private func memory(_ p: ProjectPageRow, full: Bool = false) -> some View {
-        func tie(remove: Bool) {
-            Task { await change(.tiePage(id: projectId, entity: p.id, name: p.name, type: p.type, remove: remove)) }
+    @ViewBuilder
+    private func memory(_ line: ProjectMemories.Line, at place: Int, full: Bool) -> some View {
+        let p = line.page
+        if line.taken {
+            ProjectTakenRow(name: p.shownName, undo: blocked ? nil : { giveBack(p) })
+        } else {
+            ProjectMemoryRow(id: p.id, name: p.shownName, type: EntityType(rawValue: p.type ?? "") ?? .concept,
+                             why: ProjectMemories.why(p, full: full, today: today), isFile: p.folder != nil, selected: openCard == p.id,
+                             open: { open(p) }, takeOut: blocked ? nil : { takeOut(p, at: place) },
+                             take: p.isProposed && !blocked ? {
+                                 Task { await change(.tiePage(id: projectId, entity: p.id, name: p.name, type: p.type, remove: false)) }
+                             } : nil)
         }
-        return ProjectMemoryRow(id: p.id, name: p.shownName, type: EntityType(rawValue: p.type ?? "") ?? .concept,
-                                why: Self.why(p, full: full, today: today), selected: openCard == p.id,
-                                open: { openEntity(p.id) }, takeOut: blocked ? nil : { tie(remove: true) },
-                                take: p.isProposed && !blocked ? { tie(remove: false) } : nil)
+    }
+
+    private func open(_ p: ProjectPageRow) {
+        guard let episode = p.episodeId else { return openEntity(p.id) }
+        Instant.run { provenance.open(ReaderTarget(episode: episode, subjectId: projectId, knownTitle: p.name, fromProject: projectId)) }
+    }
+
+    private func takeOut(_ p: ProjectPageRow, at place: Int) {
+        taken.removeAll { $0.page.id == p.id }
+        // A suggestion turned down was never part of the project: nothing to put back.
+        if !p.isProposed { taken.append(.init(page: p, at: place)) }
+        Task {
+            let out: ProjectChange = p.episodeId.map { .tie(id: projectId, episode: $0, remove: true) }
+                ?? .tiePage(id: projectId, entity: p.id, name: p.name, type: p.type, remove: true)
+            if await change(out) == nil { taken.removeAll { $0.page.id == p.id } }
+        }
+    }
+
+    private func giveBack(_ p: ProjectPageRow) {
+        func mark(_ undone: Bool) {
+            if let i = taken.firstIndex(where: { $0.page.id == p.id }) { taken[i].undone = undone }
+        }
+        mark(true)
+        Task {
+            if await change(.giveBack(id: projectId, page: p)) == nil { mark(false) } else { taken.removeAll { $0.page.id == p.id } }
+        }
     }
 
     @ViewBuilder
