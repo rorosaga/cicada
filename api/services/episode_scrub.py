@@ -21,6 +21,10 @@ Two families, applied in order:
   sent. The connector grammar replaces R3's "within ~24 characters" window on
   purpose: a raw window also ate years in ordinary prose ("wrote code in 2019").
 
+* **A login handed over** (2026-12-22, `typed_login`): "log in to <site> with <email> and password <value>", and the same
+  value wherever else the conversation says it (an agent's "signed in with <value>"). Only a value that cannot be anything
+  else goes; "my password is <value>" stays for Sleep to hold back and ask about.
+
 Pure and engine-free. :func:`record` adds one ``capture`` ledger row when
 something was replaced — a writer enum and a count, never what was replaced
 (the transcript path records its own count in ``transcript_capture._record``).
@@ -29,6 +33,9 @@ something was replaced — a writer enum and a count, never what was replaced
 from __future__ import annotations
 
 import re
+from typing import Iterable, Sequence
+
+from api.services import typed_login
 
 REDACTED = "[redacted]"
 
@@ -298,10 +305,46 @@ def _named(text: str) -> tuple[str, int]:
     return text, count
 
 
+def typed_values(text: str) -> tuple[str, ...]:
+    """The passwords ``text`` hands over with a login, longest first: only the ones sure enough to be lost for good
+    (`typed_login.Typed.handed_over`). In-process only, never stored, logged or returned on a wire."""
+    out = set()
+    for t in typed_login.in_text(text or ""):
+        value = text[t.start:t.end]
+        if t.handed_over(value) and not placeholder_value(value):
+            out.add(value)
+    return tuple(sorted(out, key=len, reverse=True))
+
+
+def without(text: str, values: Iterable[str]) -> tuple[str, int]:
+    """``text`` with each of ``values`` redacted wherever it stands as a whole token."""
+    count = 0
+    for value in values:
+        if value in text:
+            text, n = re.subn(rf"(?<!\w){re.escape(value)}(?!\w)", REDACTED, text)
+            count += n
+    return text, count
+
+
+def scrub_turns(texts: Sequence[str], writer: str | None = None) -> tuple[list[str], int]:
+    """:func:`scrub_for` over one conversation's turns. A password handed over in one goes from all of them: with the line
+    that gave it away cleaned, nothing would ever tell Sleep what an agent's echo of it was."""
+    values = sorted({v for t in texts for v in typed_values(t)}, key=len, reverse=True)
+    out, total = [], 0
+    for text in texts:
+        text, n = without(text or "", values)
+        text, m = scrub_for(text, writer)
+        out.append(text)
+        total += n + m
+    return out, total
+
+
 def scrub(text: str) -> tuple[str, int]:
-    """Redact secrets, then one-time codes. Returns ``(text, replacements)`` —
+    """Redact a login handed over, secrets, then one-time codes. Returns ``(text, replacements)`` —
     a count for the ledger, never what was replaced."""
-    text, count = _named(text or "")
+    text, typed = without(text or "", typed_values(text or ""))
+    text, count = _named(text)
+    count += typed
     text, n = _HEX_RE.subn(REDACTED, text)
     count += n
     # The base64 pass keeps path-like runs (three or more ``/``), so count
@@ -351,7 +394,9 @@ def scrub_value(value, *, key=None):
                 return base, n
             query, m = _named(query)
             return base + sep + query, n + m
-        return _named(value)
+        value, n = without(value, typed_values(value))      # a chat's title is often its first line
+        value, m = _named(value)
+        return value, n + m
     if isinstance(value, dict):
         out, total = {}, 0
         for k, v in value.items():

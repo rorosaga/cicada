@@ -129,8 +129,10 @@ def test_codex_connect_carries_the_agents_md_step_until_the_block_is_there(home)
     assert row["agents_md"] == "on" and all(s["step"] != "agents-md" for s in row["connect"])
 
 
-def test_a_probe_that_timed_out_offers_no_block(home):
-    row = _codex(_probe(home, rc=124))
+def test_a_config_that_cannot_be_read_offers_no_block(home):
+    (home / ".codex").mkdir(exist_ok=True)
+    (home / ".codex/config.toml").write_text("not [ toml")
+    row = _codex(_probe(home))
     assert row["recall"] == "unknown" and all(s["step"] != "agents-md" for s in row["connect"])
 
 

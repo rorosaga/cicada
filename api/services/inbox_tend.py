@@ -295,6 +295,7 @@ class Report:
     by_kind: dict[str, dict[str, int]] = field(default_factory=dict)
     stopped: str | None = None
     engine: str | None = None
+    run_read: bool = False   # `run_pass` got to the end of what its run's conversations touched
 
     def count(self, kind: str, outcome: str) -> None:
         row = self.by_kind.setdefault(kind or "unknown", {})
@@ -2009,9 +2010,10 @@ def _followup_choices(memory_path: Path, fm: dict) -> tuple[dict[str, str], str,
 
 
 def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
-                     tagged: bool = False) -> tuple[str, dict[str, str]]:
+                     tagged: bool = False, latest: bool = False) -> tuple[str, dict[str, str]]:
     """The engine's prompt for one question over the person's own lines, and the option keys it may answer with.
-    ``tagged``: each line starts with its conversation's tag (``[C1, <day>]``) and the reply names the tag."""
+    ``tagged``: each line starts with its conversation's tag (``[C1, <day>]``) and the reply names the tag. ``latest``: the
+    lines are in the order said, and where two disagree the later one is the answer."""
     kind = str(fm.get("kind") or "")
     name = str(fm.get("entity_name") or fm.get("entity_mention") or fm.get("entity_id") or "")
     choices: dict[str, str] = {}
@@ -2046,6 +2048,8 @@ def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
     numbered = "\n".join(lines if tagged else [f"{i + 1}. {ln}" for i, ln in enumerate(lines)])
     where = ("one line per turn, each tagged with its conversation and the day it was said"
              if tagged else "one line per turn")
+    if latest:
+        where += ", oldest first; where two disagree, answer from the later one"
     reply = ("{\"answered\": true|false, \"option\": \"<key>\"|null, \"answer\": \"<short>\"|null, "
              + ("\"conversation\": \"<the tag of the line you quote, e.g. C1>\", " if tagged else "")
              + "\"quote\": \"<the exact words from one line that answer it, copied character for character, at most "
@@ -2415,7 +2419,8 @@ def _record_key(memory_path: Path, path: Path) -> tuple[str, str]:
 
 
 async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *, lines: list | None = None,
-                              memory: dict | None = _RECORD_READ) -> tuple[Decision | None, str]:
+                              memory: dict | None = _RECORD_READ, rule: str = "said_on_record",
+                              latest: bool = False) -> tuple[Decision | None, str]:
     """Move 3 for one question: the person's own lines about it across the record, one engine call, and a decision
     only on their words located exactly in the conversation the reply names. ``not_on_record``: no engine call
     (nothing names it, or the same lines were already read without an answer)."""
@@ -2436,13 +2441,13 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *,
     key = _record_key(memory_path, path)
     if memory is not None and memory.get(key) == seen:
         return None, "not_on_record"
-    prompt, choices = _question_prompt(memory_path, fm, lines, tagged=True)
+    prompt, choices = _question_prompt(memory_path, fm, lines, tagged=True, latest=latest)
     reply, model = await _ask(llm_fn, prompt)
     d, why = None, "not_answered"
     if reply.get("answered") is True:
         episode_id = episodes.get(str(reply.get("conversation") or "").strip().strip("[]").split(",")[0].strip(), "")
         d, why = ((None, "quote_not_found") if not episode_id else
-                  _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, "said_on_record"))
+                  _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, rule))
         d, why = await _confirmed(llm_fn, fm, d, why)
     if d is not None:
         d.guard = guard
@@ -3261,6 +3266,90 @@ async def conversation_pass(memory_path: Path, settings, episodes: list[dict], r
             await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False)
 
 
+#: The person's lines one question is read over when a whole run is read at once: the newest that fit.
+MAX_RUN_LINES = 48
+
+
+def touched_in_run(memory_path: Path, batches: list[list[str]], items: list[tuple[Path, dict, str]],
+                   *, today: str | None = None) -> list[tuple[Path, dict, list[tuple[str, str, str]]]]:
+    """:func:`touched` over a whole run (`run_finish`): ``(item path, frontmatter, [(tag, conversation, line)])`` once per
+    question, with the person's lines about it from every conversation of the run, in the order said.
+
+    A conflict is answered only by a conversation read after the batch that raised it, as when each batch was read alone:
+    an earlier one holds the older side, not the answer. Who or what something is does not go stale."""
+    from api.services import evidence, inbox_ask_gate
+
+    today = today or date.today().isoformat()
+    batch_of = {eid: at for at, ids in enumerate(batches) for eid in ids}
+    convos = []
+    for eid in sorted(batch_of, key=lambda e: (_day(e), e)):
+        doc = evidence.source_document(Path(memory_path), eid)
+        if doc is None:
+            continue
+        ep_fm, text = doc
+        lines = person_turns({"content": text, authorship.KEY: authorship.of(ep_fm),
+                              "gaps": evidence.gap_ranges(ep_fm, text), "source": ep_fm.get("source")})
+        if lines:
+            convos.append((eid, lines))
+    out = []
+    for path, fm, _body in items:
+        kind = str(fm.get("kind") or "")
+        if kind not in CONVERSATION_KINDS or _blocked(fm, today) or str(fm.get("asks") or "") in ("sources", "speaker"):
+            continue
+        full = inbox_ask_gate.with_page_names(memory_path, fm)
+        cited = None
+        found: list[list[tuple[str, str, str]]] = []
+        for eid, lines in convos:
+            if not inbox_ask_gate.relevant(full, "\n".join(lines))[0]:
+                continue
+            cited = _cited_episodes(memory_path, fm) if cited is None else cited
+            if eid in cited or (kind == "conflict"
+                                and batch_of[eid] <= max((batch_of[c] for c in cited if c in batch_of), default=-1)):
+                continue
+            about = [ln for ln in lines if inbox_ask_gate.named_in(full, ln)] or lines
+            tag = f"C{len(found) + 1}"
+            found.append([(tag, eid, " ".join(ln.split())[:MAX_LINE_CHARS]) for ln in about[-MAX_LINES:]])
+        rows = [row for convo in found for row in convo][-MAX_RUN_LINES:]
+        if rows:
+            out.append((path, fm, rows))
+    return out
+
+
+async def run_pass(memory_path: Path, settings, batches: list[list[str]], report: Report, *, llm_fn,
+                   engine: str | None = None) -> None:
+    """Move 1 once for a whole run: each question its conversations touched is read once, over all of them.
+    ``report.run_read`` says it got to the end, so what is still owed is known."""
+    if llm_fn is None:
+        return
+
+    def _touched():
+        return touched_in_run(memory_path, batches, pending(memory_path))[:CONVERSATION_CAP * len(batches)]
+    for path, fm, rows in await asyncio.to_thread(_touched):
+        kind = str(fm.get("kind") or "")
+        report.read += 1
+        try:
+            fingerprint = path.read_bytes()
+            with training_record.about(questions=[path.stem], episodes=list(dict.fromkeys(eid for _t, eid, _l in rows))):
+                d, why = await _off_loop(_read_rows, memory_path, path, fm, rows, llm_fn)
+        except Exception as exc:  # noqa: BLE001
+            paused = _plan_paused(exc)
+            if paused:
+                report.stopped = paused
+                return
+            d, why = None, "read_failed"
+        if d is None:
+            report.count(kind, f"conversation:{why}")
+            continue
+        d.fingerprint = fingerprint
+        await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False)
+    report.run_read = True
+
+
+async def _read_rows(memory_path: Path, path: Path, fm: dict, rows, llm_fn) -> tuple[Decision | None, str]:
+    return await read_record_answer(memory_path, path, fm, llm_fn, lines=rows, memory=None, rule="said_in_conversation",
+                                    latest=True)
+
+
 async def corrected_pass(memory_path: Path, settings, corrected: dict[str, str], report: Report, *,
                          engine: str | None = None) -> None:
     """G104 slice 3 (T3): the open questions a corrected conversation made moot (``revision_cascade``'s report:
@@ -3290,10 +3379,12 @@ async def corrected_pass(memory_path: Path, settings, corrected: dict[str, str],
 
 
 async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy: bool, llm_fn=None,
-               engine: str | None = None, corrected: dict[str, str] | None = None) -> Report:
+               engine: str | None = None, corrected: dict[str, str] | None = None,
+               batches: list[list[str]] | None = None) -> Report:
     """One Sleep batch's tending, inside Sleep's own write window, after the batch's commit: move 1 for what its
     conversations touched, and (once per drain) move 2 over the whole inbox. The retires share one commit
-    (:func:`batch`); a settle that writes pages commits alone. The state projection is left to the run's tail."""
+    (:func:`batch`); a settle that writes pages commits alone. ``batches`` (`run_finish`): a whole run's conversations, by
+    the batch they were read in, each question read once over all of them. The state projection is left to the run's tail."""
     memory_path = Path(memory_path)
     report = Report(engine=engine)
     if not (memory_path / ".git").exists() or not _inbox(memory_path).is_dir():
@@ -3308,6 +3399,8 @@ async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy:
         if corrected:
             await corrected_pass(memory_path, settings, corrected, report, engine=engine)
         await conversation_pass(memory_path, settings, episodes, report, llm_fn=llm_fn, engine=engine)
+        if batches and not report.stopped:
+            await run_pass(memory_path, settings, batches, report, llm_fn=llm_fn, engine=engine)
         if run_policy and not report.stopped:
             await policy_pass(memory_path, settings, report, llm_fn=llm_fn, engine=engine, record_cap=RECORD_CAP)
     # The state projection is refreshed by Sleep's own tail at the end of the run, once.

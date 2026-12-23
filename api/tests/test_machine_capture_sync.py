@@ -201,7 +201,7 @@ def test_a_hook_that_does_not_know_it_runs_on_a_copy_is_not_refused(trio, tmp_pa
 def test_sessions_kept_for_the_copys_own_backend_go_once_it_is_up_with_no_hook_firing(trio):
     """The state measured on a second computer (2026-11-25): entries of ``/capture/transcript`` kept while its own backend
     was down, no session has ended since (so no hook fired), the backend restarted. They reach the home's queue (one
-    episode a session, this device's id), the empty one is finished and counted, and the machine's unsent count falls to
+    episode a session, this device's id), the empty one is finished with nothing counted, and the machine's unsent count falls to
     0 on the home — the light clears by itself."""
     from api.hooks import capture as hook
 
@@ -224,7 +224,7 @@ def test_sessions_kept_for_the_copys_own_backend_go_once_it_is_up_with_no_hook_f
         assert _device_of(got[0]) == trio["replica_device"]
     assert not _episodes(home, sids[3])
     assert _wait(lambda: hook.spool.pending(replica.cicada_home) == 0, 60), hook.spool.counts(replica.cicada_home)
-    assert hook.spool.counts(replica.cicada_home)["rejected"] == 1
+    assert hook.spool.counts(replica.cicada_home)["rejected"] == 0
     assert _wait(lambda: _unsent_of(home, trio["replica_device"]) == 0, 120), _unsent_of(home, trio["replica_device"])
 
 
