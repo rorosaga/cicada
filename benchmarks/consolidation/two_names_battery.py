@@ -21,7 +21,7 @@ from pathlib import Path
 P, T, L, C, X = "person", "project", "location", "company", "tool"
 X_ = "https://x.com/"
 #: (what it tests, truth, kind, name A, A's lines, name B, B's lines[, more]). A line may name both; "speaker:<Name>: " is
-#: somebody else's. ``more``: ``a``/``b``, the accounts each page holds as its own; ``turn``, one more thing the person said.
+#: somebody else's. ``more``: ``a``/``b``, the accounts each page holds as its own; ``names``, one more name on both; ``turn``, one more thing the person said.
 PAIRS = [
     ("couple, one house", "two", P, "Rasmus Holt", ["Rasmus Holt bought the lighthouse keeper's cottage at Brennvik"],
      "Tilda", ["Tilda bought the lighthouse keeper's cottage at Brennvik and is painting it blue"]),
@@ -90,6 +90,10 @@ PAIRS = [
     ("an account that is the full name", "one", P, "Runa Halden", ["Runa Halden defended the seed bank in a post"],
      "Runa", ["Runa is a contact in Tromso who posts about seeds", "I want to write to Runa about the seed bank"],
      {"a": [X_ + "RunaHalden"], "b": [X_ + "RunaHalden"]}),
+    ("one account, written as a name on both", "one", P, "Kit Moreau", ["Kit Moreau wrote a long post on tide maps"],
+     "Kit", ["Kit posts on X about harbour gauges and tide maps"], {"names": ["@kitmor9"]}),
+    ("a couple's account, written as a name on both", "two", P, "Kit Moreau", ["Kit Moreau and her husband share the account kitandcallum"],
+     "Kit", ["Kit posts from kitandcallum, he signs the posts about engines"], {"names": ["@kitandcallum"]}),
     ("a team's account", "two", P, "Mara Holt", ["Mara Holt runs the wave lab and posts as the team"],
      "Mara", ["Mara is the intern who answers on the team's account"], {"a": [X_ + "lumenteam"], "b": [X_ + "lumenteam"]}),
     ("a father and son on one account", "two", P, "Robert Oakes", ["Robert Oakes repairs clocks and is seventy"],
@@ -161,7 +165,7 @@ def _build(bank: Path, pair) -> None:
                                 object_kind="literal", source_episodes=[ep]))
         markdown_parser.write(bank / "entities" / f"{eid}.md", {
             "name": name, "type": kind, "status": "active", "confidence": 0.8, "created": eps[0][3:13], "last_referenced": eps[-1][3:13],
-            "source_episodes": eps, "related": [], "version": 1,
+            "source_episodes": eps, "related": [], "version": 1, **({"aliases": more["names"]} if more.get("names") else {}),
             **({"sources": [{"ref": u, "kind": "url", "predicate": "x", "added_by": "user", "added_at": "2026-12-01"}
                             for u in more[side]]} if more.get(side) else {})}, write_claims(f"## Summary\n{' '.join(c.text + '.' for c in claims)}\n", claims))
     subprocess.run([*git, "add", "-A"], check=True)

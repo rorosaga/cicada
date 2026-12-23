@@ -603,6 +603,19 @@ def test_one_account_joins_when_both_reads_say_one_and_not_when_one_doubts(memor
     assert tend(memory, script(ONE)).joined == 1 and pages(memory) == {"kit-moreau"}
 
 
+def test_an_account_written_as_a_name_on_both_pages_is_read_all_the_same(memory):
+    say(memory, "Kit", "Kit posts about tide maps", aliases=["Kitty", "@kitmor9"])
+    say(memory, "Kit Moreau", "Kit Moreau measures the harbour", aliases=["@kitmor9"])
+    assert tend(memory, script(ONE)).joined == 1 and pages(memory) == {"kit-moreau"}
+
+
+def test_any_other_name_on_both_pages_is_still_not_read(memory):
+    say(memory, "Kit", "Kit posts about tide maps", aliases=["Red", "@kitmor9"])
+    say(memory, "Kit Moreau", "Kit Moreau measures the harbour", aliases=["Red", "@kitmor9"])
+    judge = script(ONE)
+    assert tend(memory, judge).joined == 0 and judge.calls == []
+
+
 def test_two_accounts_on_one_site_stop_a_shared_fact(memory):
     say(memory, "Memo", A_LINE, sources=on_x("memo_i"))
     say(memory, "Guillermo Ibarra", B_LINE, sources=on_x("gibarra"))

@@ -110,6 +110,12 @@ def clash(a, b) -> bool:
     return False
 
 
+def without(names: list[str], account: str) -> list[str]:
+    """``names`` without the spellings of ``account`` ("@kitmor9 on X"); the title always stays."""
+    handle = _handle(account.split(" ", 1)[0]) if account else ""
+    return [n for i, n in enumerate(names) if not i or not handle or _handle(n) != handle]
+
+
 class Accounts:
     """Who holds which account, over everything on record (built once a run)."""
 

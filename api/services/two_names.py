@@ -579,7 +579,7 @@ def ordered(a: Thing, b: Thing) -> tuple[Thing, Thing]:
     return (a, b) if weight(a, b) <= weight(b, a) else (b, a)
 
 
-def case_of(memory_path: Path, a: Thing, b: Thing, fm: dict | None = None):
+def case_of(memory_path: Path, a: Thing, b: Thing, fm: dict | None = None, account: str = ""):
     """``(case, "")`` or ``(None, why it is not read)``: `question_revisit`'s own case, so its rules on whose words count,
     on a denial never cut for room and on a quote's place are the ones used here."""
     from api.services import name_revisit, question_revisit as qr
@@ -587,7 +587,9 @@ def case_of(memory_path: Path, a: Thing, b: Thing, fm: dict | None = None):
     why = may_be_one(memory_path, a, b)
     if why:
         return None, why
-    named = qr._distinguishing(a.names, b.names, a.name, b.name)
+    # The one account both hold (`Names.account`) names neither against the other: written on both, it is the proof, not a doubt.
+    a_names, b_names = (two_name_proofs.without(t.names, account) for t in (a, b))
+    named = qr._distinguishing(a_names, b_names, a.name, b.name)
     if isinstance(named, str):
         return None, named
     sides = [qr.Side(t.id, t.name, names, lines_of(memory_path, t), t.episodes, dict(t.fm), t.names)
@@ -1093,7 +1095,7 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
                 again += pair                # one of them is another page now: read against it next time
                 continue
             a, b = ordered(all_[pair[0]], all_[pair[1]])
-            case, why = await asyncio.to_thread(case_of, memory_path, a, b)
+            case, why = await asyncio.to_thread(case_of, memory_path, a, b, None, account[pair])
             if case is None:
                 report.skip(why)
                 if why in ("kept_apart", "two_full_names", "kinds", "part") and not dry_run:
