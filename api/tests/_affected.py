@@ -16,7 +16,7 @@ working tree and untracked files. What it selects:
   app (`TestClient(app)`) runs too.
 - **Any file a test names.** A test whose string literals name a changed file by its repository path, or by a
   distinctive file name, runs: the source scans, the script and hook tests, the docs-size checks. Docstrings and
-  comments never count.
+  comments never count. A test that reads a whole tree names none of its files, so it is listed (`READS_ALL`).
 - **The gates.** Whenever Python under `api/` or `mcp/` changes, the repository-wide inventories run too (`GATES`):
   they read every module or route, so no import ties them to the one that moved.
 - **Swift.** A changed source file selects the test classes whose file names a type it declares or its own file name;
@@ -76,6 +76,12 @@ GATES = (
 # File names too common to tie a test to one file by name alone.
 COMMON_NAMES = {"__init__.py", "README.md", "server.py", "main.py", "config.py", "models.py", "utils.py",
                 "Package.swift", "index.html", "SKILL.md", "install.sh", "Makefile", "TODO.md"}
+
+# A test that reads a whole tree of files names none of them: (a prefix or a file, the test).
+READS_ALL = (
+    ("docs/architecture/", "test_name_guard.py"),  # its real-sized corpus is these docs and CLAUDE.md
+    ("CLAUDE.md", "test_name_guard.py"),
+)
 
 WHOLE = "*"  # a module-level change, or a module handed around whole
 
@@ -476,6 +482,9 @@ def select(changed: list[str], repo: Path = REPO, base: str = "origin/dev", ref:
         for test, py in tests.items():
             if any(n in py.strings for n in needles):
                 sel.add(sel.pytest, test, f"names {p.name}")
+        for prefix, test in READS_ALL:
+            if test in tests and (rel == prefix or (prefix.endswith("/") and rel.startswith(prefix))):
+                sel.add(sel.pytest, test, f"reads {p.name}")
 
     if any(p.endswith(".py") and p.split("/", 1)[0] in ("api", "mcp") and not p.startswith("api/tests/")
            for p in changed):
