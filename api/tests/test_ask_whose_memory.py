@@ -34,7 +34,14 @@ def test_the_person_asking_is_the_owner_by_name(memory):
     _owner(memory, "Maya")
     said = owner_identity.whose_memory(memory)
     assert "belongs to Maya, the person asking" in said
-    assert "Sharing a first name makes nobody Maya" in said and "never as something Maya said" in said
+    assert "another AI app" not in said   # nothing pasted here, so nothing is said of it
+
+
+def test_another_apps_notes_are_told_as_that_apps(memory):
+    _owner(memory, "Maya")
+    _notes(memory, NOTES)
+    said = owner_identity.whose_memory(memory)
+    assert "Notes another AI app kept" in said and "never as something Maya said" in said
 
 
 def _notes(bank, text: str) -> None:
@@ -84,7 +91,7 @@ def test_a_namesake_with_a_page_is_named_and_the_owners_alias_is_not(memory):
                      "maya-gone": {"name": "Maya Gone", "status": "archived"}, "leo": {"name": "Leo Ortiz"}}.items():
         markdown_parser.write(memory / "entities" / f"{slug}.md", {"type": "person", **fm}, "x\n")
     bank_index.invalidate()
-    assert "never about Maya: Maya Ortiz. " in owner_identity.whose_memory(memory)
+    assert "never about Maya: Maya Ortiz." in owner_identity.whose_memory(memory)
 
 
 def test_notes_taken_back_name_nobody(memory):
@@ -110,6 +117,9 @@ def test_somebody_elses_memory_is_not_the_readers(memory):
 
 def test_no_saved_name_says_so_and_names_nobody(memory):
     owner_identity.ensure_default_owner(memory)
+    bank_index.invalidate()
+    assert owner_identity.whose_memory(memory) == ""   # nothing to add: Ask's prompt is as it was
+    _notes(memory, NOTES)
     said = owner_identity.whose_memory(memory)
     assert "has not saved their name" in said and owner_identity.PLACEHOLDER_NAME not in said
 
@@ -123,7 +133,7 @@ def test_a_name_cannot_break_out_of_its_line(memory):
 
 def test_an_unreadable_owner_never_fails_an_answer(memory, monkeypatch):
     monkeypatch.setattr(owner_identity, "owner_name", lambda *a, **k: 1 / 0)
-    assert "WHOSE MEMORY" in owner_identity.whose_memory(memory)
+    assert owner_identity.whose_memory(memory) == ""
 
 
 @pytest.mark.parametrize("source_words", [True, False])

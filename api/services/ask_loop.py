@@ -404,8 +404,9 @@ def answer(
     inner = lambda q: ask_service.answer_query(memory_path, q, top_k, llm_fn=single_llm_fn,  # noqa: E731
                                                source_words=source_words, no_engine=False)
     today = claims.current_day()
-    head = (f"Today is {today.isoformat()} ({today.strftime('%A')}).\n\n{owner_identity.whose_memory(memory_path)}\n\n"
-            f"Message: {query}\n")
+    whose = owner_identity.whose_memory(memory_path)
+    head = (f"Today is {today.isoformat()} ({today.strftime('%A')}).\n\n" + (f"{whose}\n\n" if whose else "")
+            + f"Message: {query}\n")
     if source_words and counts(query):
         # The note names the raw tools, so a caller without the person's words (page tools alone) never gets it.
         head += f"\n{_COUNT_NOTE}\n"
