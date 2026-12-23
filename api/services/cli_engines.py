@@ -514,7 +514,8 @@ def parse_antigravity(stdout: str | None) -> ExecResult:
         usage = obj.get("usage") if isinstance(obj.get("usage"), dict) else {}
         cached = int(usage.get("cache_read_tokens") or 0)
         out.usage = {"input": max(0, int(usage.get("input_tokens") or 0) - cached),
-                     "output": int(usage.get("output_tokens") or 0), "cache_read": cached}
+                     "output": int(usage.get("output_tokens") or 0), "cache_read": cached,
+                     "thinking": usage.get("thinking_tokens")}
         status_word = str(obj.get("status") or "")
         if status_word == "SUCCESS" and isinstance(obj.get("response"), str):
             out.text = obj["response"]
@@ -665,7 +666,8 @@ def response_shim(parsed: ExecResult, requested_model: str):
         "usage": {"prompt_tokens": int(usage.get("input") or 0) + cached,
                   "completion_tokens": int(usage.get("output") or 0),
                   "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0,
-                  "prompt_tokens_details": {"cached_tokens": cached}},
+                  "prompt_tokens_details": {"cached_tokens": cached},
+                  "completion_tokens_details": {"reasoning_tokens": usage.get("thinking")}},
     })
 
 

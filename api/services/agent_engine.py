@@ -321,6 +321,8 @@ def response_shim(envelope: dict, requested_model: str) -> _D:
     with ``cache_creation_input_tokens: 19631``, so reading ``input_tokens``
     alone would record a 20k-token prompt as 2 (V2b).
     """
+    from api.services import telemetry
+
     usage = envelope.get("usage") or {}
     cache_read = int(usage.get("cache_read_input_tokens") or 0)
     cache_write = int(usage.get("cache_creation_input_tokens") or 0)
@@ -349,6 +351,7 @@ def response_shim(envelope: dict, requested_model: str) -> _D:
             "cache_read_input_tokens": cache_read,
             "cache_creation_input_tokens": cache_write,
             "prompt_tokens_details": {"cached_tokens": cache_read},
+            "completion_tokens_details": {"reasoning_tokens": telemetry.thinking_of(usage)},
         },
     })
 

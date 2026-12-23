@@ -50,11 +50,11 @@ enum HomeFigures {
     static let needsYouLimit = 3
     static let chipLimit = 3
 
-    /// Today's UTC bucket (the key `source_overview` writes) summed over every
+    /// Today's captures, by the person's own day, summed over every
     /// row; the three busiest origins become marks. Noun: captured (Sources v2).
-    static func today(_ rows: [SourceOverview]?, today: Date) -> HomeToday {
+    static func today(_ rows: [SourceOverview]?, today: Date, timeZone: TimeZone = .autoupdatingCurrent) -> HomeToday {
         guard let rows else { return HomeToday(captured: nil, origins: []) }
-        let counted = rows.map { (row: $0, n: sparklinePoints(activity: $0.activity, days: 1, today: today).last ?? 0) }
+        let counted = rows.map { (row: $0, n: $0.captured(on: today, timeZone: timeZone)) }
         let top = counted.filter { $0.n > 0 }
             .sorted { $0.n != $1.n ? $0.n > $1.n
                                    : $0.row.label.localizedCaseInsensitiveCompare($1.row.label) == .orderedAscending }

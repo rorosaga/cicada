@@ -264,7 +264,7 @@ def _instant(raw) -> datetime | None:
 
 
 def _day(raw) -> str | None:
-    """A bare date stays that date; an instant is its UTC day (the Sources page's rule)."""
+    """A bare date stays that date; an instant is the person's own day (``episode_ids.local_day``, ruling 34)."""
     if isinstance(raw, date) and not isinstance(raw, datetime):
         return raw.isoformat()
     text = str(raw or "").strip()
@@ -274,7 +274,7 @@ def _day(raw) -> str | None:
         except ValueError:
             return None
     at = _instant(raw)
-    return at.date().isoformat() if at else None
+    return at.astimezone().date().isoformat() if at else None
 
 
 def _row(kind: str, item_id: str, title: str, day: str | None, sort_at: datetime | None) -> dict:
@@ -1434,12 +1434,9 @@ def _latest(rows: list[dict]) -> str | None:
     when it's connected"). Ruling 39: when Cicada received an item days after its own date (``received``), that day
     counts, so an old chat's history read today says today, and a feed's back catalogue never reads as stale; so does the
     day a list was read, for a save nobody can date (``_came``, G245). A day
-    still ahead (a calendar's coming event) is not an item that came in: it is never the answer. Days here are UTC
-    days, so west of UTC in the evening this can be the person's tomorrow; the app clamps it to its local today
-    (`SourcePageStatus.cameIn`, #561 review) — the body stays one answer for every viewer, so the ETag needs no clock."""
-    # An item's day may be local: east of UTC just after midnight it is already ahead of the UTC day, and it came in today.
-    now = datetime.now(timezone.utc)
-    today = max(now.date(), now.astimezone().date()).isoformat()
+    still ahead (a calendar's coming event) is not an item that came in: it is never the answer. Days here are
+    the person's own (:func:`_day`); an app from before that clamps to its own today, which changes nothing now."""
+    today = episode_ids.own_today().isoformat()
     days = [d for r in rows for d in (r.get("received"), r.get("day"), r.get("_came")) if d and d <= today]
     return max(days) if days else None
 

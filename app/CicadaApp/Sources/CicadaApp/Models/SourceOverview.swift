@@ -75,6 +75,9 @@ struct SourceOverview: Codable, Identifiable, Hashable {
     /// `VersionVector.mapping` already routes to `.sourcesOverview`), so the
     /// ship-together rule is satisfied with no mapping change.
     let activity: [String: Int]
+    /// The same captures by the person's own day (`source_overview`'s `activity_days`): what Home's "captured today"
+    /// reads. Nil from a backend, or a snapshot, from before it.
+    let activityDays: [String: Int]?
     /// Sources v3 — saved on purpose, or captured on Cicada's own (`SourceIntent`).
     let intent: SourceIntent
     /// Sources v4 — this source's episodes still waiting for Sleep's read (the backend's count, `history_index.
@@ -93,14 +96,14 @@ struct SourceOverview: Codable, Identifiable, Hashable {
          episodes: Int = 0, entities: Int = 0, items: Int = 0, lastActivityAt: String? = nil,
          connected: Bool = false, lastError: String? = nil, actions: [String] = [],
          channelId: String? = nil, origins: [String] = [], harness: String? = nil,
-         activity: [String: Int] = [:], intent: SourceIntent = .captured, waiting: Int = 0, kept: Int = 0,
+         activity: [String: Int] = [:], activityDays: [String: Int]? = nil, intent: SourceIntent = .captured, waiting: Int = 0, kept: Int = 0,
          keptPerNight: Int? = nil,
          faces: [SourceFace] = [], facesMore: Int = 0) {
         self.id = id; self.label = label; self.kind = kind; self.mark = mark
         self.conversations = conversations; self.episodes = episodes; self.entities = entities
         self.items = items; self.lastActivityAt = lastActivityAt; self.connected = connected
         self.lastError = lastError; self.actions = actions; self.channelId = channelId
-        self.origins = origins; self.harness = harness; self.activity = activity; self.intent = intent
+        self.origins = origins; self.harness = harness; self.activity = activity; self.activityDays = activityDays; self.intent = intent
         self.waiting = waiting; self.kept = kept; self.keptPerNight = keptPerNight; self.faces = faces; self.facesMore = facesMore
     }
 
@@ -172,9 +175,15 @@ struct SourceOverview: Codable, Identifiable, Hashable {
     /// carries none, and those pages belong here rather than nowhere.
     var ownsUnstampedItems: Bool { id == "files" }
 
+    /// How many captures `today` holds: by the person's own day, or by the UTC day from a backend before `activityDays`.
+    func captured(on today: Date, timeZone: TimeZone = .autoupdatingCurrent) -> Int {
+        guard let activityDays else { return sparklinePoints(activity: activity, days: 1, today: today).last ?? 0 }
+        return sparklinePoints(activity: activityDays, days: 1, today: today, timeZone: timeZone).last ?? 0
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, label, kind, mark, conversations, episodes, entities, items, lastActivityAt
-        case connected, lastError, actions, channelId, origins, harness, activity, intent, waiting, kept, keptPerNight, faces,
+        case connected, lastError, actions, channelId, origins, harness, activity, activityDays, intent, waiting, kept, keptPerNight, faces,
              facesMore
     }
 
@@ -198,6 +207,7 @@ struct SourceOverview: Codable, Identifiable, Hashable {
         // Optional-with-default: a payload from before `activity` shipped (a
         // cached snapshot, or an older backend) must still yield a usable card.
         activity = try c.decodeIfPresent([String: Int].self, forKey: .activity) ?? [:]
+        activityDays = try? c.decodeIfPresent([String: Int].self, forKey: .activityDays)
         intent = SourceIntent(rawValue: (try? c.decodeIfPresent(String.self, forKey: .intent)) ?? "") ?? .captured
         // Sources v4 — lenient: an older backend sends none, and a malformed face drops the faces, never the row.
         waiting = (try? c.decodeIfPresent(Int.self, forKey: .waiting)) ?? 0
