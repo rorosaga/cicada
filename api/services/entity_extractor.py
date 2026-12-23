@@ -431,7 +431,7 @@ def owner_block(name: str | None) -> str:
 MAX_CONCURRENCY = 10
 #: How many reads there may be in flight before a conversation's further parts wait (`side_by_side`): a plan's call is a
 #: process on the person's Mac, so parts only fill up to this; conversations still start up to ``MAX_CONCURRENCY``.
-PARTS_TOGETHER = 4
+PARTS_TOGETHER = side_by_side.TOGETHER
 
 # Chunk size in chars (~3K tokens). Long conversations get split into chunks
 # so no information is lost. Each chunk gets its own extraction call. Kept small

@@ -4,10 +4,46 @@ in the order they were asked, whatever order they arrive in."""
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+import contextvars
+import threading
+from collections.abc import Awaitable, Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from typing import TypeVar
 
 T = TypeVar("T")
+
+#: Four, not more: a call on a plan is a process on the person's Mac.
+TOGETHER = 4
+
+
+def answered(calls: Sequence[Callable[[], T]], together: int = TOGETHER) -> tuple[list[tuple[int, T]], Exception | None]:
+    """The answers of ``calls`` (blocking, run on threads) as ``(index, answer)`` in the order asked, and the failure of the
+    earliest call that failed. After a failure no further call starts; those in flight finish and their answers count.
+    What the calls share must be safe to read from several threads; whatever changes something belongs after this."""
+    answers: dict[int, T] = {}
+    failures: dict[int, Exception] = {}
+    left = iter(range(len(calls)))
+    turn = threading.Lock()
+
+    def lane() -> None:
+        while True:
+            with turn:
+                index = None if failures else next(left, None)
+            if index is None:
+                return
+            try:
+                answers[index] = calls[index]()
+            except Exception as exc:  # noqa: BLE001 - handed to the caller, who decides what a missing answer means
+                failures[index] = exc
+
+    lanes = min(max(1, together), len(calls))
+    if lanes <= 1:
+        lane()
+    else:
+        with ThreadPoolExecutor(lanes, thread_name_prefix="side-by-side") as pool:
+            for running in [pool.submit(contextvars.copy_context().run, lane) for _ in range(lanes)]:
+                running.result()
+    return sorted(answers.items(), key=lambda kv: kv[0]), failures[min(failures)] if failures else None
 
 
 class Lanes:

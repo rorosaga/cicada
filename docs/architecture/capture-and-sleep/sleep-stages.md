@@ -43,6 +43,14 @@ returns is byte for byte the serial read's. A part that fails fails the whole co
 starts, those in flight finish, and of several failures the engine's own (a plan limit) is reported before the
 conversation's, so a limit is never counted against it (`test_parts_side_by_side.py`).
 
+**The value checks overlap too (G171, 2026-12-22).** `value_alignment.align`, `value_ended.plan` and
+`replaced_relations.plan` asked one question at a time (25 minutes of the same day) though no page's answer rests on
+another page's. Each now goes in rounds of at most `side_by_side.TOGETHER` (4) calls: every page's reading, then the checks
+it proposed, then the second readings, then theirs. The caps are counted and the audit is written in the pages' order, so
+prompts, joins and audit are the serial run's (`test_values_side_by_side.py`). A call that fails starts no further one in
+its round; a page with an answer missing keeps its words, the pages already answered keep their joins, and no claim is
+lost. The calls run on threads, so nothing they share is changed until the round is over.
+
 **A conversation is never marked read while its facts are lost (G286, 2026-12-21).** Stage 5 writes what Stage 1 read in
 several steps, each behind its own `except`, and then marks the conversations read. A failed claim step used to be one log
 line: the facts were gone and the run said "Completed". Now (`api/services/facts_owed.py`):
