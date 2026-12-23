@@ -18,8 +18,8 @@ from fastapi import APIRouter, Depends
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
-from api.models.schemas import AskCitation, AskConversation, AskRequest, AskResponse
-from api.services import ask_loop, engine_readiness, engine_select
+from api.models.schemas import AskCitation, AskConversation, AskQuestion, AskRequest, AskResponse
+from api.services import ask_loop, ask_question, engine_readiness, engine_select
 
 router = APIRouter()
 
@@ -46,6 +46,8 @@ async def ask(
         no_engine=engine_readiness.key_missing(resolved),
         source_words=request.source_words,
     )
+    question = await run_in_threadpool(ask_question.for_answer, resolved.memory_path, request.query, result,
+                                       skip=request.skip_questions) if request.with_question else None
     return AskResponse(
         answer=result["answer"],
         confidence=float(result["confidence"]),
@@ -55,4 +57,5 @@ async def ask(
         conversations=[AskConversation(**c) for c in result.get("conversations", [])],
         failure=result.get("failure"),
         resets_at=result.get("resets_at"),
+        question=AskQuestion(**question) if question else None,
     )

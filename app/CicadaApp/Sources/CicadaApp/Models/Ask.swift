@@ -88,6 +88,24 @@ struct AskConversation: Codable, Identifiable, Equatable {
     }
 }
 
+/// The open question that belongs under an answer (ruling 120): the backend chose it with the check agents use, and the
+/// app never picks one. `gaps`: the answer's own lines that say the same thing, left out while the question shows.
+struct AskOpenQuestion: Codable, Equatable {
+    let id: String
+    var gaps: [String] = []
+
+    init(id: String, gaps: [String] = []) {
+        self.id = id
+        self.gaps = gaps
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        gaps = try c.decodeIfPresent([String].self, forKey: .gaps) ?? []
+    }
+}
+
 struct AskResponse: Codable, Equatable {
     let answer: String
     let confidence: Double
@@ -104,9 +122,11 @@ struct AskResponse: Codable, Equatable {
     /// The vendor's own reset time (unix seconds) when it gave one. Carried for a client that wants it; the sentence
     /// already says it.
     let resetsAt: Int?
+    /// Additive (2026-12-22, ruling 120). `nil` when no open question is about this, and against an older backend.
+    let question: AskOpenQuestion?
 
     enum CodingKeys: String, CodingKey {
-        case answer, confidence, citations, gaps, usedEntities, conversations, failure, resetsAt
+        case answer, confidence, citations, gaps, usedEntities, conversations, failure, resetsAt, question
     }
 
     /// The engine did not write this answer and `answer` says why and what to do (a limit, a sign-out, a timeout, no
@@ -124,10 +144,13 @@ struct AskResponse: Codable, Equatable {
             .filter { !$0.episodeId.isEmpty } ?? []
         failure = try? c.decodeIfPresent(String.self, forKey: .failure)
         resetsAt = try? c.decodeIfPresent(Int.self, forKey: .resetsAt)
+        question = try? c.decodeIfPresent(AskOpenQuestion.self, forKey: .question)
     }
 
     init(answer: String, confidence: Double, citations: [AskCitation] = [], gaps: [String] = [], usedEntities: [String] = [],
-         conversations: [AskConversation] = [], failure: String? = nil, resetsAt: Int? = nil) {
+         conversations: [AskConversation] = [], failure: String? = nil, resetsAt: Int? = nil,
+         question: AskOpenQuestion? = nil) {
+        self.question = question
         self.failure = failure
         self.resetsAt = resetsAt
         self.answer = answer
@@ -145,8 +168,12 @@ struct AskResponse: Codable, Equatable {
     // the index IS the identity. A page cited twice is one source with both
     // hits' conversations (`pageSources`).
 
-    var gapRows: [(id: Int, text: String)] {
-        gaps.enumerated().map { (id: $0.offset, text: $0.element) }
+    var gapRows: [(id: Int, text: String)] { gapRows(asking: false) }
+
+    /// `asking`: the answer's question is on screen, so the lines that say the same thing are not.
+    func gapRows(asking: Bool) -> [(id: Int, text: String)] {
+        let said = asking ? Set(question?.gaps ?? []) : []
+        return gaps.enumerated().filter { !said.contains($0.element) }.map { (id: $0.offset, text: $0.element) }
     }
 
     /// One row per conversation, in the backend's order (first used first); a repeated id once.

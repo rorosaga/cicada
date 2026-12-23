@@ -30,7 +30,7 @@ final class DesignConsistency3SnapshotTests: XCTestCase {
                     badge: "Tool", mark: .symbol("wrench.and.screwdriver"), destination: .entity(id: "tool-beta")),
         ]
 
-        let asking = AskViewModel(store: store, send: { _ in try await Task.sleep(for: .seconds(600)); throw CancellationError() })
+        let asking = AskViewModel(store: store, send: { _, _ in try await Task.sleep(for: .seconds(600)); throw CancellationError() })
         asking.question = "What does alpha-project use?"
         let pending = Task { await asking.ask() }
         defer { pending.cancel() }
