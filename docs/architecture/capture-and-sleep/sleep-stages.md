@@ -34,6 +34,15 @@ hook hears nothing rather than a refusal. A Stop gives up at 3 s and spools; a p
 spool. Both still land once, because the loop serves a request the client abandoned when it wakes, and the writers are
 idempotent. Only a backend that dies before it wakes loses an unspooled turn.
 
+**The parts of a long conversation are read side by side (G171, 2026-12-22).** A conversation longer than one part
+(`CHUNK_SIZE`) is read part by part, and no part's prompt holds another part's answer, yet they ran one after another: 54
+minutes of one day's Sleep. `side_by_side.Lanes` now sends a conversation's further parts while fewer than `PARTS_TOGETHER`
+(4) reads are in flight over the batch; conversations start as before, up to `MAX_CONCURRENCY`, and a plan stays under
+`agent_max_concurrency`. The prompts are the same and the answers are joined in the conversation's order, so what Stage 1
+returns is byte for byte the serial read's. A part that fails fails the whole conversation, as before: no further part
+starts, those in flight finish, and of several failures the engine's own (a plan limit) is reported before the
+conversation's, so a limit is never counted against it (`test_parts_side_by_side.py`).
+
 **A conversation is never marked read while its facts are lost (G286, 2026-12-21).** Stage 5 writes what Stage 1 read in
 several steps, each behind its own `except`, and then marks the conversations read. A failed claim step used to be one log
 line: the facts were gone and the run said "Completed". Now (`api/services/facts_owed.py`):
