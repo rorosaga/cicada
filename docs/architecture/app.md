@@ -2351,9 +2351,10 @@ named. A refused Automation or a failure leaves it removed in Cicada and says ho
 says so and offers **Open Safari** (Bookmarks › Edit Bookmarks).
 
 **Agent wiring (Track I T3/T7).** `GET /agents/wiring` is read-only: per harness it reports
-*recall* (the MCP server registered — `claude mcp get cicada` / `codex mcp get cicada --json`, 6 s
-each and side by side (round 4: at 2 s the live Welcome read Claude Code as 'couldn't check in
-time'), a timeout is `unknown`) and *auto-save* (the G105 Stop hook, via `api/hooks/registry.py`; an
+*recall* (the MCP server registered — `claude mcp get cicada`, 6 s (round 4: at 2 s the live Welcome read
+Claude Code as 'couldn't check in time'), a timeout is `unknown`; Codex is read from the person's own
+`~/.codex/config.toml`, since a `codex` Cicada runs sees only Cicada's own Codex home, and an unreadable file is
+`unknown`) and *auto-save* (the G105 Stop hook, via `api/hooks/registry.py`; an
 unparseable settings file is `invalid`, never `off`), *auto-recall* (G149: `autorecall`
 = `on|off|stale|invalid|n/a` for the recall hooks, with `autorecallOn` / `autorecallOff` argv kept apart from
 `connect`: onboarding's *Connect for me* for Claude Code and Codex runs `connect` and then `autorecallOn` (every command

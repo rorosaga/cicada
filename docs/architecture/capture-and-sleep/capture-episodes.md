@@ -53,7 +53,12 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
   and the name and separator stay; a `scheme://user:PASSWORD@host` password goes in the body and in a URL field;
   `placeholder_value` keeps variable references, templates, masks, expressions, `x`-runs and `your_…_here`, the one
   test `sensitive_text` shares; a key prefixed `sk_live_`, `glpat-`, `npm_`, `hf_`, `SG.`, `xai-`, `gsk_`, `pplx-` is taken
-  too; forward-only, a stored body is the finder's, never rewritten here), and `test_episode_writers_scrub.py`
+  too; forward-only, a stored body is the finder's, never rewritten here; **a login typed to an agent, 2026-12-22:**
+  "log in to <site> with <email> and password <value>", in English and Spanish, by `typed_login`, the grammar
+  `sensitive_text` also reads. It goes only with a login or a verb that hands it over beside it, letters and digits, eight
+  characters and nothing technical; "my password is <value>" and "remember …" stay for Sleep to ask about. The same value
+  goes from every turn of the conversation (`scrub_turns`, `transcript_extract.drop_typed`), an agent's echo included:
+  with the line that gave it away cleaned, nothing would tell Sleep what the echo was), and `test_episode_writers_scrub.py`
   fails for any module that mints an episode id without it. `api/services/episode_staging.py` is the
   G20 stager they share: an `EpisodeDraft` keyed by `source_id`, the hash over the scrubbed body, an
   edit rewritten in place with `processed: false`, a rename kept by content hash, a deletion
