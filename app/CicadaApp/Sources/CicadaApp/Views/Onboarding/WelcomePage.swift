@@ -38,11 +38,10 @@ struct WelcomePage: View {
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if let found {
-                VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                    if let who = found.who { Text(who) }
-                    if let holds = found.holds { Text(holds).monospacedDigit() }
-                }
-                .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
+                Text([found.who, found.holds].compactMap { $0 }.joined(separator: " "))
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
             }
             if let failure {
                 Text(failure).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.danger)

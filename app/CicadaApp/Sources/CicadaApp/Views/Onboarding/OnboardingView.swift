@@ -365,7 +365,6 @@ struct OnboardingView: View {
                             onGetStarted: { advance(.pointer) }, onTryDemo: tryDemo)
             } else if page == .notch {
                 NotchStep(width: width, hasNotch: NSScreen.screens.contains { $0.safeAreaInsets.top > 0 },
-                          browsers: notchBrowsers.map(\.name),
                           alreadyOn: SaveWhyPrefs(defaults: .standard).enabled && NotchSwitch.isOn(.standard),
                           busy: busy, failure: failure,
                           onBack: { go(skipsAgents ? .welcome : .agents, .pointer) },
@@ -386,8 +385,10 @@ struct OnboardingView: View {
             .environment(\.scenePaused, seeHow != nil)
             .clipShape(CicadaTheme.shape(CicadaTheme.radiusLarge))
             .ringed(in: CicadaTheme.shape(CicadaTheme.radiusLarge))
-        return VStack {
-            Spacer(minLength: CicadaTheme.spacingLG)
+        return VStack(spacing: 0) {
+            // Set up later has the top corner to itself: the picture never comes up under it.
+            if page == .welcome { Color.clear.frame(height: CicadaTheme.scaled(OnboardingLayout.topbarHeight)) }
+            Spacer(minLength: page == .welcome ? 0 : CicadaTheme.spacingLG)
             // A short window first drops the room (art only, DR-13), then scrolls the card with its actions inside it —
             // never clipped (G130).
             if page == .done || page == .notch {
@@ -432,15 +433,7 @@ struct OnboardingView: View {
     /// An agent on this Mac already uses the memory it made: there is nothing to connect.
     private var skipsAgents: Bool { found != nil && live.connectedLocally }
 
-    /// Browsers whose bookmarks can be read without a permission.
-    private var notchBrowsers: [BrowserSpec] {
-        NotchTurnOn.browsers(browsers) { id in inventory.items.first { $0.id == .browser(id) }?.readiness == .ready }
-    }
-
-    private func turnOnNotch() {
-        NotchTurnOn.turnOn(prefs: SaveWhyPrefs(defaults: .standard), browsers: notchBrowsers,
-                           isEnabled: watcher.isEnabled, enable: { watcher.enable($0) })
-    }
+    private func turnOnNotch() { NotchTurnOn.turnOn(SaveWhyPrefs(defaults: .standard)) }
 
     private func skip() {
         guard !busy, seeHow == nil else { return }

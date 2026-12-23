@@ -8,8 +8,6 @@ import CicadaUI
 struct NotchStep: View {
     let width: CGFloat
     let hasNotch: Bool
-    /// The browsers *Turn on* starts reading, by name: only those that need no permission (`NotchTurnOn`).
-    let browsers: [String]
     let alreadyOn: Bool
     let busy: Bool
     let failure: String?
@@ -25,8 +23,6 @@ struct NotchStep: View {
 
     static let pictureHeight: CGFloat = 230
     static let barHeight: CGFloat = 30
-    /// The picture is a sample, its bookmark and its number both: the line under it says what the number counts.
-    static let sampleWaiting = 3
     private static let notchWidth: CGFloat = 170
 
     private static func drawnNotch() -> SaveWhyNotchModel {
@@ -48,14 +44,14 @@ struct NotchStep: View {
         }
     }
 
-    /// The top of a screen: the menu bar, the notch grown into the question, the worm with its number.
+    /// The top of a screen: the menu bar, the notch grown into the question, the worm beside it.
     private var picture: some View {
         ZStack(alignment: .top) {
             LinearGradient(colors: [CicadaTheme.bgSelected, CicadaTheme.bgPane], startPoint: .top, endPoint: .bottom)
             Rectangle().fill(CicadaTheme.bgFocus.opacity(0.7)).frame(height: CicadaTheme.scaled(Self.barHeight))
             HStack {
                 Spacer()
-                BookwormView(state: .curious(count: Self.sampleWaiting), pointSize: 22, artSet: .small)
+                BookwormView(state: .happy, pointSize: 22, artSet: .small)
                     .background(ScreenFrameAnchor(holder: anchor))
                     .padding(.trailing, CicadaTheme.spacingLG)
             }
@@ -84,11 +80,6 @@ struct NotchStep: View {
                 .font(CicadaTheme.font(size: 17, weight: .medium))
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(([browsers.isEmpty || alreadyOn ? nil : Copy.FirstMinutes.readsBookmarks(browsers),
-                   Copy.FirstMinutes.wormLine] as [String?]).compactMap { $0 }.joined(separator: " "))
-                .font(CicadaTheme.bodyFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
             if let failure {
                 Text(failure).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.danger)
             }
@@ -112,18 +103,12 @@ struct NotchStep: View {
     }
 }
 
-/// What the notch step's *Turn on* and *Not now* write. A browser whose bookmarks macOS protects (Safari) is left for its
-/// own switch in Settings: turning this on never leads to Full Disk Access.
+/// What the notch step's *Turn on* and *Not now* write: the notch, and nothing it could read. A browser's bookmarks come in
+/// on their own click (the notch's offer when that browser is in front, or Sources), and the ask-why question starts then.
 enum NotchTurnOn {
-    static func browsers(_ inventory: BrowserInventory, ready: (String) -> Bool = { _ in false }) -> [BrowserSpec] {
-        inventory.supported.filter { $0.bookmarksChannel != nil && ($0.engine == .chromium || ready($0.id)) }
-    }
-
-    @MainActor
-    static func turnOn(prefs: SaveWhyPrefs, browsers: [BrowserSpec], isEnabled: (String) -> Bool, enable: (String) -> Void) {
+    static func turnOn(_ prefs: SaveWhyPrefs) {
         prefs.defaults.set(true, forKey: NotchSwitch.key)
         prefs.enabled = true
-        for channel in browsers.compactMap(\.bookmarksChannel) where !isEnabled(channel) { enable(channel) }
     }
 
     /// Nothing opens from the notch on its own until Settings → General says so.

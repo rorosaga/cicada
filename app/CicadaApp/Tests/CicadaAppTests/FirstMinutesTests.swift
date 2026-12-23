@@ -3,7 +3,7 @@ import XCTest
 @testable import CicadaUI
 
 /// Proposal 2026-12-22, the first minutes: a memory an agent made is found and opened (never a second one beside it), the
-/// notch's Turn on never leads to Full Disk Access, and Home's one card.
+/// notch's Turn on writes the notch alone, and Home's one card.
 final class FirstMinutesTests: XCTestCase {
     private let agentName: (String) -> String? = { ["claude-code": "Claude Code", "codex": "Codex"][$0] }
 
@@ -65,20 +65,18 @@ final class FirstMinutesTests: XCTestCase {
         }
     }
 
-    @MainActor
-    func testTurnOnReadsOnlyBrowsersThatNeedNoPermission() throws {
-        let defaults = try XCTUnwrap(TestDefaults.suite("first-minutes"))
-        let inventory = BrowserInventory(installed: BrowserInventory.catalog.filter { ["chrome", "safari"].contains($0.id) })
-        let browsers = NotchTurnOn.browsers(inventory)
-        XCTAssertEqual(browsers.map(\.id), ["chrome"])
-        XCTAssertEqual(NotchTurnOn.browsers(inventory, ready: { $0 == "safari" }).map(\.id), ["chrome", "safari"])
-        var enabled: [String] = []
+    /// 2026-12-22, from the review of the pictures: *Turn on* is about the notch alone. No browser's bookmarks start being read by it.
+    func testTurnOnAndNotNowWriteOnlyTheNotch() throws {
+        let defaults = try XCTUnwrap(TestDefaults.suite("first-minutes-notch"))
+        let path = TestDefaults.path("first-minutes-notch")
+        func written() -> Set<String> { Set((defaults.persistentDomain(forName: path) ?? [:]).keys) }
         NotchTurnOn.notNow(defaults)
         XCTAssertFalse(NotchSwitch.isOn(defaults))
-        NotchTurnOn.turnOn(prefs: SaveWhyPrefs(defaults: defaults), browsers: browsers, isEnabled: { _ in false }) { enabled.append($0) }
+        XCTAssertEqual(written(), [NotchSwitch.key])
+        NotchTurnOn.turnOn(SaveWhyPrefs(defaults: defaults))
         XCTAssertTrue(NotchSwitch.isOn(defaults))
         XCTAssertTrue(SaveWhyPrefs(defaults: defaults).enabled)
-        XCTAssertEqual(enabled, ["chrome-bookmarks"])
+        XCTAssertEqual(written(), [NotchSwitch.key, SaveWhyPrefs.enabledKey])
     }
 
     func testHomesCardIsPerBankAndGoneForGood() throws {

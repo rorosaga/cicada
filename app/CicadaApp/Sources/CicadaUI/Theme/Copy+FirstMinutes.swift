@@ -32,11 +32,7 @@ extension Copy {
         // The notch
         public static let notchTitle = "I'll ask from the notch"
         public static let topTitle = "I'll ask from the top of your screen"
-        public static let notchSubline = "I ask why you saved something, and offer to read the apps you use."
-        public static func readsBookmarks(_ browsers: [String]) -> String {
-            "Turning it on brings in your \(ListFormatter.localizedString(byJoining: browsers)) bookmarks."
-        }
-        public static let wormLine = "My number up there counts what waits to be read."
+        public static let notchSubline = "I offer to read the apps you use, and ask why you saved something."
         public static let turnOn = "Turn on"
         public static let notNow = "Not now"
         public static let showMe = "Show me one"
@@ -52,7 +48,7 @@ extension Copy {
         public static var labels: [String] {
             [foundLine, madeBy("Claude Code", on: "December 20th"), usedBy(["Claude Code", "Codex"]),
              holds(conversations: 12, pages: 5), openIt, agentsSubline, whatConnectRuns, planReads("Claude plan"),
-             nobodyReads, nobodyReadsDetail, change, choose, notchTitle, topTitle, wormLine, turnOn, notNow, showMe,
+             nobodyReads, nobodyReadsDetail, change, choose, notchTitle, topTitle, turnOn, notNow, showMe,
              startTitle, askTitle, askWho, hide, askAbout("Alpha Project"), askWhoIs("Bob Example")]
         }
     }
