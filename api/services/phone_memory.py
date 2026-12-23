@@ -134,8 +134,14 @@ def _without_ids(text: str) -> str:
     return _NAMED.sub(day, _CITED.sub("", text))
 
 
-def _said(text) -> str:
-    return day_words.in_words(_without_ids(str(text)))
+def _said(text, names=()) -> str:
+    return day_words.in_answer(_without_ids(str(text)), keeping=names)
+
+
+def _names(result: dict) -> list[str]:
+    """The pages and conversations an answer rests on, by name: a day inside one stays as it is written."""
+    return [str(n) for n in (*(c.get(k) for c in result.get("citations") or [] for k in ("display_name", "entity_name")),
+                             *(c.get("title") for c in result.get("conversations") or [])) if n]
 
 
 def shown(memory_path: Path, result: dict) -> dict:
@@ -145,8 +151,9 @@ def shown(memory_path: Path, result: dict) -> dict:
     pages = {c["entity_id"]: c.get("display_name") or c.get("entity_name") or c["entity_id"]
              for c in result.get("citations") or [] if c.get("entity_id")}
     conversations, total = _conversations(memory_path, result)
-    return {"text": _said(result.get("answer") or ""), "confidence": float(result.get("confidence") or 0),
-            "gaps": [_said(g) for g in result.get("gaps") or []],
+    names = _names(result)
+    return {"text": _said(result.get("answer") or "", names), "confidence": float(result.get("confidence") or 0),
+            "gaps": [_said(g, names) for g in result.get("gaps") or []],
             "pages": [{"id": i, "name": n} for i, n in list(pages.items())[:PAGES_MAX]],
             "conversations": conversations, "conversationCount": total,
             "failure": result.get("failure"), "resetsAt": result.get("resets_at")}
@@ -262,7 +269,7 @@ def _question(memory_path: Path, query: str, result: dict, skip: list[str]) -> d
         logger.warning("no question for the phone: %s", type(exc).__name__)
         return None
     item = next((i for i in items if i["itemId"] == found["id"]), None)
-    return {"item": item, "gaps": [_said(g) for g in found["gaps"]]} if item else None
+    return {"item": item, "gaps": [_said(g, _names(result)) for g in found["gaps"]]} if item else None
 
 
 def answer(memory_path: Path, query: str, *, resolved, skip: list[str] | None = None) -> dict:

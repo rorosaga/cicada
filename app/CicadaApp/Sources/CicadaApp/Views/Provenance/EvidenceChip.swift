@@ -23,6 +23,7 @@ struct EvidenceChip: View {
     /// Owner 2026-12-21 — in a list of sources the day is the whole label: the row names the page, and who spoke is on the
     /// hover and in VoiceOver's label, as before.
     @Environment(\.evidenceChipShowsDayOnly) private var dayOnly
+    @Environment(\.evidenceDays) private var days
     @State private var chipHovered = false
     @State private var previewHovered = false
     @State private var showPreview = false
@@ -60,13 +61,13 @@ struct EvidenceChip: View {
                     }
                 }
             }
-            .accessibilityLabel(EvidenceLabel.accessibility(model, meta: meta, said: said, opens: target != nil && router != nil))
+            .accessibilityLabel(EvidenceLabel.accessibility(model, meta: meta, day: days[model.episode], said: said, opens: target != nil && router != nil))
             .accessibilityAction(named: Copy.Provenance.previewQuote) { showPreview = true }
             .onDisappear { hoverTask?.cancel() }
     }
 
     @ViewBuilder private var label: some View {
-        if dayOnly, let day = ReaderTime.day(timestamp: nil, episode: model.episode) {
+        if dayOnly, let day = ReaderTime.day(timestamp: days[model.episode] ?? meta?.day, episode: model.episode) {
             Text(day)
                 .font(CicadaTheme.metaFont)
                 .monospacedDigit()
@@ -165,6 +166,7 @@ struct EvidencePreview: View {
     let onOpen: (() -> Void)?
 
     @Environment(ProvenanceCache.self) private var cache: ProvenanceCache?
+    @Environment(\.evidenceDays) private var days
 
     enum Phase: Equatable {
         case loading
@@ -236,7 +238,7 @@ struct EvidencePreview: View {
     private var headerLine: String {
         var parts = [speakerLine]
         if let title = (meta ?? fetched)?.title, !title.isEmpty { parts.append(title) }
-        if let day = ReaderTime.day(timestamp: nil, episode: model.episode) { parts.append(day) }
+        if let day = ReaderTime.day(timestamp: days[model.episode] ?? meta?.day, episode: model.episode) { parts.append(day) }
         return parts.joined(separator: " · ")
     }
 
@@ -347,7 +349,17 @@ private struct EvidenceChipShowsDayOnlyKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct EvidenceDaysKey: EnvironmentKey {
+    static let defaultValue: [String: String] = [:]
+}
+
 extension EnvironmentValues {
+    /// The day each conversation was said (`yyyy-MM-dd`), where the surface knows it; else a chip reads the day in the id.
+    var evidenceDays: [String: String] {
+        get { self[EvidenceDaysKey.self] }
+        set { self[EvidenceDaysKey.self] = newValue }
+    }
+
     /// A list of sources draws each evidence chip as its day alone (`AskPanel`'s source rows).
     var evidenceChipShowsDayOnly: Bool {
         get { self[EvidenceChipShowsDayOnlyKey.self] }
