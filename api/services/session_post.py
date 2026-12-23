@@ -23,10 +23,11 @@ from __future__ import annotations
 from pathlib import Path
 
 from api.services import agent_turns
-from api.services.episode_scrub import scrub
+from api.services.episode_scrub import scrub, typed_values
 from api.services.transcript_extract import (
     _NOTE_LINE_RE, FIRST_USER_CAP_CHARS, SESSION_CAP_CHARS, TURN_CAP_CHARS, Conversation, Gap, Turn,
     strip_code_fences, window,
+    drop_typed,
 )
 
 #: The most turns one post may carry: the session cap is 100k characters, so this is a bound, never a budget.
@@ -165,6 +166,8 @@ def from_wire(data, *, harness: str, session_id: str, cwd: str | None, keep_assi
         turns.append(turn)
     if gap is not None:
         gap = Gap(after=kept_before_gap, dropped=gap.dropped, first_at=gap.first_at, last_at=gap.last_at)
+    scrubbed += drop_typed(turns, {v for raw in raw_turns if isinstance(raw, dict)
+                                   for v in typed_values(strip_code_fences(str(raw.get("text") or "")))})
     if sum(len(t.text) for t in turns) > SESSION_CAP_CHARS:
         turns, gap = window(turns, gap)
 

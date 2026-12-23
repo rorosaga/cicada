@@ -12,7 +12,7 @@ final class SoftCardTests: XCTestCase {
         return try String(contentsOf: file, encoding: .utf8)
     }
 
-    /// Grouping is by space and drops no page. Since ruling 116 (3) Questions sits under Home and Projects closes the
+    /// Grouping is by space and drops no page. Since ruling 116 (3) Projects closes the
     /// pages, so the rows no longer read in ⌘ order; the digits themselves do not move (`NavRailTests`).
     func testTheSidebarGroupsHoldEveryPageOnce() {
         let shown = AppTab.shown(tracesPage: true)

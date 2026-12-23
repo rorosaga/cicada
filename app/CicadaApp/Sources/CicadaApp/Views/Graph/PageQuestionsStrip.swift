@@ -21,7 +21,7 @@ struct PageQuestionsStrip: View {
             let item = questions[i]
             VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
                 HStack(spacing: CicadaTheme.spacingXS) {
-                    SectionLabel(Copy.Catchup.stripTitle(i + 1, of: questions.count))
+                    SectionLabel(Copy.Catchup.stripTitle)
                     Spacer(minLength: CicadaTheme.spacingSM)
                     AskedByLine(item: item)
                     if questions.count > 1 {

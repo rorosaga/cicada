@@ -6,9 +6,9 @@ import CicadaUI
 /// parallel tracks edit `Copy.swift`.
 extension Copy {
     enum Inbox {
-        /// The page's title (owner 2026-12-21): the questions, by their own name.
-        static let pageTitle = "Questions"
-        static let backHome = "Back to Home"
+        /// Ruling 120 (owner 2026-12-22): what is still open, named for what it is, a list of Sleep's with no count.
+        static let pageTitle = "Not sure yet"
+        static let pageHelp = "What Cicada isn't sure about. Most of it settles by itself."
         static func pending(_ n: Int) -> String { "\(UsageFormat.count(n)) pending" }
         static func position(_ i: Int, of n: Int) -> String { "\(UsageFormat.count(i)) of \(UsageFormat.count(n))" }
         static let all = "All"
@@ -235,7 +235,7 @@ extension Copy.Inbox {
         }
         static let end = "End review"
         static let endHelp = "Back to all questions (Esc). Skipped questions stay there."
-        static let openInInbox = "Open in Questions"
+        static let openInInbox = "Open in Not sure yet"
         static let openInInboxHelp = "Answer this one in its full card: another answer, not now, the conversation"
         static let skip = "Skip"
         static let skipHelp = "Leave it with your questions and go to the next one (S)"

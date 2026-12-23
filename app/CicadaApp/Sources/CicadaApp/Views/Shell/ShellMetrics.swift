@@ -38,7 +38,7 @@ enum ShellMetrics {
         CicadaTheme.scaled(labelled ? sidebarWidth : railWidth)
     }
 
-    /// The pages grouped by space (2026-12-21, ruling 116 (3)): what you come back to (Home, Questions, Graph), what
+    /// The pages grouped by space (2026-12-21, ruling 116 (3)): what you come back to (Home, Graph), what
     /// feeds and tends memory (Sleep, Sources, Agents, Traces), and Projects last, because the person's own projects are
     /// listed under it. Grouping never moves a ⌘ digit (DR-22): the digits are `AppTab.allCases`' order, whatever row a
     /// page sits on. A hidden page leaves its group shorter; a group left empty draws no gap.
@@ -66,11 +66,8 @@ enum RailItem {
     static func tooltipTitle(_ tab: AppTab, busy: Bool) -> String {
         busy ? "\(tab.title) · \(Copy.railConsolidating)" : tab.title
     }
-    static func accessibilityLabel(_ tab: AppTab, count: Int, busy: Bool) -> String {
-        var label = tab.title
-        if count > 0 { label += ", \(UsageFormat.count(count)) pending" }
-        if busy { label += ", \(Copy.railConsolidating)" }
-        return label
+    static func accessibilityLabel(_ tab: AppTab, busy: Bool) -> String {
+        busy ? "\(tab.title), \(Copy.railConsolidating)" : tab.title
     }
 }
 

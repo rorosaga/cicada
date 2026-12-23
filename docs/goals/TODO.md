@@ -1931,6 +1931,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
 | 116 | The Mac app redesign: the answer as a conversation, a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
+| 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 
 ### The rulings
@@ -4576,6 +4577,30 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **The first run is held.** A memory that already has a question of these kinds older than 30 days settles none of them until told to (`POST /inbox/silence?on=true`; `GET` says `held` and the counts), and then the next Sleep does it; a memory with none starts by itself.
    **A wrong other-name is taken off, not dropped (owner, 2026-12-22, via the orchestrator; G21, G209).** He was asked whether Cicada may remove a wrong name by itself when its own records show the two are different things, listed under Settled by Sleep with Undo: yes. It amends (c) and "the person applies or leaves it" (2026-10-29) for Cicada's own `wrong_alias` suggestions alone. The proof is read again when it acts; never a name the person typed or kept, never the page's own title (`alias_collisions.suggestion`). Only the record counts as proof, never a model's read of the pages; a suggestion it does not prove, or whose pair has an open "same as?", stays open for him and silence does not drop it.
    *Revisit when:* the person undoes one of these, or says a value was kept that they would have corrected.
+120. **An open question comes up under an answer about its own subject, one at a time, and weighs less everywhere else (owner, 2026-12-22 12:45, via main and the orchestrator; G115, G98, G224; amends ruling 48's questions on Home and ruling 116 (3)'s Questions row; rulings 70, 86, 92 and 105 stand).**
+   On 21 December he asked for open questions to weigh less in the app and come up in conversation instead. Of three
+   directions drawn on made-up data he took the recommended one: "go with recommended". A question shows under an answer
+   about its own subject, with its answers as buttons; Home shows none and nothing shows a count; what is open sits in one
+   list under Sleep, *Not sure yet*. *Why it held up:* measured on a copy of his memory (counts only), 297 of the 320
+   questions that can come up do when their page is asked about, and Cicada's own Ask had no way to raise one. Each piece
+   lands in its own PR and says here what it built.
+   **(1) Built, the question in Ask** (`ask_question`, `mcp_tools.questions_about`): the backend chooses it with the one check
+   an agent's `mode="ask"` uses, over the person's words and the pages the answer cites, in `question_order`; the app never
+   picks one. One at most, right under the answer, before its sources. While it shows, the "not in your memory" line that
+   says the same thing goes; the backend names that line. A tap answers with the same Undo as everywhere. **My readings,
+   marked as mine:** a conflict shows its values as buttons with its reason, as the catch-up chat does; a question that
+   wants words, or whose answers are too long for a button, shows *Answer*, which opens it; *Not now* sends nothing and the
+   question does not come up again in that conversation; a question shown once in a conversation is not shown twice; a
+   fading question shown here is not counted toward parking its page, since asking about a page is the opposite of letting
+   it go; agents' own reply to `cicada_ask` is unchanged, they ask in their own words.
+   **(2) Built, the removals:** the question card and *Catch me up* left Home, the Questions row and its count the sidebar,
+   the amber ring the graph, "Questions waiting (N)" the menu bar's menu, "of N" a page's strip, "N raised" Sleep's run
+   card, and both numbers the note an agent starts with, which keeps the rule on when to ask. Home keeps one line, only for
+   what is stopped until he says. *Not sure yet* opens from Sleep's row of lists and from ⌘K. **My readings, marked as
+   mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
+   rather than moving another page's key; the catch-up chat has no way in on the Mac now and its code is left for a removal
+   of its own.
+   *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
    He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page

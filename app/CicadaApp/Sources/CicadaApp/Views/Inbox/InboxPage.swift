@@ -51,7 +51,7 @@ struct InboxPage: View {
         .background(CicadaTheme.bgBase)
         .onAppear { consumeLanding(); viewModel.reconcile(); viewModel.reconcileReview() }
         .onChange(of: router.pendingInboxItem) { _, _ in consumeLanding() }
-        // Say it once — Inbox clicked again in the rail: All, nothing open, no review.
+        // Say it once: asked for again while it shows, the page is back at All, nothing open, no review.
         .onRailReselect(.inbox, router: router) { popToRoot() }
         .onChange(of: viewModel.items.map(\.id)) { _, _ in
             viewModel.reconcile()
@@ -269,11 +269,11 @@ struct InboxPage: View {
                 viewModel.columns.close()
                 focus = .list
             case .none:
-                // Ruling 48 (2): as Home's sub-view, Esc with nothing open goes back to Home. A page of its own in the
-                // sidebar has nowhere to go back to.
+                // Ruling 120: it is a page of Sleep's, so Esc with nothing open goes back there. With a row of its own in
+                // the sidebar it would have nowhere to go back to.
                 guard !AppTab.inbox.onRail else { return }
                 router.pendingTabByKey = true
-                router.pendingTab = .home
+                router.pendingTab = AppTab.inbox.railCell
             }
         }
     }

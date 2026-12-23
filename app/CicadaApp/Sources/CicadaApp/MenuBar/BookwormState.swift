@@ -232,8 +232,8 @@ func activeStage(completed: Int) -> Int {
 /// Maps a status snapshot to a ``BookwormState``. Pure so the precedence logic
 /// is unit-testable. Precedence (highest wins):
 /// sleeping > error > digesting > hungry > curious > happy > awake.
-/// `.curious` is "conversations wait for Sleep" (owner 2026-10-19), never the inbox: the inbox keeps its count in words
-/// in the menu (`Copy.MenuBar.questionsItem`).
+/// `.curious` is "conversations wait for Sleep" (owner 2026-10-19), never the open questions, which are counted nowhere
+/// (ruling 120).
 func deriveBookwormState(
     _ s: StatusSnapshot,
     justFinishedAt: Date?,

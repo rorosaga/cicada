@@ -57,10 +57,6 @@ extension Copy {
         public static let search = "Find in Memory…"
         /// The submenu of what is used now and then.
         public static let more = "More"
-        /// Opens Home, where the questions live: "Questions waiting (12)…", "No questions waiting".
-        public static func questionsItem(_ n: Int) -> String {
-            n == 0 ? "No questions waiting" : "Questions waiting (\(UsageFormat.count(n)))…"
-        }
         public static let quitCicada = "Quit Cicada"
 
         /// What *Save clipboard URL* did, said for a moment in the header line.

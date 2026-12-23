@@ -298,13 +298,8 @@ enum RunItemsModel {
 
     // MARK: The questions line
 
-    /// The raised and settled questions, raised first, each marked.
-    static func questions(_ items: SleepConsolidated) -> [(question: SleepConsolidated.Question, settled: Bool)] {
-        items.questionsRaised.map { ($0, false) } + items.questionsSettled.map { ($0, true) }
-    }
-
-    static func questionCounts(_ items: SleepConsolidated) -> (raised: Int, settled: Int) {
-        (items.count("questions_raised", items.questionsRaised.count),
-         items.count("questions_settled", items.questionsSettled.count))
+    /// How many questions the read settled. What it raised is not said (ruling 120).
+    static func settledCount(_ items: SleepConsolidated) -> Int {
+        items.count("questions_settled", items.questionsSettled.count)
     }
 }

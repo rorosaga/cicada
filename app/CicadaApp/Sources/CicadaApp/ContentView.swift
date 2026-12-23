@@ -346,7 +346,6 @@ struct ContentView: View {
                 labelled: labelledSidebar,
                 // Owner 2026-12-05 (G253, ruling 92 amendment): an agent's decisions never count here, so the
                 // Questions row's badge is Sleep's questions alone; the page still lists the decisions.
-                inboxCount: inboxVM.badgeCount,
                 isSleeping: store.status.value?.sleep.status == "running" || sleepVM.isRunning,
                 needsAttention: connectionsVM.needsAttention(engine: sleepEngineVM.response)
             )

@@ -68,14 +68,6 @@ struct HomeView: View {
                                                    shownThisSession: AppearanceTipPolicy.shownThisSession)
             && !showsResults
         Group {
-        if let session = search.catchup, session.bank == store.bank {
-            // Ruling 48 (8) — Catch me up opens in place on Home as a chat; Esc, × or Home's cell leave it.
-            CatchupView(session: session, onClose: { closeCatchup() }, openPage: { open(.entity(id: $0)) },
-                        openQuestion: { id in
-                            router?.pendingInboxItem = id
-                            selectedTab = .inbox
-                        })
-        } else {
         GeometryReader { geo in
             VStack(spacing: 0) {
                 // Owner 2026-10-06 — one scroll view carries the headline, the field and the blocks, so a scrolled card
@@ -151,7 +143,6 @@ struct HomeView: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         }
-        }
         .background(CicadaTheme.bgBase)
         // Review #1 — onboarding's drawn walkthrough, over Home, from a vendor row's "See how ›".
         .overlay {
@@ -197,19 +188,8 @@ struct HomeView: View {
             search.model.setMode(.find)
             search.model.setQuery("")
             seeHow = nil
-            search.catchup = nil
         }
         toTop &+= 1
-    }
-
-    // MARK: Catch me up (ruling 48 (8))
-
-    private func startCatchup(_ queue: [String], leadsWithContext: Bool = false) {
-        search.catchup = CatchupSession.live(queue: queue, store: store, inbox: inboxVM, leadsWithContext: leadsWithContext)
-    }
-
-    private func closeCatchup() {
-        search.catchup = nil
     }
 
     // MARK: The blocks
@@ -235,15 +215,8 @@ struct HomeView: View {
                 EmptyView()
             }
         case .needsYou:
-            if mode == .blocks {
-                // Owner 2026-12-05 (ruling 92, Home only): an agent's decisions are not drawn here; Sleep's own
-                // questions and the status line are. Decisions stay in the Inbox, on Chats and in the sidebar count.
-                NeedsYouSection(empty: empty.needsYouEmpty, selectedTab: $selectedTab,
-                                answerIsPrimary: !gettingStartedVisible,
-                                openPage: { open(.entity(id: $0)) },
-                                startCatchup: { startCatchup($0) },
-                                startAnswer: { startCatchup($0, leadsWithContext: true) })
-            }
+            // Ruling 120 (owner 2026-12-22): no question and no count on Home, only what is stopped until they say.
+            HomeCannotWait { selectedTab = .inbox }
         case .reminders:
             // G272 (ruling 108 amended 2026-12-17): a quiet list, never an alert; hidden when nothing is due this week.
             RemindersSection()
@@ -273,7 +246,7 @@ struct HomeView: View {
                              waiting: store.status.value?.episodes.unprocessed,
                              showsWaiting: HomeLayout.showsWaitingInToday(gettingStartedVisible: gettingStartedVisible,
                                                                           hasRunBefore: hasRunBefore),
-                             needsYou: store.visibleInbox.count,
+                             needsYou: HomeCannotWait.count(inboxVM),
                              inboxLoaded: store.inbox.value != nil,
                              lastReadNever: lastRead == .never)
     }
