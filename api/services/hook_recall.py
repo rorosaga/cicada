@@ -768,8 +768,9 @@ def topic_lines(reader: "search_index.Reader", memory_path: Path, prompt: str, *
     import json
 
     marks = ",".join("?" * len(cands))
-    texts = {int(r): (str(t or ""), str(a or ""), str(k or ""), p) for r, t, a, k, p in reader.conn.execute(
-        f"SELECT rowid, title, aliases, keywords, payload FROM clm WHERE rowid IN ({marks})", cands)}
+    texts = {int(r): (str(t or ""), str(a or ""), str(k or ""), p) for r, t, a, k, p in search_index.rows_at_once(
+        reader.conn, "row, title, aliases, keywords, payload",
+        f"SELECT rowid AS row, title, aliases, keywords, payload FROM clm WHERE rowid IN ({marks})", cands)}
     docs = reader.docs(list({r >> search_index.ROW_BITS for r in cands}))
     picked: list[tuple[float, int, search_index.Doc, str, dict]] = []
     for r in cands:
