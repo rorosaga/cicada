@@ -9,7 +9,6 @@ import asyncio
 import json
 import os
 import re
-import shutil
 import sqlite3
 from datetime import date, timedelta
 
@@ -245,8 +244,8 @@ def _files(memory):
 def test_a_run_leaves_the_same_files_and_the_same_index_either_way(tmp_path, monkeypatch, pinned_clock):
     got = []
     for keep in (False, True):
-        root = tmp_path / "run"
-        root.mkdir()
+        root = tmp_path / ("kept" if keep else "read") / "run"
+        root.mkdir(parents=True)
         with monkeypatch.context() as patch:
             memory, built = _run(root, patch, keep=keep)
         got.append((_files(memory), _table(memory, rowids=True)))
@@ -260,7 +259,6 @@ def test_a_run_leaves_the_same_files_and_the_same_index_either_way(tmp_path, mon
             for read, files in zip(built, changed):
                 assert files <= read
             assert len(built[1]) == 4   # its two conversations and their two pages, of eleven documents
-        shutil.rmtree(root)
     assert got[0][1] == got[1][1]
     assert got[0][0].keys() == got[1][0].keys()
     assert [k for k in got[0][0] if got[0][0][k] != got[1][0][k]] == []
