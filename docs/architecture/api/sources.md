@@ -296,6 +296,12 @@ note?} and `POST /projects/{id}/influences/withdraw` {claimId, page?} | {ref, pr
 /projects/{id}/conversations?offset&limit` (≤ 200) answers {project, total, counts: {repo, named, claims, added, provider,
 relay}, conversations: [TimelineConversation + {day, why, relayed, providerLabel, manual}], offset, partial} — the same
 ETag folding as the timeline, no ETag while the word index builds or a raw scan answered (`partial`).
+`GET /projects/{id}/calendars` (ruling 119) answers {project, synced, calendars: [{id, title, account, provider, ticked,
+missing}]}, the picker's list, from the last sync's own record (it asks macOS for nothing); `PUT` {ids} is the whole list of
+ticked ones, so sending the list before undoes it (400 for an id no sync named, at most 50; `project_ownership.set_calendars`,
+person only). The timeline (`g141-11`) carries `calendars`, the ticked ones, and `events: [{id, title, day, endDay, at,
+calendar, series}]` from yesterday on, soonest first, at most 600; its ETag folds `project_calendars.token`, so a calendar
+that goes with no event moving still reaches an open page.
 `GET /projects/{id}/work?day&before` (ruling 119) is what happened in a project, day by day: {project, total,
 conversations, days: [{day, n}], rows: [{id, kind: conversation | line | happening, day, at, kept, text, said, app,
 chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, working: [{app, since, conversation?}], resume, proposed,

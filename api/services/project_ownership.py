@@ -62,9 +62,10 @@ REMOVED_KEY = "conversations_removed"
 PROVIDER_KEY = "provider_projects"
 PAGES_ADDED_KEY = "entities_added"
 PAGES_REMOVED_KEY = "entities_removed"
+CALENDARS_KEY = "calendars"
 #: Every key the person's doors write and Sleep must never drop (carried on a merge, never moved by a split).
 PERSON_KEYS = (MINE_KEY, NOT_MINE_KEY, DESCRIPTION_KEY, DESCRIPTION_BY_KEY, ADDED_KEY, REMOVED_KEY, PROVIDER_KEY,
-               PAGES_ADDED_KEY, PAGES_REMOVED_KEY)
+               PAGES_ADDED_KEY, PAGES_REMOVED_KEY, CALENDARS_KEY)
 
 #: How a project came to be the person's (``mine.via``).
 VIA_APP, VIA_CLI, VIA_AGENT, VIA_ACCEPTED, VIA_FOLDER, VIA_IMPORT, VIA_PROGRESS = (
@@ -80,6 +81,7 @@ MAX_DESCRIPTION = 4000
 #: Pages attached in one New project, at most.
 MAX_ATTACH = 100
 MAX_TIED = 500
+MAX_CALENDARS = 50
 #: At most this much of an agent's one-sentence reason is kept on a link it made.
 MAX_REASON = 300
 #: The page types a start may adopt, strongest first: a project page; a concept (a fallback page, or the thing Stage 1
@@ -633,6 +635,48 @@ def tie(memory_path: Path, stem: str, episode: str, *, remove: bool = False, by:
     return _rewrite(memory_path, stem, change)
 
 
+# --- calendars (ruling 119) --------------------------------------------------------------------------------------------
+
+
+@page_lock.locked
+def set_calendars(memory_path: Path, stem: str, ids: list[str], *, today: date | None = None) -> list[str]:
+    """The calendars this project shows, as the person ticked them: the whole list, so an Undo is the list before. The
+    person's alone: no agent and no rule ticks one. Each is kept with its title and account, because macOS can change a
+    calendar's id (`project_calendars`). A calendar already ticked keeps its day; one Cicada never read is refused."""
+    from api.services import calendar_local, project_calendars, source_collections
+
+    wanted = list(dict.fromkeys(str(i).strip() for i in ids if str(i).strip()))
+    if len(wanted) > MAX_CALENDARS:
+        raise OwnershipError(f"At most {MAX_CALENDARS} calendars in a project.")
+    known = source_collections.known(memory_path, calendar_local.CHANNEL_ID)
+
+    def change(fm: dict):
+        if not is_project_like(fm):
+            raise OwnershipError(f"{stem!r} is not a project.")
+        before = project_calendars.ticked(fm)
+        held = {}
+        for entry in before:
+            held[str(entry["id"])] = entry
+            if (now := project_calendars.follow(entry, known)) is not None:
+                held.setdefault(now, entry)
+        rows = []
+        for cid in wanted:
+            record = known.get(cid) or held.get(cid)
+            if record is None:
+                raise OwnershipError("Cicada has not read that calendar on this Mac.")
+            rows.append({"id": cid, **{k: record[k] for k in ("title", "account", "provider") if record.get(k)},
+                         "by": "user", "day": str((held.get(cid) or {}).get("day") or _today(today))})
+        if rows == before:
+            return False
+        if rows:
+            fm[CALENDARS_KEY] = rows
+        else:
+            fm.pop(CALENDARS_KEY, None)
+        return None
+
+    return _rewrite(memory_path, stem, change)
+
+
 # --- pages tied by hand (decision 10, 2026-10-28) ----------------------------------------------------------------------
 
 
@@ -884,6 +928,12 @@ def carry_on_merge(winner_fm: dict, loser_fm: dict) -> None:
     for key, rows in ((PAGES_ADDED_KEY, kept), (PAGES_REMOVED_KEY, gone)):
         if rows:
             winner_fm[key] = rows[-MAX_TIED:]
+    from api.services import project_calendars
+
+    mine = project_calendars.ticked(winner_fm)
+    ids = {str(r["id"]) for r in mine}
+    if more := [r for r in project_calendars.ticked(loser_fm) if str(r["id"]) not in ids]:
+        winner_fm[CALENDARS_KEY] = (mine + more)[:MAX_CALENDARS]
     _carry_repositories(winner_fm, loser_fm)
 
 

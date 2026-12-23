@@ -77,12 +77,21 @@ final class ProjectPageRenderTests: XCTestCase {
         var working = busy()
         working.working = [ProjectWorking(app: "claude-code", since: "\(today)T13:12:00Z", conversation: working.rows.first?.conversation),
                            ProjectWorking(app: "codex", since: "\(today)T13:02:00Z")]
+        var tied = rover
+        tied.calendars = [ProjectCalendar(id: "lab", title: "Robotics lab", account: "Google", ticked: true),
+                          ProjectCalendar(id: "old", title: "Old lab", account: "Exchange", ticked: true, missing: true)]
+        tied.events = [ProjectEvent(id: "e0", title: "Lab closed", day: today.adding(3).description, calendar: "lab")]
+            + stride(from: 6, through: 55, by: 7).map { ProjectEvent(id: "s\($0)", title: "Lab slot", day: today.adding($0).description,
+                                                   at: "\(today.adding($0))T19:00:00Z", calendar: "lab", series: "slot") }
         let shots: [(String, ProjectTimeline, ProjectWork, ProjectPageTab, ISODay?, CGFloat)] = [
             ("now", rover, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216), ("hundreds", many, busy(), .now, nil, 1216),
             ("day", many, busy(), .now, today.adding(-1), 1216), ("work", many, busy(), .work, nil, 1216),
             ("plan", many, busy(), .plan, nil, 1216), ("memories", rover, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 1216),
             ("one", one, oneWork, .now, nil, 1216), ("none", empty, ProjectWork(project: "p"), .now, nil, 1216),
             ("narrow", many, busy(), .now, nil, 696), ("working", many, working, .now, nil, 1216),
+            ("calendars", tied, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216),
+            ("calendars-day", tied, try ProjectFixtures.work("rover-arm-project"), .now, today, 1216),
+            ("calendars-narrow", tied, try ProjectFixtures.work("rover-arm-project"), .now, nil, 696),
         ]
         for (name, timeline, work, tab, day, width) in shots {
             for dark in [false, true] {
@@ -100,6 +109,27 @@ final class ProjectPageRenderTests: XCTestCase {
                                            tab: tab, day: day)
                 try await write(page, size: CGSize(width: width, height: 848), scheme: dark ? .dark : .light, store: store, cache: cache,
                                 backlog: BacklogCache(api: FakeBacklogAPI()), to: base.appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
+            }
+        }
+    }
+
+    func testRenderTheCalendarPicker() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["PROJECT_PAGE_RENDER_DIR"], !dir.isEmpty else {
+            throw XCTSkip("set PROJECT_PAGE_RENDER_DIR to render the project page")
+        }
+        let held = CicadaTheme.mode
+        defer { CicadaTheme.mode = held }
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
+        let some = ProjectCalendars(synced: true, calendars: [
+            ProjectCalendar(id: "a", title: "Robotics lab", account: "Google", ticked: true), ProjectCalendar(id: "b", title: "Personal", account: "iCloud"),
+            ProjectCalendar(id: "c", title: "Old lab", account: "Exchange", ticked: true, missing: true)])
+        for (name, listed) in [("some", some), ("off", ProjectCalendars()), ("none", ProjectCalendars(synced: true))] {
+            for dark in [false, true] {
+                CicadaTheme.mode = dark ? .dark : .light
+                let picker = ProjectCalendarPicker(name: "Rover Arm", blocked: false, load: { nil }, save: { _ in true }, openSources: {}, listed: listed)
+                try await write(picker, size: CGSize(width: 300, height: 260), scheme: dark ? .dark : .light, store: store,
+                                cache: ProjectsCache(api: FakeProjectsAPI()), backlog: BacklogCache(api: FakeBacklogAPI()),
+                                to: URL(fileURLWithPath: dir).appendingPathComponent("picker-\(name)-\(dark ? "dark" : "light").png"))
             }
         }
     }

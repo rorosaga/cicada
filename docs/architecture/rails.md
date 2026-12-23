@@ -124,7 +124,8 @@ work, update both.
 - **Messages are read only for conversations the person ticked (G179) or follows (G251)**: the app reads them, the backend refuses any
   other; a `user:` turn an agent typed is marked at capture or before Sleep reads it and is never the person's (`who_typed`; doubt leaves it theirs), and an older claim's label is judged by today's record (`evidence.whose_now`); a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
   as are a harness session's or a chat export's assistant's (`external:<harness|app>`, 2026-10-27; relayed apps keep
-  their own rail); an explanation is never written as the person's act, and a claim carries its episode's session.
+  their own rail); **a project shows only the calendars the person ticked, read only (ruling 119):** never one guessed from
+  a title, nothing written to a calendar; an explanation is never written as the person's act, and a claim carries its episode's session.
   **Ruling 50 (2026-10-29):** so is a note an agent saved (`cicada_save_episode` by any door, `cicada save` from
   an agent's shell) — `assistant` throughout, never a promotion exchange, its claims `external:<harness>`
   (`authorship`, `storage.md`).

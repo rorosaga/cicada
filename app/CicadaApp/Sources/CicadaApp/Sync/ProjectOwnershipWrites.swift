@@ -16,12 +16,15 @@ enum ProjectChange: Equatable, Sendable {
     /// Decision 10 (2026-10-28): Pages in this project — Add a page (`name` paints the row at once) or "Not part of it".
     case tiePage(id: String, entity: String, name: String?, type: String?, remove: Bool)
 
+    /// Ruling 119: the calendars it shows, the whole list (`shown` paints them at once). Nothing is written to a calendar.
+    case calendars(id: String, shown: [ProjectCalendar])
+
     var projectId: String? {
         switch self {
         case .create: return nil
         case .accept(let id, _), .dismiss(let id), .header(let id, _, _), .tie(let id, _, _),
              .addInfluence(let id, _, _, _, _, _), .withdrawInfluence(let id, _, _, _, _),
-             .tiePage(let id, _, _, _, _):
+             .tiePage(let id, _, _, _, _), .calendars(let id, _):
             return id
         }
     }
@@ -66,6 +69,8 @@ enum ProjectChange: Equatable, Sendable {
             return ("POST", APIClient.projectPath(id, "influences", "withdraw"), body)
         case .tiePage(let id, let entity, _, _, let remove):
             return ("POST", APIClient.projectPath(id, "pages"), ["entity": entity, "remove": remove])
+        case .calendars(let id, let shown):
+            return ("PUT", APIClient.projectPath(id, "calendars"), ["ids": shown.map(\.id)])
         }
     }
 }
