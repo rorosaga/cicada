@@ -96,9 +96,11 @@ struct InboxPage: View {
                        adaptiveTrailing: true) {
                 // Owner 2026-10-16: when the kinds do not fit (1200 pt with the Reader open, 1100), All and the
                 // selected kind stay and the rest go under More — never a truncated label.
-                OverflowTextTabs(tabs: viewModel.tabs, selection: Binding(
-                    get: { viewModel.columns.kindFilter },
-                    set: { viewModel.setFilter($0) }), moreAccessibilityLabel: Copy.Inbox.moreKinds)
+                if !viewModel.tabs.isEmpty {
+                    OverflowTextTabs(tabs: viewModel.tabs, selection: Binding(
+                        get: { viewModel.columns.kindFilter },
+                        set: { viewModel.setFilter($0) }), moreAccessibilityLabel: Copy.Inbox.moreKinds)
+                }
             }
             .onChange(of: plan.listHidden, initial: true) { _, hidden in listHidden = hidden }
         } list: { plan in
@@ -129,7 +131,8 @@ struct InboxPage: View {
                               }),
                               lines: viewModel.lines,
                               toggleGroup: { viewModel.toggleGroup($0) },
-                              startReview: { startReview($0) })
+                              startReview: { startReview($0) },
+                              answer: { item, resolution in Instant.run { _ = viewModel.answer(item, resolution) } })
                 .focused($focus, equals: .list)
                 .tourAnchor(.inbox)
         } detail: { plan in
@@ -255,6 +258,7 @@ struct InboxPage: View {
     private func undo() {
         Instant.run {
             guard let item = viewModel.undo() else { return }
+            guard viewModel.columns.openId == item.id else { return focus = .list }   // answered on its row
             apply(InboxColumns.readerEffect(for: item, readerEpisode: readerEpisode))
             focus = .question
         }

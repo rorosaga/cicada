@@ -4600,6 +4600,12 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
    rather than moving another page's key; the catch-up chat has no way in on the Mac now and its code is left for a removal
    of its own.
+   **(3) Built, the list** (from #1525's held draft, the row he picked on 21 December): every row of *Not sure yet* carries
+   its question's own answers, with the same Undo. The question is never cut: it wraps, and its page's name, then its
+   source, give way. No number is left in the list. **My readings, marked as mine:** a kind has a tab only with five
+   questions or more (`InboxTabs.worthATab`), and with no such kind there are no tabs; two records that disagree, a chain
+   of one person, a question that wants words and one that needs more than three lines beside its answers show *Answer*,
+   which opens them; "Settled by a check" keeps its number, since it counts what is closed.
    **(4) Built, the phone's part here** (`phone_memory`, `catchup_queue.stopped_until_said`): `POST /capture/ask` with
    `withQuestion` carries the same one question, whole, with its answers, and the gap lines it says already in the words the
    phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an

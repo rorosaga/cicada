@@ -99,7 +99,7 @@ struct InboxResolve: Mutation {
     /// G177/G183 — a refusal while Sleep holds the pages says so; every other failure keeps the generic words (a
     /// malformed-claims 409's detail names page ids, DR-54).
     var failureMessage: String {
-        SleepRefusal.matches(failure.value) ? Copy.sleepIsRunning : "Couldn't resolve that item (reverted)"
+        SleepRefusal.matches(failure.value) ? Copy.sleepIsRunning : Copy.Inbox.answerFailed
     }
     var refreshDomains: Set<SyncDomain> { [.inbox] }
 }

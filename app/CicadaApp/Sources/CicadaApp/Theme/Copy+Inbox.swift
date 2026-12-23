@@ -12,13 +12,16 @@ extension Copy {
         static func pending(_ n: Int) -> String { "\(UsageFormat.count(n)) pending" }
         static func position(_ i: Int, of n: Int) -> String { "\(UsageFormat.count(i)) of \(UsageFormat.count(n))" }
         static let all = "All"
+        /// After a question's first answers, when it takes others: opens it.
+        static let moreAnswers = "More"
+        /// The answer was sent and refused, or never arrived: the question is in its place again.
+        static let answerFailed = "Your answer wasn't saved, so the question is back."
         /// The kinds that did not fit, under one menu (owner 2026-10-16).
         static let moreKinds = "More kinds"
 
         // The list in groups (owner 2026-10-26): a kind's group, and the page two or more questions are about.
         static let groupOpenHelp = "Show these questions"
         static let groupCloseHelp = "Hide these questions"
-        static func groupSpoken(_ kind: String, _ n: Int) -> String { "\(kind), \(UsageFormat.count(n)) questions" }
         static let groupReview = "Review one at a time"
         /// What a kind's questions ask, in one plain sentence, under its open group (inbox v2, owner 2026-10-26: a
         /// first-time reader should not need to know what "decay" or a "fold" is). Says what each answer does.
@@ -42,7 +45,6 @@ extension Copy {
             case .unknown: "Questions from a newer version of Cicada."
             }
         }
-        static func pageQuestions(_ n: Int) -> String { "\(UsageFormat.count(n)) questions" }
 
         /// What the inbox holds and cannot show, under the questions (`GET /inbox/unreadable`).
         static func unreadable(_ n: Int) -> String {
@@ -158,7 +160,8 @@ extension Copy {
         /// happened once it is answered.
         static let decayYes = "Yes, keep it"
         static let decayNo = "No, archive it"
-        static func questions(_ n: Int) -> String { n == 1 ? "‹ 1 question" : "‹ \(UsageFormat.count(n)) questions" }
+        /// Back from an open question to a list too narrow to stand beside it: its name, never how many wait (ruling 120).
+        static let backToList = "‹ \(pageTitle)"
         static let showQuestions = "Show the questions"
         static let showFewer = "Show fewer"
         static func showAll(_ n: Int) -> String { "Show all \(UsageFormat.count(n))" }
