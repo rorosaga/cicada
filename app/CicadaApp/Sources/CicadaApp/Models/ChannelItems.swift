@@ -244,15 +244,14 @@ struct ChannelItemsList: Equatable, Sendable {
 }
 
 /// Where a row opens (G161). Pure, so the mapping is tested without a view: a captured document opens in the Reader,
-/// a saved item in the Feed's detail column, a person's page as its card. Nothing opens where the list is only a
-/// preview (onboarding's Import page: the Reader would open hidden under the onboarding layer).
+/// a saved item in the Feed's detail column, a person's page as its card.
 enum CapturedItemRoute: Equatable {
     case reader(episode: String, title: String)
     case feed(mediaEntityId: String)
     case entity(String)
 
-    static func of(_ item: ChannelItem, interactive: Bool) -> CapturedItemRoute? {
-        guard interactive, !item.id.isEmpty else { return nil }
+    static func of(_ item: ChannelItem) -> CapturedItemRoute? {
+        guard !item.id.isEmpty else { return nil }
         switch item.kind {
         case .episode: return .reader(episode: item.id, title: item.title)
         case .media: return .feed(mediaEntityId: item.id)

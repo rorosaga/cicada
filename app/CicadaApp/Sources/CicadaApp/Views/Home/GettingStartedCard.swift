@@ -111,12 +111,11 @@ struct GettingStartedCard: View {
         // R-IB20: unknown is never an answer — a placeholder `manual` is not "asked".
         let scheduleAnswered = record.scheduleAsked
             || (sleepVM.scheduleLoaded && !ScheduleChoice.asks(sleepVM.schedule))
-        let alsoFound = GettingStartedProgress.alsoFound(inputs(record))
+        let onboarded = OnboardingState.isOnboarded(bank: store.bank)
+        let alsoFound = GettingStartedFold.offers(GettingStartedProgress.alsoFound(inputs(record)), onboarded: onboarded)
         let done = GettingStartedProgress.isDone(rows: rows, hasRunBefore: hasRunBefore,
                                                  scheduleAnswered: scheduleAnswered,
-                                                 // After onboarding its Agents/Sources offers are not asked again.
-                                                 alsoFoundIsEmpty: alsoFound.isEmpty
-                                                     || OnboardingState.isOnboarded(bank: store.bank),
+                                                 alsoFoundIsEmpty: alsoFound.isEmpty,
                                                  inventoryLoaded: inventory.hasChecked)
         let hasDrop = rows.contains { if case .dropped = $0.id { return true }; return false }
         let waiting = waits.active(bank: store.bank)
@@ -133,8 +132,8 @@ struct GettingStartedCard: View {
                     .transition(.opacity)
             } else {
                 // After onboarding (owner fix round, 2026-10-22): what it covered folds into one line, only open
-                // rows stay, and its Sources/Agents offers are not asked again (`GettingStartedFold`).
-                let fold = GettingStartedFold.of(rows: rows, onboarded: OnboardingState.isOnboarded(bank: store.bank),
+                // rows stay, and *Also on this Mac* offers sources alone (`GettingStartedFold`).
+                let fold = GettingStartedFold.of(rows: rows, onboarded: onboarded,
                                                  showsPastChats: showsPastChats, showsAlsoFound: !alsoFound.isEmpty)
                 if fold.covered > 0 || !fold.openRows.isEmpty {
                     group(Copy.gsConnected) {
@@ -164,8 +163,8 @@ struct GettingStartedCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        // Looks pass (2026-10-23, §9) — one Home card: the same grouped block, 12 pt inset and 13 pt title as the tour
-        // offer, the empty block and Make it yours beside it (`glassCard`: `bgFocus`, `cornerRadius`, the resting
+        // Looks pass (2026-10-23, §9) — one Home card: the same grouped block, 12 pt inset and 13 pt title as the
+        // empty block and Make it yours beside it (`glassCard`: `bgFocus`, `cornerRadius`, the resting
         // ring). It was the focus card (R-HS5: `radiusLarge`, 24/28 inset, a 17 pt heading), so three stacked cards
         // on a first Home drew three paddings and three title sizes.
         .padding(CicadaTheme.spacingMD)

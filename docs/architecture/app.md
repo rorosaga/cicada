@@ -234,8 +234,8 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   `agent_catalog` note says only what its vendor's current docs allow (Instinct: its Messages chats, no connect path). A row opens its detail (DR-74): products and how each connects (`AgentProducts`: a way with a `remoteLabel` is two lines — "Claude Desktop · on this machine" and "claude.ai · from anywhere · by export" — so the connector is never named after the Mac app), page edits as *Writes
   at once* / *Proposes* (G198's list), *Copy setup prompt* (`/agents/setup`), *Import its chat export* (the intake overlay, CIC8), and *Remembers
   automatically* for a harness with hooks. *Add an agent token* (DR-75) makes a G213 token and shows its paragraph once;
-  active tokens list with Revoke; *What agents may do* (G92, ruling 99; `AgentHarnessChoices`, the same view as onboarding's
-  Agents step) holds *Let agents use your computer* and *Let agents use your browser*, each a switch off until the person
+  active tokens list with Revoke; *What agents may do* (G92, ruling 99; `AgentHarnessChoices`, on the
+  Agents page alone since ruling 124) holds *Let agents use your computer* and *Let agents use your browser*, each a switch off until the person
   turns it on (`GET/PUT /agents/harness`). On, a choice unfolds only its own steps: the computer's Accessibility, Screen
   Recording and Automation (System Events) rows (`PermissionList`, live, asked only on a row's click, each line saying what
   agents can do), the browser's profile (*Separate profile*, the default, or *Your own profile*: the agent browser's
@@ -715,8 +715,8 @@ Both G132 cards' models (`MemoryCopyModel`, `RelayModel`) are owned and refreshe
 **The home-network door, the app's side** (ruling 51f slice 1; `LanDiscovery`, `LocalNetworkStep`, `LanRules`,
 `Copy.LocalNetwork`; network.md, "Discovery on the LAN"). *When Local Network is asked (owner D4):* once, at the
 person's first *Share this memory…*, *Keep a full copy here* or *Pair a device* click — a step titled by that act (the
-pair sheet draws it before any code is made): the Permissions step's own row (`PermissionList`, `.localNetwork`, never
-in onboarding's list or Privacy's), "If macOS asks about incoming connections, choose Allow." only when the firewall is
+pair sheet draws it before any code is made): the Permissions list's own row (`PermissionList`, `.localNetwork`, never
+in Privacy's list), "If macOS asks about incoming connections, choose Allow." only when the firewall is
 on (`socketfilterfw --getglobalstate`, read only), and *Continue*, which never waits on the row. *Allow…* raises the
 prompt by the app's first Bonjour call: a throwaway `cicada-probe-<random>` instance on port 9 (no socket, so no firewall
 question) seen in its own browse is a yes, a policy refusal that never saw it a no (`LocalNetworkMemory`,
@@ -834,8 +834,8 @@ a start date (`Everything`, or a date within the exports' own range) and a tick 
 *Select all/none* and "n of m chats". `IntakePreview.since` / `.deselected` are the choice; `chatImportCount` is the
 Import button's number. The choice goes with the import as form fields (`since`, `exclude`), applied by the backend before
 staging, so nothing becomes an episode first. A chat left out before arrives unticked ("Left out of an earlier import").
-An export that arrives during onboarding opens the chooser (`WelcomeExportChoiceSheet`) before it is read in; Done reads
-it in, or Get started does when it arrived on the Welcome.
+An export that arrives during onboarding opens the chooser (`WelcomeExportChoiceSheet`) before it is read in; one
+dropped on Hello waits for Continue.
 
 **Recordings and videos (meaning index 2, 2026-10-28).** **File → Add Recording, Video or Photo…** (2026-10-29; photos 2026-11-05) is the
 keyboard and VoiceOver twin: the intake's own open panel (`IntakePicker.chooseMedia`, audio and video types, no folders)
@@ -893,8 +893,7 @@ results showing the page pins to the window (never `scrollDisabled`, which the r
 the results fill it, with no animation. The field's Find/Ask switch is DR-45 text tabs inside it with a neutral glyph,
 and it never animates. Below it, in one 760 pt column, blocks **ordered by the person's state** (owner ruling
 2026-10-14, "Graduate + Needs you first"; `HomeArrangement`, `HomeSetup`, `HomeEmptiness` in `Support/HomeArrangement.swift`,
-`HomeFrontDoorTests`): while the whole Getting started card is up and the person has no chats in memory, (the tour
-offer →) Getting started → Today → what can't wait → Reminders → Needs your browser → Last time Cicada read; otherwise what can't wait leads (→
+`HomeFrontDoorTests`): while the whole Getting started card is up and the person has no chats in memory, Getting started → Today → what can't wait → Reminders → Needs your browser → Last time Cicada read; otherwise what can't wait leads (→
 Reminders → Needs your browser → Today → Last read) and setup is the last line. **Reminders** (G272, ruling 108 amended
 2026-12-17; `RemindersSection`, `RemindersCache`, `HomeReminders`, `HomeRemindersTests`) is a quiet list of the
 person's own reminders due today, overdue or within the week (at most 5, soonest first; each with what it was about after
@@ -907,8 +906,8 @@ alerts: no notification, no notch card, no sound, and the phone stays the only a
 `/sources/overview` (an imported export or a connected agent) with `entities > 0`, i.e. its conversations fed a page;
 unknown is never an answer. Graduated, Getting started is one line, "Setup · N things left · Show ›" (rows not On), and
 gone when nothing is left; its open/closed choice is `GettingStartedState.expanded`, per bank, set only by *Show
-setup checklist* (`showChecklist`; the Welcome's record never opens it). The tour offer leads the first week, above the
-card, so it is never off-screen. Inside, three labelled groups 20 pt apart — Connected, Your past chats, First read — and *Also
+setup checklist* (`showChecklist`; the Welcome's record never opens it). Setup's own card (`HomeStart`, ruling 124) leads both
+orders while it is up, and Getting started waits for it. Inside, three labelled groups 20 pt apart — Connected, Your past chats, First read — and *Also
 on this Mac* as an offer. Your past chats has one 36 pt row per vendor still to ask (`ExportVendorRow`; a vendor whose
 `chat-export:<vendor>` row has episodes is not asked again), the whole row opening onboarding's drawn walkthrough over
 Home (`HomeWalkthroughLayer`), with waits above them leading with "Check your email for the … link". **Home asks nothing (ruling 120).** One line, `HomeCannotWait`, shows only while something of the person's is stopped until
@@ -927,7 +926,7 @@ switch to the roster's bank used to drop Home's first fetch, leaving "—" until
 in words (`HomeFigures.lastRead`): "Looking up the last read…" while it loads; "Nothing read yet" when the status says
 no read ran; a failed fetch falls back to the status's last read, or says "Couldn't look up the last read". An empty block is only its label and a note ("Today · nothing yet");
 all three empty is one `HomeEmptyBlock` (*Choose a file…*), or nothing while Getting started already says so. Every
-`InlineLink` hits 28 pt (layout-neutral, `LinkHitShape`). Right after onboarding ends (Open Cicada or *Set up later*),
+`InlineLink` hits 28 pt (layout-neutral, `LinkHitShape`). Once setup's own card is gone, in the session onboarding ended in,
 *Make it yours* (Appearance; `AppearanceTipPolicy`, per viewer; × closes it, its foot links Settings → General) is a row after
 the line for what can't wait, for that one session; once hidden or seen it lives only in Settings.
 
@@ -988,181 +987,93 @@ while its answer can be undone. An answer whose request fails puts its question 
 **No numbers:** headings and tabs name kinds only, and a kind has a tab only with five questions or more
 (`InboxTabs.worthATab`; the selected one stays until it is empty; none, no tabs).
 
-**Onboarding v2 (G92, G217, ruling 36; 2026-10-22; replaces G145's seven pages).** Six steps of one verb each in
-one full-window layer, raised by `FirstRunGate` (unknown is never empty; never over the demo) or by the one door,
-`OnboardingState.reset` + `AppRouter.requestFirstRun` (Settings → General's *Run setup again*, the demo's *Finish setting
-up*): **Welcome · Who reads (Intelligence) · Agents · Your Mac · Your memory · Done**, plus *Saved lists* before Done only
-while an agent is connected on this Mac (`OnboardingPage.shown(agentConnected:)`; D2, owner 2026-12-03, DESIGN_RULES §9:
-nine steps became six — the Permissions step is Your Mac's lower half (`PermissionsSection`, under the source tiles),
-*Meet your bookworm* is gone and Done's worm says its one line (`Copy.MeetWorm.doneLine`); a stored `permissions` resumes
-on Your Mac and a stored `menuBar` on Done. The step descriptions below that name the Permissions step or Meet your
-bookworm describe what those parts did before D2). Welcome (and, until v3, Done — now the menu-bar worm over its card) is the study room over a
-card (`OnboardingRoom`, the one illustration, DR-13; the worm's mood per step); the three working steps are the split
-frame — the room in its `bgPane` pane, the column with the step segments and "k still coming in" ("Step n of N" is the segments' accessibility label only
-since D3, 2026-12-03), *Set up later*, and a foot of
-Back, a visible **Skip** and the one primary Continue (⏎ never animates).
-**UI climb rounds 1-3 (ROR-118; round 3 amends what follows where it says so):** the pane is the original room art, cropped (round 6) and centred on the page ground
-(`OnboardingRoom(fill:)`: round 4: columns 0-111 of the lattice at 5 pt a cell, 560 pt at 1x (39% of a 1440 pt window), so the lamp, window, plant, worm, clock and mug are all whole — `OnboardingRoomLayout.paneCell`,
-a whole number of cells, stepping down before the column drops under its minimum, gone when it would be a sliver; the
-room is cropped 2 rows off its top and 2 off its bottom (`cropTopRows`, `cropRows` = 60, whole cells, worm whole) and centred vertically, the page's own ground above and below, nothing drawn or repeated (round 6, owner 2026-11-06: a drawn floor and ceiling "look super weird"; rounds 2-5's wall bands are gone); a hairline ring is its seam). The column is
-fixed: the headline starts `OnboardingLayout.stepTop` under the topbar on every step and the foot (Back, Skip, Continue)
-sits on the bottom margin on every step (round 4: one 88 pt band under a hairline holding *Back* leading and *Skip this step* and the one large Continue trailing, `OnboardingLink`: what moves between steps; *Set up later* (*Close* on a rerun) leaves the whole flow, so it is `OnboardingLeaveLink` with a close mark in the window's top corner, level with the progress, on Welcome and every working step; the ⏎ chip is gone, the key still advances), so nothing moves between steps; a tall step scrolls between them and the foot
-stays pinned (`OnboardingView.column`). Rows of the working steps are `OnboardingRowLine` (round 3: 17 medium over a 15 line, in the roomy 48 pt `LogoTile`; was 16 over 14 in the
-secondary ink, a line that only repeats the name is left out), the one action on a row `OnboardingRowAction` (round 5: a small outlined button, `bgButton` and the strong ring, 34 pt, so it reads as pressable and still sits under the large filled Continue; was words and
-a chevron, no box); the engine choice is two 144 pt rows (the open circle in `textSecondary`), the chosen one a 2 pt
-ring over `bgSelected` with a filled check, the key row's glyph at full strength. Welcome is wider (round 3: 960 pt over a 6 pt-a-cell room, was 800 over 5)
-(`OnboardingRoomLayout.heroCell`), the room framed in a ring and the card's radius so its own trim reads as a picture's
-edge; its greeting is 44 pt (owner 2026-11-06: "the letters there are huge"), its line 24, and the name carries a small pencil (label *Edit your name*, also its hover words) that turns the name into a plain line to fill in place — same type, a hairline under it, no box, as wide as its words; ⏎ keeps it, Esc puts back what it was (`WelcomePage.greeting`, `nameLine`), and one action line: a large Continue and *Try the demo* outlined. Headlines are 40 pt over a 19 pt medium line; the topbar's segments are 22 × 5 (round 5), a
-reached step in `textSecondary`, one still to come in `textTertiary`, the count in 15 pt `textSecondary`. A bare mark takes a 36 pt box in the 48 pt tile; one that is a tile already fills it, as everywhere (`MarkOnTile`, 2026-12-22). What each step shows is pure data in
-`Support/OnboardingSteps.swift` (`OnboardingStepsTests`), each step's fixed words under 40.
-*Welcome*: the greeting (saved name, else the Mac account's; the pencil beside it edits it in place), one sentence, Continue — the owner
-PUT alone and first (G117 R1; a file dropped here waits for it) — *Try the demo*; *Set up later* is the top-corner exit.
-*Intelligence* (`IntelligenceStep`, ruling 36 D1): `IntelligenceStepState` — a signed-in plan (Auto resolving to it, or
-chosen) is pre-selected, the plan said once ("Using your Claude plan" / "Cicada runs your own Claude Code.", ruling 39,
-2026-10-24 — Settings' own headline keeps "— you're signed in.") as the first of two equal rows (`OnboardingChoice`: a `textPrimary` ring and a filled check on the chosen one, DR-5; ROR-118), *Use an API key* the second, which opens Settings → Sleep's own `IntelligenceRow`s for four keys (`featuredKeys`;
-paste → Verify, the 422/503 sentences) with "More keys in Settings → Sleep"; with nothing that can read, the plans
-and those keys show side by side. A local model is never offered. The step writes only from a row's click (Sign in,
-Verify, *Use* through `IntelligenceView.write(using:)`); Continue and Skip change nothing.
-*Agents* (`AgentsStep`, fix round 2026-10-22): one row per provider umbrella (`ProviderDirectory`, `GET /providers`,
-as the Agents page lists them) holding the products of it found on this machine (`AgentStepRows.rows`: `/agents/wiring`
-says installed, Claude Desktop is present, or `/agents/live` saw it; `umbrellas` groups them) — Anthropic: Claude Code ·
-Claude Desktop; OpenAI: Codex. The umbrella's own mark in a `LogoTile`, never a product badge (a product no umbrella claims
-wears its vendor's mark, `umbrellaLogo`); a dot and one word (Not connected → Waiting → Connected, green when any product
-first calls, polled every 3 s; the Agents page's vocabulary, never "Found"; a row not yet connected shows no dot or word at all, ROR-118: four of them each saying *Not connected* was the repetition; the prerequisite sentence sits under the rows and the *Then try it* chip appears only once something is connected). One *Connect* opens each found product's own
-action, Settings' paths: Connect for me plus
-Remembers automatically (R-OB12) through `AgentConnect.run` with the wiring answer's binaries — "Cicada runs exactly these
-commands…" and *Run these*, the commands behind a collapsed *Show commands* (spec decision 14); *Set up Claude Desktop*'s merge;
-*Open in Cursor*; else *Copy setup prompt*. A plugin-wired Claude Code is offered nothing to run. Below: *Another agent*
-(the generic prompt) and *Personal agents* → *Add an agent token* (G213, `AddAgentTokenSheet`).
-*Sources* (`SourcesStep`): `SourceTiles` — a grid of `SourceLogoTile`s: Calendar, Contacts and each supported browser
-tick through the one turn-on (`SetupRunner.start`, `FoundTurnOn`; untick stops keeping up), Messages, YouTube, X and
-Instagram open the Sources page's own `SourceCatalogDetail` over onboarding (its consents, chat picker and per-site switch);
-each tick tile shows what it reads and the consent it leads to before the click (`SourceTiles.caption`: the catalog's own
-idle line or a browser's reads, "Needs Full Disk Access" for a browser macOS hides),
-chat history takes a drop or the file panel, *How to get an export* opens `ExportWalkthroughSheet`. Nothing is pre-ticked
-or read before a tick (R-OB6, R-IB12).
-*Saved lists* (`SavedListsStep`, owner 2026-10-26, ruling 39's dated line; step 6 of 8 since the Permissions step, stored `savedLists`): every
-list the person's own agent can keep current from their signed-in browser (`SavedListItem`: YouTube Watch later and
-history, X Bookmarks, Instagram Saved, LinkedIn Saved posts), each with its platform's mark, **pre-ticked** — except one
-the reading settings record as turned off (`youtubeListsOff` / `savedListsOff`) — under "Keep your saved lists
-current" and one line: their own agent, their signed-in browser, at most 10 times a day, and that the sites' terms
-discourage automated access. The foot's primary reads *Keep them current* (*Continue* with nothing ticked) and is the
-consent: one `PUT /reading/settings` (`SavedListsStepModel.write`) with the ticked lists on, `agentEnabled` and
-`acknowledge` when anything is ticked, every unticked list `false` (recorded off, so no later default turns it on);
-a failure stays on the step with its sentence. Skip writes nothing, and while agent reading is not yet allowed it reads *Not now* and clears the ticks (`SavedListsStepModel.ticksAfterSkip`, `skipTitle`), because those ticks are an offer nothing has answered — Back must not show lists ticked that are off; once agent reading is allowed (a rerun) the ticks describe lists that are on, and Skip keeps them. Nothing is read before the button; the first read
-starts when the person's agent next opens a session (the SessionStart note counts the due lists, and
-`cicada_reading_queue` lists them; verified on scratch state, 2026-10-26). The one departure from "nothing is
-pre-ticked", dated in DESIGN_RULES §9. *Meet your bookworm*'s Back returns here.
-*Meet your bookworm* (`MenuBarStep`, owner 2026-10-23: "have the little worm with the number appear only after
-explaining it"): after Sources, because what Sources brings in is what the number counts, and right before Done, so the
-worm lands in the menu bar as setup closes. No room on this step: the menu bar's own 18 × 18 sprite with its code-drawn
-badge (`BookwormView(artSet: .small)`, 8 pt per art pixel, nearest-neighbour) stands where the room stands, over a ringed
-card — "Meet your bookworm" / "It lives in your menu bar." / "Its number is how many conversations are waiting to become
-memory." / "When Cicada sleeps, it reads them and the number goes down." — with Back, Skip and Continue (⏎). The number is
-the badge's own source, `StatusSnapshot.waitingForSleep`; the worm counts up to it when some already wait ("3 waiting
-now"), else to an example of 12 ("For example"), holds, shows Sleep's five stage dots and starts again
-(`MenuBarStepModel`, timings `CicadaMotion.wormCount…`, the sprite's own frames on their sheet timings, ruling 18). Reduce
-Motion holds it on its number. Since v3 the worm speaks for itself ("I'll live in your menu bar." / "My number counts
-conversations waiting to become memory." / "When I sleep, I read them and it goes down."); on a rerun, with the real
-item already up, it says "That's me, up in your menu bar." and the real menu-bar worm says hello while the step talks
-about it (`MenuBarManager.greet`: the happy sheet's frames after its key frame, on their own sheet timings (ruling 18),
-under the real state's overlay so a waiting worm keeps its number; never hidden, mid-flight or under Reduce Motion,
-`MenuBarGreeting`). A first run's worm says the same hello on landing. **The menu-bar item waits for this step** (`MenuBarIntro`, `cicada.menuBar.intro`:
-`waiting` | `done`, an absent key reads `done`): it is written `waiting` only at the launch of a fresh install (no
-`cicada.` key in the app's defaults — decided by `CicadaApp`'s first stored property, before any other writes one), so
-every earlier install keeps its worm and *Show in menu bar* (`cicada.menuBar.visible`) is untouched; the item shows when
-the switch is on and the intro is not waiting. Since v3 (below) the flight is Done's closing beat: Open Cicada by
-pointer flies the worm into the menu bar (`MenuBarFlight`: a
-transient borderless non-activating `NSPanel` at `.mainMenu + 3`, born over Done's worm and animated by AppKit to the
-status item's button frame in `wormFlightDuration`, a layer with nearest-neighbour filters, ordered out once the real
-item shows under it — a window cannot draw over the menu bar from inside its content); Reduce Motion fades the item in;
-⏎, *Set up later*, the demo and every other way out show it with no flight (`OnboardingExit`, and `ContentView` on
-onboarding closing), and a first-run gate that settles with no onboarding coming lets it in at once. A status item macOS
-keeps off screen (a full menu bar) is shown without a flight. Continue, ⏎ and Skip on *Meet your bookworm* only move on
-to Done.
-*Done* (`DonePage`, v3): the menu-bar worm over the card (6 pt per art pixel, the badge's own number), "That's it. I'll
-take it from here." (the flow's one wink), then what is already in this memory (`DoneReveal`: the first three pages —
-never the owner's seeded page, a facet or a hub — then conversations waiting to be read, each with its origin's mark,
-"and N more"; "Nothing yet." alone when empty; "Reading now" while a read runs, its pages landing through the Store's
-live graph), `DoneLine` in the worm's voice — "Talk to your agent; I'll remember." plus the schedule's own time when a
-schedule can read (a new memory reads nightly, `features.md`) and "and now for what you brought in" when something came
-in during setup and an engine can read it, else "Read now on Home builds your first pages." — one `MemoryQuotes` line
-(G153, now caption-sized), Open Cicada (the worm flies up; the one read after an import when something came in — the
-owner's "+ once after an import", the only read onboarding ever starts, Done itself starts none; mark the bank, record
-connected agents, offer the tour, Home). **Persisted values (Hyrum mode B):** `cicada.hasOnboarded.<bank>` unchanged; new `cicada.onboarding.step.<bank>`
-holds the step reached as a word, so a person who quits mid-way resumes there once their name is saved; finishing,
-*Set up later* and *Run setup again* clear it; `OnboardingPage(stored:)` maps the seven-step names (`import` → Sources,
-`whoReads` → Intelligence, `skills` → Sources, `keepRunning`/`ready` → Done; the worm's step stores `menuBar`). The old Skills step (`POST
-/skills/onboarding`) and Keep it running are gone from onboarding: skills install from the Skills page, and the login-item
-and menu-bar switches stay in Settings → General (Keep it running turned none on). The first-run empty states (Graph,
-Inbox, Home's all-empty block) lead with one SF Symbol (DR-50 amendment, 2026-10-22). Getting started continues on Home,
-and once `OnboardingState.isOnboarded` it never asks again what onboarding covered (`GettingStartedFold`): rows already on
-or coming in fold into one line ("N things already set up"), only open rows stay, and the past-chats and *Also on this
-Mac* offers go. Settings → Sleep's In use row says in one line when ruling 36 D1's one-time step kept a local model
-as the person's choice (`autoLocalKeptOn`).
+**The first launch is three screens (ruling 124, owner 2026-12-22; G92, G145, G217; DESIGN_RULES §9 2026-12-22; it replaces
+onboarding v2 and v3's six steps and the Permissions step of 2026-11-03).** One full-window layer, raised by `FirstRunGate`
+(unknown is never empty; never over the demo) or by the one door, `OnboardingState.reset` + `AppRouter.requestFirstRun`
+(Settings → General's *Run setup again*, the demo's *Finish setting up*). `OnboardingPage`: **Hello · Connect your agents ·
+The notch**, then Home with one card. It asks for no permission and reads nothing: a source is turned on in Sources, from
+the notch's offer or from Getting started, each with its own click and its own macOS prompt.
+*Hello* (`WelcomePage`): the study room over a card (`OnboardingRoom`, DR-13), the name to confirm or change in place, one
+line, Continue (the owner PUT alone and first, G117 R1; a file dropped here waits for it), *Try the demo*, and *Set up later*
+in the window's top corner. **A memory that was here first** (`FoundMemory`): an agent or the terminal may have been filling
+one before the app was opened, so the first launch says "Your memory is already here.", what it holds ("12 conversations ·
+5 pages") and, only when `/agents/live` knows, who uses it; the one button is *Open it*. Nothing records who made a memory,
+so the screen never says. `FirstRunGate` raises this only on a fresh install, never for someone who already uses the app.
+A memory kept in another folder is found through `$CICADA_HOME/memory_places.json` (`MemoryPlaces`; more than one folder:
+nothing is guessed), where a new app would have started an empty one beside it. The found card's room drops four rows
+(`OnboardingRoom(trimsRows:)`), so the taller card keeps its margin from the window's bottom edge; a window too short for
+the picture drops it before any words.
+*Connect your agents* (`AgentsStep`, the split frame): one row per agent found on this Mac (`AgentStepRows.rows`:
+`/agents/wiring` says installed, Claude Desktop is present, or `/agents/live` saw it), by product name with its vendor's
+mark, and one *Connect* that does it: `AgentConnect.run` plus Remembers automatically (R-OB12), *Set up Claude Desktop*'s
+merge, *Open in Cursor*, or *Copy setup prompt*. *What Connect runs* shows the exact commands before the press. A row turns
+green when the agent first calls (`AgentLiveProbe`, polled every 3 s; the baseline is `lastCalledAt`, a tool call, never
+`lastSeenAt`, which Cicada's own wiring check moves). Under the rows, one line for who reads what comes in (`WhoReadsRow`):
+"Your Claude plan reads what comes in" with its time, or "Nobody reads what comes in yet"; *Change* or *Choose* opens
+`IntelligenceStep` in the same column (Settings → Sleep's own rows for a plan and four keys; it writes only on a click in a
+row, and a local model is never offered). Continue never waits on any of it.
+*The notch* (`NotchPicture`, `NotchStep`): the picture is the real `SaveWhyPanelView` over a made-up bookmark, so it cannot
+drift from the panel. *Turn on* and *Not now* write the notch alone (`NotchTurnOn`): *Turn on* reads no app and no bookmark;
+*Not now* turns off everything the notch opens by itself, its offers to read an app too, until Settings → General turns it
+on. Bookmarks come in on their own click, and only then does the notch ask why one was saved; the screen says so. *Show me
+one* opens a sample on the real screen. A Mac without a notch reads "I'll ask from the screen's top edge". Finishing marks
+the bank, records connected agents, flies the worm to the menu bar and starts the one read only when a file was dropped
+during setup and an engine can read it (`FirstRead.readsNow`), the only read setup ever starts.
+*Home's one card* (`HomeStart`, `HomeStartCard`, per bank in `cicada.home.start.<bank>`): "Start with what another AI knows
+about you" is `MemoryImportFlow` in place; once something is added, or in a found memory, it is up to three questions to
+press, answered by Ask at once, before any Sleep. "What do you know about me?" leads when the engine looks things up in
+steps (`HomeStart.canAskAboutMe`: a plan or a key; a model on this Mac answers from one search and finds nothing for it),
+then a project and a person by name. Getting started and *Make it yours* wait until this card is gone.
+**Persisted values (Hyrum mode B):** `cicada.hasOnboarded.<bank>` unchanged; `cicada.onboarding.step.<bank>` holds the
+screen reached as a word, and `OnboardingPage(stored:)` maps every name an earlier flow stored (`whoReads`, `intelligence` →
+agents; the rest → notch). Finishing, *Set up later* and *Run setup again* clear it. `cicada.menuBar.intro` (`MenuBarIntro`,
+`waiting` | `done`, absent reads `done`) is written `waiting` only at the launch of a fresh install; the menu-bar worm
+appears as setup closes: by pointer it flies there (`MenuBarFlight`, a borderless non-activating `NSPanel` at `.mainMenu +
+3`, ordered out once the real item shows), and with ⏎, *Set up later*, the demo or Reduce Motion it is simply there
+(`OnboardingExit`). It says hello on landing (`MenuBarManager.greet`). Getting started on Home never asks again what setup
+covered, the agents and past chats, and offers the browsers and apps found on this Mac (`GettingStartedFold`). Settings → Sleep's In use row says in one line when ruling 36 D1's one-time step kept a local
+model as the person's choice (`autoLocalKeptOn`).
+**The frame (ROR-118):** the pane is the room at 5 pt a cell, 39% of the window, cropped to 60 whole rows and centred, gone
+when it would be a sliver (`OnboardingRoomLayout.paneCell`); the headline starts at `OnboardingLayout.stepTop` and the foot
+(Back, Continue) is one 88 pt band on the bottom margin; a tall step scrolls between them. Rows are `OnboardingRowLine` with
+one `OnboardingRowAction`; ⏎ never animates. The topbar's segments carry "Step n of 3" for VoiceOver only.
+**Sound, soft and rare** (owner 2026-10-24): `OnboardingSound` plays macOS's own *Pop* once per run when an agent first calls,
+at the alert volume through `NSSound(named:)`; never with "Play user interface sound effects" off, a muted output, under
+XCTest, in a demo bank or in a verify-cicada copy (`OnboardingSoundTests`). **The lamp's click (owner 2026-11-07, DESIGN_RULES
+§9):** the Sleep page's schedule line has a plain switch beside it (`LampSwitch`), the lamp's second door; it and the
+popover's toggle share `SleepViewModel.setLamp` (`lampWriting`, `lampWriteFailed`, `lampSwitchOn`), so they cannot disagree,
+and a flip that lands plays a bundled synthesised click (`LampSound`, `Resources/sounds/lamp-{on,off}.wav`, made by
+`scripts/make_lamp_sounds.py`) under the same Mac sound settings and silent in the same places; a failed or no-op write is
+silent (`LampSwitchTests`).
 
-**Onboarding v3 (2026-10-24, after HeyClicky's onboarding; DR-5, DR-13, DR-39, DR-59, DR-60, DR-61, DR-66; §9).**
-Same six steps, ids and stored names (Hyrum: no saved step is reset). (1) **Permissions as a designed flow.**
-`PermissionDragHelper` is the Full Disk Access door for Messages and Safari: `FullDiskAccessHint` (Messages' row and
-panel, a browser's row, the import panels) and a hidden browser's tick (`FoundTurnOn` → `FoundTurnOnDeps
-.askFullDiskAccess`, so onboarding's Sources tile and Home's Getting started too) open it instead of System Settings.
-The banner's line follows `PermissionAsk`: *drag* ("Drag Cicada into …") until Cicada has been seen in that list
-(`PermissionMemory`, `cicada.permission.seen.<kind>`, written on a preflight yes), then *flip* ("Turn on Cicada's switch
-in …"); back from System Settings with no grant (`didBecomeActive` → `returned()`), Accessibility
-moves to *flip* and Screen Recording / Full Disk Access to *reopen* ("Already on? macOS applies it after a restart", their
-preflight can stay false until a fresh process) with *Reopen Cicada*; once Settings is open those two also offer
-"Already on? Reopen Cicada" as a quiet text button. *Reopen Cicada* writes `PermissionResume`
-(`cicada.permission.resume`: kind, place, time; read once, dropped after ten minutes) and relaunches through
-`LiveAppRelauncher` (a shell that waits for this pid, then `open`s the bundle). The next launch comes back to the same
-step: onboarding's marker resumes Sources and ticks the browser again — a rerun's tick records the rerun
-(`.onboardingRerun`), and since a rerun's bank keeps its pages the first-run gate would not raise onboarding, so the
-shell reopens it in the marker's mode (`PermissionResume.reopensOnboarding`, also for a first run whose memory already
-has pages) and onboarding takes the marker whatever its mode — Traces' opens Sources → Traces, any other opens
-Sources, and the helper looks again by preflight. A host row's button is `PermissionAllowButton`: its title, an *Open*
-link once × closed the helper (`PermissionRowState.retry`), nothing once granted. Calendar and Contacts keep macOS's
-prompt; refused (`.denied`), their tile says "Turned off in macOS. Click to open the setting" and opens the exact list
-(`SourceTileGroups.deniedSettingsURL`). Reminders, Chrome's Automation and Notes are untouched. Every look is a preflight;
-the live Full Disk Access look opens Safari's bookmarks or Messages' database (`opensProtectedFile`). (2) **A live first
-call on Agents:** "Then try it:" and a chip "Ask <the person's own agent, else your agent>: what do you remember about
-me?" with a copy button (copies the question); `AgentLiveProbe` keeps the first answer's `lastCalledAt` per agent as
-a baseline — a tool call, never `lastSeenAt`, which Cicada's own wiring check (`claude mcp get` initializes as Claude
-Code) and a session merely starting both move — and the first agent whose call is later is `firstCall`
-(`FirstAgentCall`), and the chip gives way to
-"<Agent> just called me. It works." with a check (card fade; a plain fade under Reduce Motion). Continue stays enabled.
-(3) Done ends on the person's memory (above). (4) The real menu-bar worm reacts (above). (5) **Fewer words:** titles ≤ 7
-words and bodies ≤ 25 (`OnboardingWords`, measured on each step's longest variant), the worm in a light first person,
-one wink (Done's title), no "!" or capitals; *Another agent* and *Personal agents* fold under *Other agents*
-(`cicada.onboarding.otherAgents`), and Messages, YouTube, X and Instagram under *More sources*
-(`cicada.onboarding.moreSources`, open by itself when one inside is on) — DR-39. (6) **Sound, soft and rare** (owner 2026-10-24, DESIGN_RULES §9): `OnboardingSound`, one per onboarding run, held by `OnboardingView`, plays macOS's own *Tink* when a permission lands — the drag helper's grant (`FoundTurnOnDeps.live`'s `onPermissionGranted`, passed only by onboarding), a preflight that turns an asked-for row ready (`startGranted`), or the relaunch's fresh look (`resumePermissionTick`) — and *Pop* when the Agents step's `firstCall` lands. Each moment at most once, spent the first time even when silent; at the alert volume (`com.apple.sound.beep.volume`) through `NSSound(named:)`; never with "Play user interface sound effects" off (`com.apple.sound.uiaudio.enabled`), a muted default output (Core Audio's mute, or its volume at zero) or a zero alert volume; never under XCTest, in a demo bank or in a verify-cicada copy (bundle id `com.rorosaga.cicada.verify.*`). Both moments come from outside Cicada, so no key or click in it makes a sound. Nothing else in the app plays one (`OnboardingSoundTests`' source lint). **The lamp's click (owner 2026-11-07, DESIGN_RULES §9):** the Sleep page's schedule line has a plain switch beside it (`LampSwitch`), the lamp's second door; it and the popover's toggle share `SleepViewModel.setLamp` (`lampWriting`, `lampWriteFailed`, `lampSwitchOn`), so they cannot disagree, and a flip that lands plays a bundled synthesised click (`LampSound`, `Resources/sounds/lamp-{on,off}.wav`, made by `scripts/make_lamp_sounds.py`) under onboarding's same Mac sound settings and silent in tests, a demo bank and a verify copy; a failed or no-op write is silent (`LampSwitchTests`).
-
-**The Permissions step (owner 2026-11-03, G92; DESIGN_RULES §9 2026-11-03).** One step after Agents and before Sources
-(`OnboardingPage.permissions`, step 4 of 8, stored `permissions` — a new name, so no saved step moves) asks for every
-macOS permission the app can use, one row each, and the same rows sit in Settings → Privacy & data → *Permissions*
-(`MacPermissionsRows`; row id `permissions`, findable by each permission's name). The inventory (`MacPermission`,
-`Support/MacPermissions.swift`), in order: **Full Disk Access** (Messages, Safari, WhatsApp; drag list),
-**Contacts**, **Calendars**, **Reminders** (macOS's prompt; full access only — a write-only EventKit grant reads
-nothing and stays "not yet"), **Control Chrome** (Automation: the saved page's front tab and removing a bookmark;
-shown only when Chrome is installed), **Control Notes** (Automation for Apple Notes), **Notifications** (an export
-ready, an agent asking), and — only while activity traces are on — **Accessibility** and **Screen Recording** (drag
-lists). Not rows, on purpose: Speech Recognition stays asked only inside `MediaFileIndexer.add(_:)`, the person's own
-drop (decided, owner 2026-11-03: "i'd leave it where it is for now"); Automation for Terminal/Ghostty is the moment of the click that opens one; traces' per-browser Automation is
-traces' own switch; Input Monitoring and Local Network are not used by the app today. Each row
-(`PermissionList`, `ConnectionLine`) shows the app's own icon or a glyph, the name, what it unlocks in one line, and
-either a green dot with *Allowed* or one button (`MacPermissionRows.action`): a drag list's *Allow…* opens its exact
-`x-apple.systempreferences:` list with the drag helper over it at once (`PermissionDragHelper.present(openAtOnce:
-true)`, the place `.onboardingPermissions(rerun:)` or `.settings`, so *Reopen Cicada* comes back to that step or that
-card); a prompt kind's *Allow…* raises macOS's prompt on that click (`LiveMacPermissionAsker`; Automation first opens
-its app in the background, hidden, because macOS asks only while the target runs); a refused prompt reads *Open
-setting* and opens its exact list. **Every state is a preflight** (`LiveMacPermissionProbe`): `authorizationStatus`,
-the notification centre's settings, the drag helper's own probe, and `AEDeterminePermissionToAutomateTarget` with
-`askUserIfNeeded` false — which cannot say while the app is not running (-600), so the last answer seen per app is
-kept (`AutomationMemory`, `cicada.permission.automation.<bundle id>`). The rows look again every
-`CicadaTiming.permissionRowsPoll` (2 s) while they show and when Cicada becomes active; a grant the person asked for
-in this showing plays onboarding's one soft sound. Allowing a permission turns no source on — the Sources step after it
-does. Continue and Skip never wait on a row. Verified on a scratch app copy 2026-11-03 (light and dark; the drag
-helper's one banner under System Settings' window). Caveat for whoever verifies next: `cv app launch`
-starts the binary directly, so TCC attributes the copy to the launching terminal and its rows show that terminal's
-grants (Automation read *Allowed*); a copy opened through LaunchServices has its own fresh identity.
+**The Mac's permissions (G92; owner 2026-10-24 and 2026-11-03; in Settings since ruling 124).** Settings → Privacy & data →
+*Permissions* has one row per macOS permission the app can use (`MacPermissionsRows`; row id `permissions`, findable by each
+permission's name). The inventory (`MacPermission`, `Support/MacPermissions.swift`), in order: **Full Disk Access**
+(Messages, Safari, WhatsApp; drag list), **Contacts**, **Calendars**, **Reminders** (macOS's prompt; full access only, since
+a write-only EventKit grant reads nothing and stays "not yet"), **Control Chrome** (Automation: the saved page's front tab
+and removing a bookmark; shown only when Chrome is installed), **Control Notes** (Automation for Apple Notes),
+**Notifications**, and, only while activity traces are on, **Accessibility** and **Screen Recording** (drag lists). Not rows,
+on purpose: Speech Recognition stays asked only inside `MediaFileIndexer.add(_:)`, the person's own drop (owner 2026-11-03:
+"i'd leave it where it is for now"); Automation for Terminal/Ghostty is the moment of the click that opens one; traces'
+per-browser Automation is traces' own switch; Input Monitoring and Local Network are not used by the app today. Each row
+(`PermissionList`, `ConnectionLine`) has the app's own icon or a glyph, the name, what it unlocks, and a green dot with
+*Allowed* or one button (`MacPermissionRows.action`): a drag list's *Allow…* opens its exact `x-apple.systempreferences:`
+list with the drag helper over it (`PermissionDragHelper.present(openAtOnce: true)`); a prompt kind's raises macOS's prompt
+(`LiveMacPermissionAsker`; Automation first opens its app in the background, hidden, because macOS asks only while the target
+runs); a refused one reads *Open setting*. **Every state is a preflight** (`LiveMacPermissionProbe`), Automation through
+`AEDeterminePermissionToAutomateTarget` with `askUserIfNeeded` false, which cannot say while the app is not running (-600),
+so the last answer seen per app is kept (`AutomationMemory`, `cicada.permission.automation.<bundle id>`). The rows look again
+every `CicadaTiming.permissionRowsPoll` (2 s) while they show and when Cicada becomes active. Allowing a permission turns no
+source on. **The drag helper is the one Full Disk Access door** (`FullDiskAccessHint`; a hidden browser's tick, `FoundTurnOn`
+→ `FoundTurnOnDeps.askFullDiskAccess`). Its line follows `PermissionAsk`: *drag* until Cicada has been seen in that list
+(`PermissionMemory`, `cicada.permission.seen.<kind>`, written on a preflight yes), then *flip*; back from System Settings
+with no grant, Accessibility moves to *flip* and Screen Recording / Full Disk Access to *reopen*, since their preflight can
+stay false until a fresh process. *Reopen Cicada* writes `PermissionResume` (`cicada.permission.resume`: kind, place, time;
+read once, dropped after ten minutes; a place only an older build's onboarding wrote is dropped unread) and relaunches
+through `LiveAppRelauncher`; the next launch comes back to Traces, Sources or this card. A host row's button is
+`PermissionAllowButton`: its title, an *Open* link once × closed the helper (`PermissionRowState.retry`), nothing once
+granted. Caveat for whoever verifies: `cv app launch` starts the binary directly, so TCC attributes the copy to the launching
+terminal and its rows show that terminal's grants.
 
 **Tester readiness (2026-10-26, branch `fix/tester-readiness`; the readiness assessment's blockers 2–3 and two
 should-fixes).** (1) **A list only an agent reads is never "Connected" without one.** `SourceCatalog.status` takes
@@ -1173,8 +1084,7 @@ Sources page while it shows (`AgentLiveProbe`, ids and times only). An allowed w
 read **On · waits for your agent** (`SourceCatalogStatus.waitingForAgent`, a grey dot — nothing is broken, nothing is
 read), the detail says why under the word, no last-sync line shows, and the Connected group does not hold them (the header counts
 them as *on*, G245 2026-11-24, below). The header counts one reader once (ROR-41): Chrome's YouTube history reads Connected on both rows and counts
-as one, Chrome's (`SourceCatalog.readerHome`; a test fails on a shared channel with no home). Onboarding's Sources tiles use the same rule, and the saved-lists step says "No agent is connected yet…"
-when none is. (2) **Report a problem…** (Help menu, and Settings → General beside Version): `ReportProblemSheet` shows the
+as one, Chrome's (`SourceCatalog.readerHome`; a test fails on a shared channel with no home). (2) **Report a problem…** (Help menu, and Settings → General beside Version): `ReportProblemSheet` shows the
 whole report before anything leaves the Mac — the app's version and build and the macOS version on top
 (`ProblemReport.header`), then the backend's half from `GET /diagnostics/report` (`api/services/diagnostics.py`: backend
 version, platform, engine mode as an enum — never an account or email, G148 — connected source ids, the bank count,
@@ -1215,7 +1125,7 @@ Claude plan, ChatGPT plan, OpenRouter, Ollama (tagged *Local*), API key — over
 in. **Auto is the default (ruling 31, 2026-10-19):** an untouched install selects the Auto card, whose caption says it
 reads with the Claude plan, else the ChatGPT plan (never a local model since ruling 36 D1; a person who read through one under Auto was kept on it as an explicit choice, once, recorded) — never an API key unless the person chooses it; with
 none of them a preview's engine is `none` ("No engine yet", `Copy.engineLabel`), the chooser asks for a choice before a
-read (`EngineReadiness.needsChoice`) and the onboarding caption says nothing can read yet. OpenRouter and the API key
+read (`EngineReadiness.needsChoice`) and onboarding's line says nobody reads yet. OpenRouter and the API key
 stay cards the person may pick. The card shows both `preview.manual` and `preview.scheduled` lines rather than hiding
 **ruling 4** (a scheduled cycle uses a plan only through Settings → Sleep's switch, on by default —
 `engine_select.SUBSCRIPTION_MODES`) — the asymmetry stays visible, not silently applied. *Keep going on extra usage* (off) is the only
@@ -2300,8 +2210,8 @@ browser's bookmarks, Voice Memos and Apple Books start their reader (macOS asks 
 that needs a choice or a sign-in (chats, folders, GitHub, Notion, a feed address, a key) opens Sources on that entry
 (`AppRouter.routeToCatalogEntry` → `SourcesPageView.openPendingEntry`, held until a browser's entry is in the list,
 dropped when the page goes); for Messages, WhatsApp and Safari while Full Disk Access is missing (a preflight,
-`LiveMacPermissionProbe`), it lands on that permission's row in Settings → Privacy & data → Permissions, the onboarding
-step's own rows with the drag helper (`ConnectSuggestApps.landing`). The panel says "Turned on" once it has, never
+`LiveMacPermissionProbe`), it lands on that permission's row in Settings → Privacy & data → Permissions, with
+the drag helper (`ConnectSuggestApps.landing`). The panel says "Turned on" once it has, never
 "Connected". *Log:* `com.cicada.app`, category `connect-suggest`,
 the entry id and the decision or outcome enum only; no telemetry ledger event. Tested in `ConnectSuggestTests` and `NotchConnectTests` (every
 respect rule against a fake clock, the panel's clock, the apps, the catalogue status, the copy, the center end to end with
@@ -2885,9 +2795,7 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   a card routes through `ChannelActions.SyncRoute.remindersLocal` and never starts a first read. **Status is honest
   (#448):** `LocalReaders.on(reminders:)` is `isOn` — connected, macOS still says yes, and at least one list ticked —
   so a Reminders connected with nothing ticked, or disconnected here, reads **Off** whatever synced before; the dot
-  reads Connected and the last sync once the backend's always-listed `reminders-local` row has synced. Not added to
-  onboarding's tiles: the grid already holds Calendar, Contacts, each browser, Messages, YouTube, X, Instagram and chat
-  history, and Reminders needs its list picker (it would be a fifth "open" tile); it is one click away on Sources.
+  reads Connected and the last sync once the backend's always-listed `reminders-local` row has synced.
   *Exports* gains **Notion** (id `notion`, origin `notion-export`): its detail says how to export (Settings → Export,
   Markdown & CSV with subpages) and holds the one intake's drop (`IntakePanel`); the preview reads "Notion pages" with
   "N pages · N database rows" (`IntakeCounts.pages`/`rows`, `IntakeSummary`), and the row reads Connected once an
@@ -3387,8 +3295,7 @@ Home's Getting started rows use it. `BrowserWatcher`, `TabGroupWatcher` and `Con
 
 **What came in, by name (G161).** Under a source row, a "What came in" disclosure (collapsed, remembered per viewer
 per channel, `cicada.sources.capturedOpen.<channel>`) lists the items that source brought in by their own title and
-day, newest first, twenty at a time with "Show more" (`CapturedItemsList`): under onboarding's Import rows (a preview —
-the rows open nothing there) and under every Integrations row. On a source's own page the list is the template's
+day, newest first, twenty at a time with "Show more" (`CapturedItemsList`), under every Integrations row. On a source's own page the list is the template's
 `SourceItemsSection` instead (source-page-v3, above) and a row's fold draws nothing there. `ChannelItemsCache` holds a
 search's list under its own key (`ChannelItemsCache.key(channel, query:)`) beside the channel's, so clearing the field
 shows the held list at once; a search settles 180 ms before it asks (`SourceSearch.debounce`).
@@ -4094,7 +4001,7 @@ drawn in code — the badge counts **the conversations waiting for Sleep** up to
 from 2026-10-14). The count is `GET /status` `episodes.readable`, the count Sleep itself would read (`sleep_debt.readable_count`:
 not parked, not index-only history, ruling 30), refreshed through the `.status` domain the `episodes` component already
 maps to; an older backend's `unprocessed` stands in (`StatusSnapshot.waitingForSleep`). At 0 there is no badge. On a
-fresh install the item first appears through onboarding's *Meet your bookworm* (`MenuBarIntro`, above). The mood
+fresh install the item first appears as setup closes (`MenuBarIntro`, above). The mood
 stays `.curious(count:)` — the sheet's "what's this?" beat at an unread pile — and never `.reading`, which in the menu
 bar would say Sleep is at work while nothing runs; `.happy` now reads "nothing waiting for Sleep". It is said in words
 (DR-69, DR-21): the header's "Curious — 12 conversations waiting for Sleep" and the status item's tooltip; the inbox
@@ -4207,7 +4114,7 @@ through the one door (`OnboardingState.reset(bank:)` + `AppRouter.requestFirstRu
 `TourLayer`) is six coach marks — the command bar, Home, the Inbox, a person card, Projects, Sleep — on floating
 surfaces over a scrim on the page area; Next (⏎) · Back (←) · Skip tour (Esc); it navigates through `AppRouter` and never
 acts (`TourLintTests`), opening `DemoShowcase`'s person and project only in the demo. It starts by itself on the demo's
-first visit, is offered once on Home after onboarding (`TourOffer`), and replays from Settings → General, every `?` and
+first visit and replays from Settings → General, every `?` and
 the banner; finishing or skipping is remembered per viewer (`cicada.tour.done`).
 
 **The app icon (owner 2026-10-26, provisional: "for now"; DESIGN_RULES §9).** The Dock, Finder, About panel and
@@ -4245,15 +4152,12 @@ transform is an exact luminance inversion of a *monochrome* mark into its `-dark
 
 **Looks pass (2026-10-23; DESIGN_RULES §9).** Before people other than the owner use the app, one sweep of first run
 and every page in both themes (the ranked audit is outside the repo, with its shots). What it changed:
-- **Onboarding.** Welcome's and Done's card under the study room is ringed, never shadowed (`onboardingCard()`: it sits
+- **Onboarding.** Welcome's card under the study room is ringed, never shadowed (`onboardingCard()`: it sits
   in the page, DR-9/DR-10). A text button that starts a column sets its words on the column's edge
   (`TextButton(flushLeading:)`: Back, *Use an API key*, *How to get an export*; the entity card's lone
   *Add a place to check* sits in a scroll view, which reaches out by `TextButton.inset` instead, so its hover fill is not
-  clipped). A row of Sources' tiles is one height: at least `OnboardingLayout.sourceTileHeight`, growing with its
-  longest caption (never cut — a consent is read before the tick), and every tile in the row grows with it;
-  Chat history wears a neutral glyph (any vendor's export lands there), and so does *Personal agents* (five agents, so no
-  one agent's mark).
-- **Home's first run.** Getting started is the same grouped block as the tour offer and *Make it yours* (`glassCard`,
+  clipped).
+- **Home's first run.** Getting started is the same grouped block as *Make it yours* (`glassCard`,
   12 pt inset, a 13 pt title; it was the focus card); the worm left its rows — the first-read line and the waiting line
   carry Sleep's `moon` glyph (DR-13: never on a row). *Make it yours* has one way to close (×) and one foot line,
   "Also in Settings → General".
@@ -4296,8 +4200,6 @@ three of that pass's own leftovers:
   the reader's status (`LocalReaders.calendarOn`: off and denied are Off), and the Off lines for Calendar and Contacts no
   longer open with "Not connected —" under a head that says Off (DR-38). Messages' and Wispr Flow's buttons are
   `NeutralButton`s, never native bordered ones (DR-40), with the same words.
-- **The tour offer** is answered by any start of the tour, the demo's own included, and by a finish or skip
-  (`TourController.start` / `finish`): it was still asking "Take a quick tour?" on Home after the demo's tour was skipped.
 - **Past reads' readout** never repeats the headline: a hungry room's sentence says what Rested n% is made of, not
   "overdue" again (the hero says "N to read — overdue.").
 - **The entity card** leaves out an empty page block (no paper or media card, no hero, no article) instead of drawing it
@@ -4399,7 +4301,7 @@ key press — or an assistive press (`AssistivePress`) lands in one frame (DR-60
 (DR-66). Content a fold inserts takes `.disclosureReveal()`: an animatable `DisclosureReveal` reports its share of the
 content's natural height (`DisclosureRevealLayout`) and fades it in, clipped only while it moves. The Inbox's groups and
 settled sections, the entity card's sections (`CardDisclosure`), *Confirm N links*' *N more pages*, the duplicate card's
-*Something else* and onboarding's two folds use it; every other `DisclosureHeader` caller eases its layout through the
+and *Something else* use it; every other `DisclosureHeader` caller eases its layout through the
 header without a change (Projects keeps its own `groupExpand`, the inner transaction winning).
 
 **The quick review (owner 2026-10-19)** goes one kind at a time inside the Inbox page, never a new window. Above the
@@ -4902,7 +4804,7 @@ mentioning embeddings". `SearchFilesView`, top to bottom:
   *Add a folder* is the list's last row; on an empty list it is the page's one `PrimaryActionButton` (DR-40); in the
   demo it is dimmed and says "Folders are added to your own memory, not the demo" (DR-41). The add sheet keeps *Look
   inside* before *Start watching* (R-LS13) and now says "Sleep will read 9 notes of your own" (a count of notes, never
-  of passes). The onboarding Import page's *Add a folder* opens the same sheet. Failures lead with one `warning` glyph
+  of passes). Failures lead with one `warning` glyph
   and are never `danger` text (DR-7, `WarningLine`).
 - **How search understands** — two consent rows, each one `NeutralButton` that names what it does, with the size in the
   detail before the click (`SearchUnderstanding`, pure and tested in every state): *Understand what you mean* ("On, built

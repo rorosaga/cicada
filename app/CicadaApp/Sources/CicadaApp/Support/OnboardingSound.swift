@@ -2,24 +2,21 @@ import AppKit
 import AudioToolbox
 import CoreAudio
 
-// Onboarding's two sounds (owner 2026-10-24, "Yes, soft and rare"; DESIGN_RULES §9, after HeyClicky's onboarding). The
-// only sound in Cicada: one short built-in macOS sound when a permission lands and one when the person's agent first
-// calls, each at most once per onboarding run, at the Mac's alert volume. Silent when the person turned off "Play user
-// interface sound effects", when the Mac is muted, under `swift test`, in a demo bank and in a verify-cicada copy.
-// Nothing is bundled: the sounds are macOS's own (`NSSound(named:)`), so there is nothing to license. The player and the
-// Mac's sound settings are injected, so tests never make a sound.
+// Onboarding's one sound (owner 2026-10-24, "Yes, soft and rare"; DESIGN_RULES §9, after HeyClicky's onboarding): one short
+// built-in macOS sound when the person's agent first calls, at most once per onboarding run, at the Mac's alert volume.
+// (A second one marked a permission landing until ruling 124: onboarding asks for none now.) Silent when the person turned
+// off "Play user interface sound effects", when the Mac is muted, under `swift test`, in a demo bank and in a verify-cicada
+// copy. Nothing is bundled: the sound is macOS's own (`NSSound(named:)`), so there is nothing to license. The player and
+// the Mac's sound settings are injected, so tests never make a sound.
 
-/// The two moments, and the macOS sound each one plays.
+/// The moment, and the macOS sound it plays.
 enum OnboardingSoundMoment: CaseIterable, Hashable {
-    /// The drag helper or a preflight sees a permission the person was asked for granted.
-    case permissionGranted
     /// The Agents step's live check: the person's agent called Cicada for the first time (`FirstAgentCall`).
     case firstAgentCall
 
-    /// A built-in sound in `/System/Library/Sounds`, the shortest and quietest two: Tink is a tap, Pop a lighter click.
+    /// A built-in sound in `/System/Library/Sounds`, short and quiet.
     var soundName: NSSound.Name {
         switch self {
-        case .permissionGranted: "Tink"
         case .firstAgentCall: "Pop"
         }
     }

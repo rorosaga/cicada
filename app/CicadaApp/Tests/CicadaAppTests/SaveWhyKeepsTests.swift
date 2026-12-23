@@ -365,6 +365,8 @@ final class SaveWhyKeepsTests: XCTestCase {
         await center.noticed(look([named()]), live: true, early: 1)
         center.input(.tapReason("design"))
         center.click(at: CGPoint(x: 1100, y: 150))              // into the bubble's name field
+        // Wait for the look itself, then as long again for a second one: a busy machine runs a 0.25 s task late.
+        for _ in 0..<400 where looks == 0 { try await Task.sleep(for: .milliseconds(10)) }
         try await Task.sleep(for: .seconds(SaveWhyPolicy.bubbleCloseCheck + 0.15))
         XCTAssertTrue(center.isShowing, "working in Chrome's bubble keeps the panel")
         XCTAssertEqual(looks, 1, "one look, right after the click")
