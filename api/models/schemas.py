@@ -1503,6 +1503,9 @@ class EpisodeSpan(CamelModel):
     turn_count: Optional[int] = None
     turn_ts: Optional[str] = None
     turn_speaker: Optional[str] = None
+    # The day these words were said, as the person counts days (ruling 34): the turn's own time, else the conversation's.
+    # Never the day in the id: a capture from before the ruling, or from another zone, carries another. Null for a page.
+    day: Optional[str] = None
     held: bool = False   # ROR-16 (G235): the words are held back; `text`, `before` and `after` are empty
     # 2026-12-21: what names the speaker beside a quote, as `EpisodeText` has it, so a feed item is never "You said" and
     # nobody fetches the whole document to learn it. ``typed_by_agent``: the turn stands on the person's side but another
@@ -2999,6 +3002,9 @@ class AskCitation(CamelModel):
     # 2026-12-21 (ruling 116) — the spans whose own words support THIS answer, best first (`ask_support`); empty when
     # none does. `evidence` is the claim nearest the question, so only these may be quoted under an answer. Additive.
     support: list[EvidenceModel] = []
+    # The day each conversation above was said, by its id (ruling 34, `ask_sources.said_day`), for the days a client shows
+    # beside the page: the id carries another day for a capture from before the ruling or another zone. Additive.
+    episode_days: dict[str, str] = Field(default_factory=dict)
 
 
 class AskConversation(CamelModel):
