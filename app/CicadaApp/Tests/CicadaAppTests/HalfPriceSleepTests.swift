@@ -26,8 +26,9 @@ final class HalfPriceSleepTests: XCTestCase {
             .contains { $0.id == .halfPriceSleep })
     }
 
-    func test_theRowSaysTheTimeAndTheRetentionBeforeItIsOn() {
+    func test_theRowSaysTheTimeTheClosedMemoryAndTheRetentionBeforeItIsOn() {
         XCTAssertTrue(Copy.Intelligence.halfPriceDetail.contains("hours"))
+        XCTAssertTrue(Copy.Intelligence.halfPriceDetail.contains("agents can't add to your memory"))
         XCTAssertTrue(Copy.Intelligence.halfPriceDetail.contains("29 days"))
     }
 }

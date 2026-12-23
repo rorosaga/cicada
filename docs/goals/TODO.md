@@ -5819,7 +5819,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     wouldnt have it as default"*. The batches get a switch, Settings → Sleep → Labs, *Half-price Sleep*: off by default,
     drawn only when a run would be charged on a Claude API key (a plan or another provider never sees it), never turned on
     from the phone, and saying before it is on that a Sleep can take hours (in one trial, 9 to 10 December on the earlier
-    build, calls took 64 to 140 s and one night 39 hours) and that Anthropic keeps the text for up to 29 days (its batch
+    build, calls took 64 to 140 s and one night 39 hours), that agents can't add to your memory while it runs, and that Anthropic keeps the text for up to 29 days (its batch
     store; a batch is not covered by zero data retention). ``CICADA_SLEEP_BATCH_API`` still pins it. It names a ratio and
     never a figure, so ruling 12's price places are unchanged. **Revisit** when a measured night on batches finishes by
     morning. **Plan-only steps stay plan-only, on the owner's ruling:** ruling 44's web
