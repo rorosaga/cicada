@@ -11,6 +11,7 @@ struct AgentsStep: View {
     let live: AgentLiveProbe
 
     @State private var model = AgentsSetupModel()
+    @State private var choosing = false
     @State private var running: String?
     @State private var started: Set<String> = []
     @State private var outcome: [String: String] = [:]
@@ -40,16 +41,19 @@ struct AgentsStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
             OnboardingHeadline(title: Copy.agentsTitle, subline: Copy.FirstMinutes.agentsSubline)
-            VStack(alignment: .leading, spacing: 0) {
-                if rows.isEmpty, model.wiring != nil { anotherAgent }
-                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 { SettingsDivider() }
-                    agentRow(row)
+            // Choosing who reads takes the list's place: under a long one it opened out of sight.
+            if !choosing {
+                VStack(alignment: .leading, spacing: 0) {
+                    if rows.isEmpty, model.wiring != nil { anotherAgent }
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                        if index > 0 { SettingsDivider() }
+                        agentRow(row)
+                    }
                 }
+                .settingsCardSurface()
+                if !connectable.isEmpty { whatConnectRuns }
             }
-            .settingsCardSurface()
-            if !connectable.isEmpty { whatConnectRuns }
-            WhoReadsRow()
+            WhoReadsRow(open: $choosing)
         }
         .task { await live.run() }
         .task {
@@ -171,10 +175,10 @@ struct AgentsStep: View {
 /// same equal choices Settings has (`IntelligenceStep`). With nothing signed in it says so and waits: a conversation is
 /// kept either way, and Home asks again only when there is something to answer from.
 struct WhoReadsRow: View {
+    @Binding var open: Bool
     @Environment(Store.self) private var store
     @Environment(SleepEngineViewModel.self) private var engineVM
     @Environment(SleepViewModel.self) private var sleepVM
-    @State private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
