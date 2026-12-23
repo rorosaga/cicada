@@ -13,7 +13,7 @@ import json
 import os
 import threading
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from loguru import logger
@@ -377,6 +377,23 @@ def read_events(start: date | None = None, end: date | None = None) -> list[Usag
                 continue
             out.append(ev)
     return out
+
+
+def own_moment(ts: str) -> tuple[str, int | None]:
+    """A row's stamp as the person's own day and hour. An unreadable stamp keeps its first ten characters and no hour."""
+    try:
+        at = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
+    except (ValueError, OverflowError, OSError):
+        return ts[:10], None
+    return at.date().isoformat(), at.hour
+
+
+def read_own_days(start: date | None = None, end: date | None = None) -> list[tuple[str, UsageEvent]]:
+    """:func:`read_events` bounded by the person's own days, each row with its day. The files and :func:`read_events` stay
+    on the UTC day, so this reads one more on each side; every figure a person reads by day comes through here."""
+    rows = read_events(start - timedelta(days=1) if start else None, end + timedelta(days=1) if end else None)
+    lo, hi = start.isoformat() if start else "", end.isoformat() if end else "9999"
+    return [(day, e) for day, e in ((own_moment(e.ts)[0], e) for e in rows) if lo <= day <= hi]
 
 
 def _get(obj, key: str, default=0):

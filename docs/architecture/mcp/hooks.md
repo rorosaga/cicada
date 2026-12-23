@@ -177,6 +177,11 @@ same way.
   (68 to 60 of 291, within chance): there the note waits for a core, not for the lock. Of dev's 68, 46 had nothing to
   say on that message in another arm, so `timeout` counts more than notes lost. Tried there with no gain to show, and
   left out: building the pages before the vector comes, and the catch-up done by the backend.
+- **What a late note was doing (G149, 2026-12-22).** The ledger said only `late_in: note`. A prompt's row now times the
+  parts of that stage (`steps`: `hook_recall.STEPS`, milliseconds; `vector` is counted inside `question` and `topic`
+  too), and the row of a note the budget cut off is written when its thread ends (or after 10 s): `late_step`, the part
+  running at the cut; `would`, the reason the whole note came to (`no_match`: nothing to say), `would_show`, how many
+  pages and conversations it held; `done_ms` and `done_cpu_ms`. Names of steps, enums and numbers, never words.
 - **The primer goes out whatever the rest of a session start costs (G274, 2026-12-11).** On one machine 708 of 1,178
   session starts since the hook shipped were answered `timeout` (179 of 191 from 9 December): the note first walked
   the captured conversations for where the last session in that folder stopped, and a late walk lost the primer too.
