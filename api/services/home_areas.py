@@ -146,6 +146,7 @@ PLAIN: dict[str, str] = {
     "keep_awake_manual.json": "an on/off switch and a time",
     "judge-log-on": "an on/off switch",
     "training-record-on": "an on/off switch",
+    "two-names-on": "an on/off switch",
     "update-helper.pid": "a process id",
 }
 
