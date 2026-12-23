@@ -399,7 +399,7 @@ This is the Inbox's pattern. Any page where a list opens a detail, and the detai
 
 **STATE 0: nothing selected.** The layout is the rail, then the list alone at full content width (gutter 40).
 - **Rows** (2026-12-22, §9) are at least 36 pt, with no gap between them: the question (13, `textPrimary`), whole, on as many lines as it needs; then its page (12, `textTertiary`) when the question does not name it, and the source mark (12) with the app name and date ("Claude Code · Aug 25"); at the end the question's own answers (`InPlaceAnswers`), or *Answer* when it has to be opened. Tight: the page's name goes first, then the source; never the question. A click anywhere else on the row opens STATE 1.
-- **No source.** When there is no source, that slot reads `[ no source recorded ]` (DR-55).
+- **No source.** When there is no source, that slot is empty (2026-12-22); the open question says `[ no source recorded ]` (DR-55).
 - **No placeholder.** There is no detail pane and no "select something" placeholder.
 
 **STATE 1: a row clicked.** The layout is the rail, a **triage column**, and the **question**.
@@ -645,7 +645,7 @@ Mocks reach every variant and state through the "Preview states" menu. The app r
 - They are reachable only through `.help` ("Episode ep_2026-08-25_001"), a Copy id action, or the History detail.
 
 **DR-55. Rail literals keep their words and lose their weight.** `[test]`
-- `[ no source recorded ]` (G115) is served exactly as written, in `metaFont` and `textTertiary`, and is never louder than a real source line.
+- `[ no source recorded ]` (G115) is served exactly as written, in `metaFont` and `textTertiary`, and is never louder than a real source line. A list row leaves it out and the opened item says it: in a row of questions the brackets read like an error (2026-12-22).
 - `—` keeps its hover reason (G125).
 
 **DR-56. Excerpts are clean text.** Markdown structure (`# Episode …`, bullets) is stripped before display. Wikilinks render as names, and a slug renders as its page's name ('energy-anomaly-detection' reads "Energy Anomaly Detection"). All of this goes through `ExcerptText`. `[test]`

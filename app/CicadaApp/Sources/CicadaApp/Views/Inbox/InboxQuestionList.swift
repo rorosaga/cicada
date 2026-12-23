@@ -294,17 +294,20 @@ struct InboxRow: View {
 
     /// DR-52 — the service's real mark, then the source in a person's words; the episode id only in
     /// `.help` (DR-54).
-    private var source: some View {
-        HStack(spacing: CicadaTheme.scaled(6)) {
-            if let origin = InboxSourceLine.markOrigin(item) {
-                OriginMark(origin: origin, size: CicadaTheme.scaled(12))
+    @ViewBuilder
+    private func source(_ line: String?) -> some View {
+        if let line {
+            HStack(spacing: CicadaTheme.scaled(6)) {
+                if let origin = InboxSourceLine.markOrigin(item) {
+                    OriginMark(origin: origin, size: CicadaTheme.scaled(12))
+                }
+                Text(line)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(metaColor)
+                    .lineLimit(1)
             }
-            Text(InboxSourceLine.row(item))
-                .font(CicadaTheme.metaFont)
-                .foregroundStyle(metaColor)
-                .lineLimit(1)
+            .help(InboxSourceLine.help(item) ?? "")
         }
-        .help(InboxSourceLine.help(item) ?? "")
     }
 
     /// STATE 0 (owner 2026-12-21) — one line: the question, then its page and where it came from, right after the words they
@@ -334,14 +337,15 @@ struct InboxRow: View {
     private var namesPage: Bool { !nested && !item.displayName.isEmpty && !InboxRowWords.namesItsPage(item) }
 
     private func line(page: Bool) -> some View {
-        HStack(spacing: CicadaTheme.spacingMD) {
+        let from = InboxSourceLine.row(item)
+        return HStack(spacing: CicadaTheme.spacingMD) {
             question
             HStack(spacing: CicadaTheme.scaled(6)) {
                 if page {
                     Text(item.displayName).font(CicadaTheme.metaFont).foregroundStyle(metaColor).lineLimit(1)
-                    dot
+                    if from != nil { dot }
                 }
-                source
+                source(from)
             }
             .fixedSize()
         }
@@ -353,7 +357,8 @@ struct InboxRow: View {
 
     /// STATE 1 — two lines, nothing at a fixed width: the column can be 280 units wide.
     private var triage: some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+        let from = InboxSourceLine.row(item)
+        return VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
             HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                 KindGlyph(kind: item.kind)
                 question
@@ -366,9 +371,9 @@ struct InboxRow: View {
                         .font(CicadaTheme.metaFont)
                         .foregroundStyle(metaColor)
                         .lineLimit(1)
-                    Text(Copy.Inbox.dot).font(CicadaTheme.metaFont).foregroundStyle(metaColor)
+                    if from != nil { dot }
                 }
-                source
+                source(from)
             }
             .padding(.leading, CicadaTheme.scaled(22))
         }

@@ -207,10 +207,11 @@ enum InboxSourceLine {
         return parts.joined(separator: " · ")
     }
 
-    /// The row's slot (§5.3): "Claude Code · Aug 25" — the title is the card's to say.
+    /// The row's slot (§5.3): "Claude Code · Aug 25" — the title is the card's to say. Nil when no source is recorded:
+    /// beside a question the bracketed line reads like an error, so the row says nothing and the card says it.
     static func row(_ item: InboxItem, locale: Locale = .autoupdatingCurrent,
-                    timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        guard item.hasCause, let cause = item.cause else { return noSource }
+                    timeZone: TimeZone = .autoupdatingCurrent) -> String? {
+        guard item.hasCause, let cause = item.cause else { return nil }
         var parts = [app(cause) ?? title(cause) ?? Copy.Inbox.aConversationPlain]
         if let d = day(cause, locale, timeZone) { parts.append(d) }
         return parts.joined(separator: " · ")
