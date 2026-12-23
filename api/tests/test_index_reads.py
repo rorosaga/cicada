@@ -18,7 +18,7 @@ from api.services import claims as claims_mod
 from api.services import decay_held, index_reads, markdown_parser, save_folders, sleep_cycle, sleep_drain
 from api.services.claims import Claim, write_claims
 from api.services.vector_index import SqliteVecIndexer
-from api.tests import drain_harness as h
+from api.tests import _modes, drain_harness as h
 from api.tests.test_index_incremental import CountingEmbedder, _bank, _entity, _episode
 
 KINDS = ("entities", "episodes", "claims")
@@ -244,8 +244,8 @@ def _files(memory):
 def test_a_run_leaves_the_same_files_and_the_same_index_either_way(tmp_path, monkeypatch, pinned_clock):
     got = []
     for keep in (False, True):
-        root = tmp_path / ("kept" if keep else "read") / "run"
-        root.mkdir(parents=True)
+        root = tmp_path / "run"
+        root.mkdir()
         with monkeypatch.context() as patch:
             memory, built = _run(root, patch, keep=keep)
         got.append((_files(memory), _table(memory, rowids=True)))
@@ -259,6 +259,7 @@ def test_a_run_leaves_the_same_files_and_the_same_index_either_way(tmp_path, mon
             for read, files in zip(built, changed):
                 assert files <= read
             assert len(built[1]) == 4   # its two conversations and their two pages, of eleven documents
+        _modes.rmtree(root)   # both runs at one path: a row holds its page's
     assert got[0][1] == got[1][1]
     assert got[0][0].keys() == got[1][0].keys()
     assert [k for k in got[0][0] if got[0][0][k] != got[1][0][k]] == []
