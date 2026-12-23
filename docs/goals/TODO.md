@@ -4598,8 +4598,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    card, and both numbers the note an agent starts with, which keeps the rule on when to ask. Home keeps one line, only for
    what is stopped until he says. *Not sure yet* opens from Sleep's row of lists and from ⌘K. **My readings, marked as
    mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
-   rather than moving another page's key; the catch-up chat has no way in on the Mac now and its code is left for a removal
-   of its own.
+   rather than moving another page's key; the catch-up chat had no way in then, and its code was removed from the Mac and
+   the phone on its own afterwards; its two routes stay for phone builds made before that, and an agent's catch-up stays.
    **(3) Built, the list** (from #1525's held draft, the row he picked on 21 December): every row of *Not sure yet* carries
    its question's own answers, with the same Undo. The question is never cut: it wraps, and its page's name, then its
    source, give way. No number is left in the list. **My readings, marked as mine:** a kind has a tab only with five

@@ -276,7 +276,7 @@ struct AskChipFlowLayout: Layout {
     }
 }
 
-/// What the person asked, on their side of the page, as the catch-up chat draws it (`CatchupView`).
+/// What the person asked, on their side of the page.
 struct AskQuestionBubble: View {
     let text: String
 

@@ -6,7 +6,7 @@ import CicadaUI
 /// never moves an answer: it truncates before it pushes, and the page's name beside it yields first (the question already names the page), and the hover carries the whole of it
 /// and what kind of asker it was. It names no provider and no model (`InboxAskedLine`); nothing is drawn when the day
 /// is unknown. One component for every place a question is answered: the Inbox's focus card, the quick review, a page's
-/// questions strip, the catch-up chat's bubble (`wraps`: a line of its own that never truncates) and Home's lead
+/// questions strip (`wraps`: a line of its own that never truncates) and Home's lead
 /// question (`AskedByText`, from the words its row already carries; owner 2026-11-25, "I dont see the asked by even by
 /// hovering": a hover alone was no line at all).
 struct AskedByLine: View {
