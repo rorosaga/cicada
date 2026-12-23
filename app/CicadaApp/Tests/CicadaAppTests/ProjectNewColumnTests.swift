@@ -112,7 +112,7 @@ final class ProjectNewColumnTests: XCTestCase {
 
     /// Owner 2026-11-04: an empty Projects list says nothing — no sentence. Ruling 56: no suggestions line either.
     func testTheEmptyListDrawsNoSentence() throws {
-        let rows = try String(contentsOf: Self.source("Views/Projects/ProjectsRows.swift"), encoding: .utf8)
+        let rows = try String(contentsOf: Self.source("Views/Projects/ProjectsHome.swift"), encoding: .utf8)
         XCTAssertFalse(rows.contains("EmptyStateView("), "no empty-state card on the Projects list")
         XCTAssertFalse(rows.contains("emptyMine"+"Message"))
         XCTAssertFalse(rows.contains("suggested"+"Fold"))

@@ -3543,7 +3543,7 @@ calendar (a lint keeps the day words there), and midnight re-derives the page wi
 the demo scenario's real wire, `app/CicadaApp/Tests/fixtures/projects-demo.json`, pinned by
 `api/tests/test_projects_app_fixture.py`.
 
-**Projects v2 redesign — the person's own list (TODO rulings 45 and 56; wire g141-10; DESIGN_RULES §9
+**Projects v2 redesign — the person's own list (TODO rulings 45 and 56; wire g141-12; DESIGN_RULES §9
 2026-10-27, 2026-11-04).** The page is back on the rail (`PageSwitches.projectsPage`, ⌘8). What it does:
 - **The list draws only the person's own** (`ProjectRow.mine`; an older server's rows, with no `mine`, all count as
   theirs; its `suggested` is ignored). Nothing is suggested (ruling 56). With none of the person's own yet, the list draws
@@ -3620,45 +3620,21 @@ Reader, a backlog item and an entity's card still open as the one trailing colum
   menu key equivalent.
 - **Pictures** come from `ProjectPageRenderTests` (`PROJECT_PAGE_RENDER_DIR`), over the demo wire and made-up projects.
 
-**The list (2026-10-28, ruling 48).** Sub-projects sit indented under their parent, always shown; the quiet projects sit
-under a static *Gone quiet* label (`ProjectsEntry.quiet`), never a fold. ← on a sub-project opens its parent. A source lint
-(`ProjectWorkTests.testTheProjectsPageHasNoFolds`) fails any `Disclosure*` under `Views/Projects`. The bullets below describe
-v2; where they name a fold, the open section replaces it.
-- **The list (v2):** text tabs **Current · Past** with counts (`ProjectsModel.tabs`; tapping the selected one keeps
-  it). A project's group is `ProjectState`'s section (`ProjectsGroup`): in motion → Current; quiet → **Fading**, one
-  folded disclosure at Current's foot, remembered on `cicada.projects.fadingOpen`; resting (decaying or archived, or
-  nothing heard for 90 days) → Past. **Activity inside the rhythm wins over the decay status (2026-10-28):** a page
-  Sleep marked decaying or archived but heard from within its quiet threshold Q (progress logged, a claim's day, a
-  repository session, or a conversation tied by hand, by the provider's project id or by the relaying app's word —
-  `project_timeline._tied_days`, list and detail alike) is in motion; the status rests it only once it is quiet past Q. `ProjectsModel.entries` is the whole column as `ProjectsEntry` values — rows,
-  the Fading head, Past's year labels and "Show 50 more" — pure, so a test pins it. ROR-118 round 4 (DESIGN_RULES §9, 2026-11-06): Current at rest (wide, no project open) draws one lead and a list
-  (`ProjectCardGrid`, `ProjectCards.swift`). The lead (the first project of the first run, never under *Gone quiet*) is a
-  ringed card (`ProjectLeadCard`): its name (24 pt) and one-liner on the left, its plan on the right as the milestones
-  themselves (`ProjectSteps`: a mark, a name and a day a milestone in date order, a check once done, a ring in primary
-  ink for the next, an overdue next day in the warning ink; at most five, the oldest done dropped first; only with a plan,
-  no percentage — R-PJ11; a milestone a sub-project carries by name is left to that sub-project), so a planned lead says nothing else about where it stands; an unplanned one says it once
-  (`ProjectsModel.standing`, a diamond for a next milestone, a clock for last heard); its sub-projects sit beneath on a
-  darker well, each laid out like a list row (name over one-liner, the one signal at the end in the same `ProjectStanding`). Every other project is a row of one ringed list (`ProjectRestList`): name over one-liner, where it stands at
-  the end, sub-projects indented beneath. Round 5 (§9, 2026-11-06): nothing on these cards is smaller than 14 pt (one-liners 15-16, milestone names 15, days and the standing 14; colours unchanged, secondary ink is 11:1 dark and 12:1 light on the card); each milestone is its own VoiceOver element (name, done or next, day; `Copy.Projects.stepLabel`). A project's picture (`EntityPicture`) draws beside its name only when it has one.
-  The Current tab counts cards, not sub-projects, and Past carries no count at zero (`ProjectsModel.counts`, `tabs`). The
-  window below is empty when the person has few projects: nothing is added to fill it. Rounds 1-3's thread and tile grid
-  are retired. Past and the narrowed list keep rows. A row
-  (`ProjectRowView`, 56 pt) is the name over the one-liner and ONE signal (`ProjectsModel.standing`): the next milestone ("Next · First grasp,
-  Oct 1", overdue in words; a milestone named after its own project only its day, "Next · Oct 5" —
-  `ProjectsModel.milestoneName`), else the plan's count, else "Heard 9 days ago"; Fading "Quiet 30 days"; Past the
-  day alone ("Mar 3", `RelativeDay.dayInYear` — the year is the label), nothing under *Nothing heard yet*. Beside an
-  open project the narrow rows say where they stand and the open row only its name (`ProjectsModel.secondLine`). Sub-projects nest under a parent in the same group behind a chevron (`ProjectsModel.nest`, folded by
-  default, every parent unfolded while a find runs); `ProjectsModel.tap` — a parent's click opens it and unfolds its
-  parts, the open parent clicked again folds them; the chevron folds without opening. Past keeps its find field
-  always, sorts newest heard first under year labels and draws 50 rows at a time (`pageSize`); a ⌘K landing on a
-  hidden project opens its tab, Fading, its parents and enough of Past first (`ProjectsModel.reveal`). Find matches
-  the name and one-liner (`QuickMatch`). The eyebrow is "Projects" (+ "still indexing" while the server says
-  `partial`): the tabs carry the counts, `counts` computed once per render. **Keys** (`ProjectsModel.step` / `side`,
-  `listKeys(side:)`, all `Instant.run`): ↑/↓ open the neighbour — past Current's last row ↓ opens Fading onto its
-  first row, past Past's page ↓ draws the next; → unfolds the open parent, ← folds it or goes from a part to its
-  parent. **Projects clicked again
-  in the rail** (`AppRouter.reselect`, the Sources v3 mechanism) closes the Reader, card or item and project, clears
-  the find and shows the default tab; ⌘8 does it without animation.
+**The list (2026-12-22, ruling 119; `ProjectsHome.swift`).** The person's projects on three shelves (`ProjectShelves`, pure):
+- **In motion** is `ProjectState`'s own word, the one an agent is told: activity inside the project's usual rhythm wins over
+  its decay status. One just started, with nothing said yet, is in motion for its first two weeks. Each is a row of one card with its name, the newest line of its work and what is next, its day or how
+  late it is. The line is the wire's `last`, the very row its page's Work opens with; a project with none says what it is.
+- **Quiet** (quiet or resting) and **Finished** take one line each, newest first, five shown and *All N* for the rest
+  (one more is shown rather than hidden alone). Only the person finishes a project: *Mark as finished* and *Open again* in
+  its ••• menu (`ProjectChange.finish`, painted at once). A finished one leaves the sidebar, asks nothing and has no next. Its page
+  has no Now and no strip of days: it opens on Work, and shows Plan only when something was planned (`shownTab`).
+- Past twelve projects the head offers the shelves one at a time (All, In motion, Quiet, Finished).
+- A part of a project is on that project's page, so the list holds it only while a find looks for it; find reads every
+  shelf's names and one-liners (`QuickMatch`). Nothing folds: `ProjectWorkTests.testTheProjectsPageHasNoFolds` fails any
+  `Disclosure*` under `Views/Projects`.
+- A green dot says something came in since the person last looked (`ProjectSeen`, kept on this Mac).
+- **Keys:** ↑/↓ walk the rows on screen, Return opens one, Esc leaves a single shelf. Projects clicked again in the sidebar
+  closes what is open, clears the find and shows all three shelves; ⌘8 does it without animation.
 - **Writes** are `ProjectWrite` mutations through `Store.perform`: painted where the answer is known (a thread settled
   or restated, a milestone done, renamed or added, a withdrawal), rolled back with the server's own 409/422 sentence
   (a 400's or 404's detail is never shown — it names ids), disabled while Sleep holds the pages; nothing relative is
