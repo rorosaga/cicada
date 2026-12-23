@@ -4923,9 +4923,9 @@ and clears when the stream is back. A hang now ends in 90 to 100 s instead of la
 
 **Installing and updating a release (G182 phase 5).** Testers install with
 `curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash`: it reads the
-latest release's `latest.json`, downloads the zip with curl (no quarantine flag, so Gatekeeper doesn't block the
-not-yet-notarized app), checks its sha256 and `codesign --verify`, installs into `~/Applications` (else
-`/Applications`), moves an older copy to the Trash, quits only the copy it replaces, and opens the app. In the app,
+latest release's `latest.json`, downloads the zip with curl, checks its sha256, `codesign --verify` and that Apple
+notarized it, installs into `~/Applications` (else `/Applications`), moves an older copy to the Trash, quits only the
+copy it replaces, opens the app and waits until it answers. In the app,
 `UpdateService` runs only in a release (`CicadaRuntime.isRelease` and a stable path; a developer build never checks):
 20 s after launch and every 6 hours while Settings → General → *Install updates automatically* is on (default), and
 from Cicada → Check for Updates…, it reads GitHub's latest release and its `latest.json` (`UpdateChecker`; newer by
