@@ -159,33 +159,46 @@ def _tail_of(body: str) -> PageTail:
 
 def owed(memory_path: Path) -> bool:
     """Was any page of this bank answered from what is kept since the last :func:`audit`?"""
+    from api.services import claim_reads
+
     prefix = os.path.join(str(memory_path), "entities") + os.sep
     with _LOCK:
-        return any(p.startswith(prefix) for p in _SERVED)
+        served = set(_SERVED)
+    return any(p.startswith(prefix) for p in served | claim_reads.served())
 
 
 def audit(memory_path: Path) -> tuple[int, int]:
-    """Read again every page answered from what is kept since the last audit, header and body: ``(pages read, pages that
-    say something else than what was kept)``. Those are forgotten, here and in ``bank_index``, so the next reader has
-    them as they are. A page whose stamp moved since is no difference: the next reader reads it anyway."""
+    """Read again every page answered from what is kept since the last audit: ``(pages read, pages that say something
+    else than what was kept)``. One read a page checks every store a run answers from: this one, the headers
+    (``bank_index``), the claims (`claim_reads`) and the run's parsed pages (`markdown_parser.page_cache`, when one is
+    open). A page that differs is forgotten by each, so the next reader has it as it is. A page whose stamp moved since
+    is no difference: the next reader reads it anyway."""
+    from api.services import claim_reads
+
     memory_path = Path(memory_path)
     prefix = os.path.join(str(memory_path), "entities") + os.sep
+    cache = markdown_parser.open_page_cache()
     with _LOCK:
         served = {p for p in _SERVED if p.startswith(prefix)}
+    claims_served, pages_served = claim_reads.served(), set(cache.served) if cache is not None else set()
     checked, stale = 0, []
     for entry in bank_index.files(memory_path, "entities"):
         path = str(entry.path)
-        if path not in served:
+        if path not in served and path not in claims_served and path not in pages_served:
             continue
         with _LOCK:
-            hit = _READS.get(path)
-        if hit is None or (hit[0], hit[1]) != (entry.mtime_ns, entry.size) or hit[2] != _ledger_stamp(path, entry.frontmatter):
-            continue
+            hit = _READS.get(path) if path in served else None
+        if hit is not None and ((hit[0], hit[1]) != (entry.mtime_ns, entry.size)
+                                or hit[2] != _ledger_stamp(path, entry.frontmatter)):
+            hit = None
         checked += 1
         try:
-            content = entry.path.read_text(encoding="utf-8")
-            fm = markdown_parser.header_of(content, lean=True)[0]
-            same = fm == entry.frontmatter and _tail_of(markdown_parser.body_of(entry.path, content, fm)) == hit[3]
+            parsed = markdown_parser.parse_afresh(entry.path)
+            same = _same_header(entry.frontmatter, parsed.frontmatter) and (hit is None or _tail_of(parsed.body) == hit[3])
+            if path in claims_served:
+                same = not claim_reads.differs(path, parsed) and same
+            if path in pages_served:
+                same = not cache.differs(path, parsed) and same
         except Exception:  # noqa: BLE001 - no longer readable: not what was kept
             same = False
         if not same:
@@ -199,6 +212,13 @@ def audit(memory_path: Path) -> tuple[int, int]:
     if stale:
         bank_index.forget(memory_path, [f"entities/{os.path.basename(p)}" for p in stale])
     return checked, len(stale)
+
+
+def _same_header(kept: dict, whole: dict) -> bool:
+    """Is ``kept`` (``bank_index``'s, which leaves out two long blocks) the header of a page read whole?"""
+    left_out = ("turns", markdown_parser.PROVENANCE)
+    return {k: v for k, v in dict.items(kept) if k not in left_out} == {
+        k: v for k, v in whole.items() if k not in left_out}
 
 
 def _stamp_of(path: Path) -> tuple[int, int] | None:
