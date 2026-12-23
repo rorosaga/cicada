@@ -5,11 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import threading
+from types import SimpleNamespace
 
 import pytest
 
 from api.config import Settings
-from api.services import agent_engine, engine_errors, entity_extractor, side_by_side, sleep_cycle
+from api.services import agent_engine, engine_errors, entity_extractor, side_by_side, sleep_cycle, sleep_drain, telemetry
+from api.services.connections.base import CliResult
 from api.tests import drain_harness as h
 
 PARTS = 7
@@ -188,3 +191,95 @@ def test_lanes_raise_the_first_failure_in_call_order_and_cancel_cleanly():
         assert await lanes.read(forever, 0) == []
 
     asyncio.run(go())
+
+
+# --------------------------------------------------------------------------- #
+# A limit or a stop while four parts are in flight, through the real plan seam:
+# only the `claude` process is made up (its stream, its rate-limit signal).
+# --------------------------------------------------------------------------- #
+
+REJECTED = {"status": "rejected", "rateLimitType": "five_hour", "resetsAt": 1790000000}
+NEAR = {"status": "allowed_warning", "rateLimitType": "five_hour", "utilization": 0.95}
+
+
+class Plan:
+    """The `claude` process: the first four calls all start before any answers. The second to start is the one that
+    meets ``signal``, and answers first."""
+
+    def __init__(self, stream, signal=None, failed=False, on_flight=None, all_rejected=False):
+        self.stream, self.signal, self.failed, self.on_flight = stream, signal, failed, on_flight
+        self.all_rejected = all_rejected
+        self.lock, self.four, self.met = threading.Lock(), threading.Barrier(4), threading.Event()
+        self.spawned = 0
+
+    def __call__(self, argv, *, stdin=None, timeout=None, cwd=None, env_overrides=None):
+        with self.lock:
+            self.spawned += 1
+            nth = self.spawned
+        if nth <= 4:
+            self.four.wait(3)
+            if nth == 1 and self.on_flight:
+                self.on_flight()
+        if self.signal and nth == 2:
+            out = CliResult(1 if self.failed else 0,
+                            self.stream("rate_limited" if self.failed else "success", rate_limits=[self.signal]), "")
+            threading.Timer(0.05, self.met.set).start()     # the seam has it before the other three answer
+            return out
+        if self.signal and nth <= 4:
+            self.met.wait(3)
+            if self.all_rejected:
+                return CliResult(1, self.stream("rate_limited", rate_limits=[self.signal]), "")
+        return CliResult(0, self.stream("success"), "")
+
+
+def _through_the_plan(monkeypatch, plan, *, parts=PARTS, cancel=None):
+    """One conversation read by the real extraction, seam and drain hooks: ``(results, live, ds, usage events)``."""
+    events: list = []
+    monkeypatch.setattr(agent_engine, "_default_runner", lambda: plan)
+    monkeypatch.setattr(telemetry, "record", lambda event, *a, **k: events.append(event))
+    monkeypatch.setattr(entity_extractor, "_parse_json_lenient", lambda raw: {"entities": [], "relationships": []})
+    monkeypatch.setattr(sleep_cycle, "_offline_cause", lambda *_a: None)
+    episode = _eps(1)[0]
+    episode["content"] = episode["content"][: parts * (entity_extractor.CHUNK_SIZE - entity_extractor.CHUNK_OVERLAP) - 2000]
+    assert len(entity_extractor._chunk_spans(episode["content"])) == parts
+    live = sleep_drain.BatchLive()
+    ds = SimpleNamespace(timeout_attempts={}, started_by="user")
+    cfg = Settings(llm_mode="agent", agent_max_concurrency=10)
+    with agent_engine.use_scope("sleep:parts"):
+        out = asyncio.run(entity_extractor.extract([episode], cfg, cancel_check=cancel,
+                                                   **sleep_cycle._batch_hooks(live, None, ds)))
+        tripped = agent_engine.breaker_reason()
+    return out, live, tripped, [e.kind for e in events]
+
+
+@pytest.mark.parametrize("all_rejected", [False, True])
+def test_the_plan_refuses_one_of_four_parts_in_flight(monkeypatch, claude_stream, all_rejected):
+    plan = Plan(claude_stream, REJECTED, failed=True, all_rejected=all_rejected)
+    out, live, tripped, events = _through_the_plan(monkeypatch, plan)
+    assert out == [] and live.read == set(), "nothing of it is kept, not even the parts that were answered"
+    assert plan.spawned == 4, "the three beside it finish; the other three parts never start a process"
+    assert live.pause_class and live.engine_failed == {_eps(1)[0]["id"]}
+    assert live.failed == {} and live.timeouts == set(), "no attempt is counted against the conversation"
+    assert tripped and events.count("throttle") == 1 and events.count("llm_call") == 4, "one pause, every call recorded"
+
+
+def test_the_plan_nears_its_limit_on_a_good_answer_with_parts_left(monkeypatch, claude_stream):
+    plan = Plan(claude_stream, NEAR)
+    out, live, tripped, events = _through_the_plan(monkeypatch, plan)
+    assert out == [] and plan.spawned == 4 and "95% used" in tripped
+    assert live.pause_class and live.failed == {} and events.count("throttle") == 1
+
+
+def test_the_plan_nears_its_limit_while_the_last_four_parts_are_in_flight(monkeypatch, claude_stream):
+    plan = Plan(claude_stream, NEAR)
+    out, live, tripped, _events = _through_the_plan(monkeypatch, plan, parts=4)
+    assert len(out) == 1 and live.read == {_eps(1)[0]["id"]} and not live.pause_class, "every part was answered: it is kept"
+    assert plan.spawned == 4 and tripped, "and the run stops at the next call"
+
+
+def test_a_stop_pressed_with_four_parts_in_flight_leaves_none_running(monkeypatch, claude_stream):
+    pressed = threading.Event()
+    plan = Plan(claude_stream, on_flight=pressed.set)
+    out, live, _tripped, _events = _through_the_plan(monkeypatch, plan, cancel=pressed.is_set)
+    # As before: a conversation already being read is read to its end, and the cycle then throws the batch away unwritten.
+    assert plan.spawned == PARTS and len(out) == 1 and live.failed == {}
