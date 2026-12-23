@@ -5,6 +5,7 @@ claim. The model is injected; names are made up."""
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 import pytest
@@ -124,3 +125,21 @@ def test_a_short_lead_is_read_with_the_sentence_after_it(tmp_path):
         tmp_path, EP, "Hana Example. They pointed you to it for the new login key.",
         "Who gave me the lab cluster onboarding guide?", body)
     assert body[first["start"]:first["end"]] == says
+
+
+def test_the_days_beside_a_page_are_the_ones_the_answer_counts(bank, monkeypatch):
+    """2026-12-22: 21:00 in Caracas is the next day in UTC, which is the day in this conversation's id."""
+    markdown_parser.write(bank / "episodes" / f"{EP}.md", {"id": EP, "timestamp": "2026-10-19T01:00:00+00:00"}, BODY)
+    hit = {"score": 0.9, "text": "", "metadata": {"entity_id": "alpha-project", "entity_name": "Alpha Project"}}
+    monkeypatch.setenv("TZ", "America/Caracas")
+    time.tzset()
+    try:
+        [c] = ask_service.answer_query(
+            bank, "when is it due?", retrieve_fn=lambda q, k: [hit], search_fn=lambda *a, **k: None,
+            llm_fn=lambda p: json.dumps({"answer": "On 2 January 2027.", "confidence": 0.9,
+                                         "used_entities": ["alpha-project"], "gaps": []}))["citations"]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert c["source_episodes"] == [EP] and c["episode_days"] == {EP: "2026-10-18"}
+    assert AskCitation(**c).episode_days == c["episode_days"]

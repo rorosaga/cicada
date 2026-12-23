@@ -162,13 +162,13 @@ struct AskPanel: View {
         let question = noted?.item ?? turn.openQuestion(in: store.visibleInbox)
         return VStack(alignment: .leading, spacing: CicadaTheme.scaled(18)) {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-                MarkdownBody(text: answer.answer)
+                MarkdownBody(text: answer.spokenAnswer)
                 ForEach(answer.gapRows(asking: question != nil), id: \.id) { row in
                     HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                         Image(systemName: "questionmark.circle")
                             .font(CicadaTheme.icon(.inline))
                             .accessibilityLabel(Copy.AskWords.notInMemory)
-                        PageLineText(row.text).font(CicadaTheme.bodyFont)
+                        PageLineText(answer.spoken(row.text)).font(CicadaTheme.bodyFont)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(CicadaTheme.textSecondary)
@@ -276,7 +276,7 @@ struct AskChipFlowLayout: Layout {
     }
 }
 
-/// What the person asked, on their side of the page, as the catch-up chat draws it (`CatchupView`).
+/// What the person asked, on their side of the page.
 struct AskQuestionBubble: View {
     let text: String
 

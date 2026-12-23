@@ -6,6 +6,7 @@ mean what they meant when the claim was written. Fixtures are synthetic.
 """
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
@@ -132,3 +133,28 @@ def test_span_names_the_speaker_as_the_whole_document_does(memory):
             assert {k: span[k] for k in keys} == {k: whole[k] for k in keys}
             assert span["typedByAgent"] is typed, (ep, start)
             assert kind is None or span["kind"] == kind
+
+
+@pytest.mark.parametrize("zone,stamp,day", [
+    ("America/Caracas", "2026-12-23T01:00:00+00:00", "2026-12-22"),   # 21:00 there; the id was minted on the UTC day
+    ("Europe/Madrid", "2026-12-22T23:30:00+00:00", "2026-12-23"),
+])
+def test_a_quotes_day_is_the_one_ask_gives_the_same_words(memory, monkeypatch, zone, stamp, day):
+    """2026-12-22: an answer said "Nov 9" over a quote labelled "Nov 8th": the label read the day in the id."""
+    from api.services import ask_sources
+
+    utc = stamp[:10]
+    ep = f"ep_{utc}_001"
+    markdown_parser.write(memory / "episodes" / f"{ep}.md", {"id": ep, "timestamp": stamp}, "user: It works now.")
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        with TestClient(main.app) as client:
+            said = client.get(f"/episodes/{ep}/span", params={"start": 6, "end": 19}).json()
+            page = client.get("/episodes/media-ros-guide/span", params={"start": 0, "end": 5}).json()
+            undated = client.get("/episodes/ep_2026-09-01_001/span", params={"start": 6, "end": 9}).json()
+        assert said["day"] == day == ask_sources.said_day(memory, ep) != utc
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert page["day"] is None and undated["day"] == "2026-09-01"
