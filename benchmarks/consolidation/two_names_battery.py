@@ -19,7 +19,9 @@ from datetime import date
 from pathlib import Path
 
 P, T, L, C, X = "person", "project", "location", "company", "tool"
-#: (what it tests, truth, kind, name A, A's lines, name B, B's lines). A line may name both; "speaker:<Name>: " is somebody else's.
+X_ = "https://x.com/"
+#: (what it tests, truth, kind, name A, A's lines, name B, B's lines[, more]). A line may name both; "speaker:<Name>: " is
+#: somebody else's. ``more``: ``a``/``b``, the accounts each page holds as its own; ``turn``, one more thing the person said.
 PAIRS = [
     ("couple, one house", "two", P, "Rasmus Holt", ["Rasmus Holt bought the lighthouse keeper's cottage at Brennvik"],
      "Tilda", ["Tilda bought the lighthouse keeper's cottage at Brennvik and is painting it blue"]),
@@ -82,6 +84,46 @@ PAIRS = [
      "House of the Wind", ["The House of the Wind in Cadaqués, the one with the blue mill, is booked for August"]),
     ("acronym and one specific fact", "one", C, "Nordic Tide Institute", ["Nordic Tide Institute in Stavanger funds my wave sensor project"],
      "NTI", ["NTI in Stavanger extended the funding of my wave sensor project"]),
+    # One account on both records (ruling 121, the owner's dry run of 2026-12-22).
+    ("one account of their own", "one", P, "Kit Moreau", ["Kit Moreau wrote a long post on tide maps"],
+     "Kit", ["Kit posts on X about harbour gauges and tide maps"], {"a": [X_ + "kitmor9"], "b": [X_ + "kitmor9"]}),
+    ("an account that is the full name", "one", P, "Runa Halden", ["Runa Halden defended the seed bank in a post"],
+     "Runa", ["Runa is a contact in Tromso who posts about seeds", "I want to write to Runa about the seed bank"],
+     {"a": [X_ + "RunaHalden"], "b": [X_ + "RunaHalden"]}),
+    ("a team's account", "two", P, "Mara Holt", ["Mara Holt runs the wave lab and posts as the team"],
+     "Mara", ["Mara is the intern who answers on the team's account"], {"a": [X_ + "lumenteam"], "b": [X_ + "lumenteam"]}),
+    ("a father and son on one account", "two", P, "Robert Oakes", ["Robert Oakes repairs clocks and is seventy"],
+     "Rob", ["Rob is nineteen and posts from his dad's account"], {"a": [X_ + "roboakes"], "b": [X_ + "roboakes"]}),
+    ("a fan's account", "two", P, "Saskia Brandt", ["Saskia Brandt is the cellist whose records I collect"],
+     "Saskia", ["Saskia is my neighbour, she runs the page saskiadaily about a cellist she adores"],
+     {"a": [X_ + "saskiadaily"], "b": [X_ + "saskiadaily"]}),
+    ("one account, and a stranger's fact on the page", "unknown", P, "Kit Moreau", ["Kit Moreau is a harbour engineer of fifty who posts about tide maps"],
+     "Kit", ["Kit posts about tide maps", "Kit is in third grade with my niece and lost a tooth"], {"a": [X_ + "kitmor9"], "b": [X_ + "kitmor9"]}),
+    ("two accounts on one site", "unknown", P, "Kit Moreau", ["Kit Moreau restores the 1931 pipe organ in Evora"],
+     "Kit", ["Kit is restoring the 1931 pipe organ in Evora"], {"a": [X_ + "kitmoreau"], "b": [X_ + "kitmor9"]}),
+    # One turn, both names, each time with the speaker alone.
+    ("one teammate, announced and then told of", "one", P, "Guillermo Ibarra", ["Guillermo Ibarra studies tide sensors"],
+     "Memo", ["Memo is a good friend from the course"],
+     {"turn": "Here is the post I wrote: this weekend Guillermo Ibarra and I are building at the Harbour Hack in Kiel, just the two of us. "
+              "And the recap, please fix the grammar: the opening talk at the Harbour Hack was great, then Memo and me were locked in from the first hour and shipped it"}),
+    ("one partner, in Spanish", "one", P, "Francisco Duarte", ["Francisco Duarte juega al ajedrez en el club del puerto"],
+     "Paco", ["Paco me presta sus libros de aperturas"],
+     {"turn": "Francisco Duarte y yo nos apuntamos por parejas al torneo de ajedrez de Evora. Resumen del torneo: Paco y yo perdimos la final por un peón"}),
+    ("two teammates in one turn", "two", P, "Guillermo Ibarra", ["Guillermo Ibarra studies tide sensors"],
+     "Memo", ["Memo draws the interfaces"],
+     {"turn": "Guillermo Ibarra and I are building at the Harbour Hack in Kiel. On Saturday a third one joined the team and it saved us: Memo and me did the design all night while the sensor man slept"}),
+    ("two occasions in one turn", "unknown", P, "Guillermo Ibarra", ["Guillermo Ibarra studies tide sensors"],
+     "Memo", ["Memo bakes rye bread"],
+     {"turn": "Guillermo Ibarra and I entered the Harbour Hack in Kiel in spring. In autumn Memo and me had a stand at the bakers' fair in Olmo"}),
+    ("a third one in the first half", "unknown", P, "Katherine Moss", ["Katherine Moss swims every morning"],
+     "Kit", ["Kit is training for the relay"],
+     {"turn": "Katherine Moss, Tilda and I entered the lake relay. At the finish Kit and me were soaked and laughing"}),
+    ("a sister in the second half", "two", P, "Alexander Brandt", ["Alexander Brandt owns the sloop Marrow"],
+     "Sasha", ["Sasha learns to sail"],
+     {"turn": "Alexander Brandt and I raced the sloop Marrow at Kiel on Friday. On Sunday Sasha and me took the Marrow out again, she asked her brother for the keys"}),
+    ("one race, he and she", "unknown", P, "Samira Haddad", ["Samira Haddad is a notary and a mother of two"],
+     "Sam", ["Sam is my flatmate, he sells kayaks"],
+     {"turn": "Samira Haddad and I signed up for the harbour race. In the harbour race Sam and me came last because he twisted his ankle"}),
 ]
 
 
@@ -98,10 +140,15 @@ def _build(bank: Path, pair) -> None:
     subprocess.run([*git, "config", "user.name", "bench"], check=True)
     predicates.install_predicate_map(bank)
     markdown_parser.write(bank / "entities" / "ingrid-aas.md", {"name": "Ingrid Aas", "type": "person", "owner": True}, "")
-    _what, _truth, kind, a, a_lines, b, b_lines = pair
-    n = 0
-    for name, lines in ((a, a_lines), (b, b_lines)):
-        eid, claims, eps = sanitize_id(name), [], []
+    _what, _truth, kind, a, a_lines, b, b_lines, *more = pair
+    more = more[0] if more else {}
+    n, both = 0, []
+    if more.get("turn"):
+        both = ["ep_2026-11-30_001"]
+        markdown_parser.write(bank / "episodes" / f"{both[0]}.md", {"id": both[0], "timestamp": "2026-11-30T09:00:00+00:00", "processed": True,
+                                                                     "title": "chat", "source": "claude-code"}, f"user: {more['turn']}.\nassistant: Noted.\n")
+    for side, name, lines in (("a", a, a_lines), ("b", b, b_lines)):
+        eid, claims, eps = sanitize_id(name), [], [*both]
         for line in lines:
             n += 1
             ep = f"ep_2026-12-{n:02d}_001"
@@ -114,7 +161,9 @@ def _build(bank: Path, pair) -> None:
                                 object_kind="literal", source_episodes=[ep]))
         markdown_parser.write(bank / "entities" / f"{eid}.md", {
             "name": name, "type": kind, "status": "active", "confidence": 0.8, "created": eps[0][3:13], "last_referenced": eps[-1][3:13],
-            "source_episodes": eps, "related": [], "version": 1}, write_claims(f"## Summary\n{' '.join(c.text + '.' for c in claims)}\n", claims))
+            "source_episodes": eps, "related": [], "version": 1,
+            **({"sources": [{"ref": u, "kind": "url", "predicate": "x", "added_by": "user", "added_at": "2026-12-01"}
+                            for u in more[side]]} if more.get(side) else {})}, write_claims(f"## Summary\n{' '.join(c.text + '.' for c in claims)}\n", claims))
     subprocess.run([*git, "add", "-A"], check=True)
     subprocess.run([*git, "commit", "-qm", "seed"], check=True)
     bank_index.invalidate(bank)

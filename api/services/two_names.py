@@ -22,7 +22,9 @@ only (`_touched`; never a sweep of the memory):
    statement and when the names are also forms of one name that fit nobody else), or ``fact``, one line of
    each side stating the same specific fact AND names the code itself can see as forms of one name (`forms`; a translation
    of a thing's name is the one form only the reader can see), when no turn names both. A shared fact alone never joins: a
-   couple shares a house. **Two** needs two agreeing reads and a turn of the person's own that names both.
+   couple shares a house. Two more proofs of one person are read by code (`two_name_proofs`): ``account``, one personal
+   account both hold as their own, and ``beside``, one turn of the person's own that says "<Full Name> and I" and then
+   "<Short> and me" of one thing. **Two** needs two agreeing reads and a turn of the person's own that names both.
 3. *Holds the doubt* (`same_name_doubts` ``names``) of a pair whose names fit or that reads like one: on record, apart, no
    other lane asks about it, and it is read again when either side changes. A pair only the small model thought of leaves no
    trace in the memory.
@@ -49,7 +51,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (engine_errors, full_name_join, given_names, person_duplicates, private_store, same_name_doubts,
-                          text_fold)
+                          text_fold, two_name_proofs)
 
 RULE = "two_names_one"
 APART = "two_names_apart"
@@ -95,12 +97,12 @@ A: "{a}" (also written: {a_names}). What the memory holds about A:
 
 B: "{b}" (also written: {b_names}). What the memory holds about B:
 {b_record}
-
+{account}
 TURNS OF CONVERSATIONS, numbered, each with its day and who said it. The first group names BOTH; the second names one of them:
 {turns}
 
 Answer with one of:
-- "one": the record shows one {noun}. Give EITHER "said": words copied without gaps from ONE turn that present the two names as the same {noun} (they must carry both names); OR "here" and "there": one line about A and one about B, each copied word for word from what is shown for that side, that state the SAME specific fact about one individual {noun}. You may give both. A fact two different ones can share (an employer, a school, a city, a team, a hobby, a household, a trip taken together) is not enough.
+- "one": the record shows one {noun}. Give EITHER "said": words copied without gaps from ONE turn that present the two names as the same {noun} (they must carry both names); OR "here" and "there": one line about A and one about B, each copied word for word from what is shown for that side, that state the SAME specific fact about one individual {noun}. OR, for a person, "first" and "then": two passages of ONE turn of the person's own, each copied word for word, where the first has the person and somebody by the one name, just the two of them, doing something ("<Full Name> and I are entering the fair"), and the second tells of that SAME thing with that same one other person by the other name ("<Short> and me finished at four"); never when a third one is in it, when they are two occasions, or when the turn could mean two people. You may give more than one. A fact two different ones can share (an employer, a school, a city, a team, a hobby, a household, a trip taken together) is not enough.
 - "two": the record has them as two: a turn names them as two (they met, a list, one compared with the other, one a part, a version, a product, a successor or a relative of the other), or something in it cannot be true of one. When a turn says so, copy its words as "said" (they must carry both names).
 - "cannot_tell": anything else. Then "leaning": "two" when they read like two (nothing in common, different worlds), "one" when they read like one, "none" when nothing points either way.
 Rules:
@@ -111,12 +113,18 @@ Rules:
 - "how": what the second name is to the first: "nickname", "initials", "spelling", "alphabet", "translation", "renamed" or "other".
 - "known_a", "known_b": how a friend would remind the person who or what each is, from what is shown and nothing else: a clause of at most 8 words that follows the name and speaks to them as "you", in English ("who sold you a kayak", "the notary who prepared your deed"). Name neither side in it.
 
-Answer in JSON only: {{"verdict": "one" | "two" | "cannot_tell", "leaning": "one" | "two" | "none", "how": "...", "said": "words of one turn" | null, "here": "words about A" | null, "there": "words about B" | null, "known_a": "...", "known_b": "...", "reason": "one short sentence"}}
+Answer in JSON only: {{"verdict": "one" | "two" | "cannot_tell", "leaning": "one" | "two" | "none", "how": "...", "said": "words of one turn" | null, "here": "words about A" | null, "there": "words about B" | null, "first": "..." | null, "then": "..." | null, "known_a": "...", "known_b": "...", "reason": "one short sentence"}}
 """
 
 SKEPTIC = """You are the sceptical reader. Your job is to look for any reason these are TWO, or that the record does not show them as one, before you answer.
 
 """ + PROMPT.replace("Answer with one of:", 'Answer with one of (say "one" only if, having looked for a reason they are two, you find none):')
+
+
+#: Shown when the code found one personal account on both records (`two_name_proofs.Accounts.shared`).
+ACCOUNT = """
+ONE ACCOUNT: the memory holds {account} as A's own and as B's own. A personal account has one owner, so this shows ONE person and "one" needs no other words, UNLESS something shown says otherwise: the account is a team's, a company's, a fan's or used by two people, or anything held about A or about B is somebody else's (another family, another job or another life than the account's owner). Then answer "cannot_tell".
+"""
 
 
 # --------------------------------------------------------------------------- names, read by code
@@ -305,6 +313,7 @@ class Names:
         self._keys: dict[tuple, set[str]] = {}
         self._said: dict[str, set[str]] | None = None
         self._near: dict[str, list[Thing]] = {}
+        self._accounts = two_name_proofs.Accounts(all_.values())
         for t in all_.values():
             for key in self._of(t):
                 self._keys.setdefault(key, set()).add(t.id)
@@ -339,6 +348,13 @@ class Names:
             if any(o.id not in (a.id, b.id) and text_fold.fold(o.name) != text_fold.fold(y.name) for o in self.near(x)):
                 return False
         return True
+
+    def with_account(self, t: Thing) -> list[Thing]:
+        return [o for o in self._accounts.beside(t) if self.account(t, o)] if t.person else []
+
+    def account(self, a: Thing, b: Thing) -> str:
+        """The one personal account both hold as their own ("@kitmor9 on X"), or ""."""
+        return self._accounts.shared(a, b, lambda x, y: bool(form(x, y, person=True)))
 
     def saying(self, words: list[str], skip: set[str]) -> dict[str, int]:
         """The held lines that say at least two of ``words``: the lexical index holds pages only."""
@@ -591,7 +607,7 @@ def _noun(a: Thing, b: Thing) -> str:
     return "person" if a.person and b.person else "thing"
 
 
-def build_prompt(case, noun: str, speaker: str, *, skeptic: bool = False) -> str:
+def build_prompt(case, noun: str, speaker: str, *, skeptic: bool = False, account: str = "") -> str:
     def others(side) -> str:
         return ", ".join(f"“{n}”" for n in side.all_names if text_fold.fold(n) != text_fold.fold(side.name)) or "no other name"
 
@@ -603,13 +619,13 @@ def build_prompt(case, noun: str, speaker: str, *, skeptic: bool = False) -> str
     return (SKEPTIC if skeptic else PROMPT).format(
         noun=noun, speaker=_speaker_line(speaker), a=case.a.name.replace('"', ""), b=case.b.name.replace('"', ""),
         a_names=others(case.a), b_names=others(case.b), a_record="\n".join(f"- {t}" for t in case.a.texts),
-        b_record="\n".join(f"- {t}" for t in case.b.texts), turns=turns)
+        b_record="\n".join(f"- {t}" for t in case.b.texts), turns=turns, account=ACCOUNT.format(account=account) if account else "")
 
 
 @dataclass
 class Read:
     """``verdict`` one | two | cannot_tell | "" (nothing usable), on what the code found: ``by`` ``said`` (the person's words), ``heard`` (a named
-    speaker's) and/or ``fact``."""
+    speaker's), ``fact``, ``account`` and/or ``beside`` (`two_name_proofs`)."""
 
     verdict: str = ""
     by: frozenset = frozenset()
@@ -619,6 +635,9 @@ class Read:
     quote: str = ""
     here: str = ""
     there: str = ""
+    account: str = ""
+    first: str = ""
+    then: str = ""
     known: tuple = ("", "")
     reason: str = ""
     model: str = ""
@@ -679,7 +698,26 @@ def _specific(memory_path: Path, case, here: str, there: str, speaker: str) -> b
     return False
 
 
-def located(memory_path: Path, case, parsed: object, speaker: str = "") -> Read:
+def _beside(memory_path: Path, case, first: str, then: str) -> tuple[str, str, dict] | None:
+    """The two passages, when each is in the same turn of the person's own, names one side only and has it and the speaker as
+    the two there are; ``None`` when any sentence of the person's own names both (they may be two at one table)."""
+    from api.services import question_revisit as qr
+
+    one, two = (qr._quote_span(memory_path, case, q) if q else None for q in (first, then))
+    if one is None or two is None or one[0] is not two[0] or not one[2]["kind"] == two[2]["kind"] == "user":
+        return None
+    a, b = case.a.names, case.b.names
+    sides = [qr._hits(a, b, q[1]) for q in (one, two)]
+    if sorted(sides) != [(False, True), (True, False)]:
+        return None
+    if not all(two_name_proofs.beside_the_speaker(q[1], a if s[0] else b) for q, s in zip((one, two), sides)):
+        return None
+    if any(qr._names_both(a, b, s) for t in case.turns if t.role in qr._OWN_WORDS for s in two_name_proofs.breaths(t.text)):
+        return None
+    return one[1], two[1], one[2]
+
+
+def located(memory_path: Path, case, parsed: object, speaker: str = "", account: str = "") -> Read:
     from api.services import name_revisit, question_revisit as qr, same_name_people as snp
 
     if not isinstance(parsed, dict):
@@ -714,6 +752,14 @@ def located(memory_path: Path, case, parsed: object, speaker: str = "") -> Read:
                 and snp._says(there, case.b.name) and _specific(memory_path, case, here, there, speaker)):
             by.add("fact")
             read.here, read.there = here, there
+    if verdict == "one" and account:
+        by.add("account")
+        read.account = account
+    if verdict == "one" and "said" not in by:
+        found = _beside(memory_path, case, _text(parsed, "first"), _text(parsed, "then"))
+        if found is not None:
+            by.add("beside")
+            read.first, read.then, read.span = found
     read.by = frozenset(by)
     if verdict == "one" and not by:
         read.verdict, read.leaning = "cannot_tell", "one"
@@ -735,9 +781,11 @@ class Outcome:
         return self.what != "wait" or self.read.leaning == "two"
 
 
-def decide(first: Read, second: Read | None, names_fit: str, alone: bool, person: bool, together: bool = False) -> str:
+def decide(first: Read, second: Read | None, names_fit: str, alone: bool, person: bool, together: bool = False,
+           clash: bool = False) -> str:
     """What two reads allow. Pure: the bar for a join is here and nowhere else. ``together``: a turn names both, so only
-    words that present them as one can join them, never a shared fact (ruling 74 b, 65 c)."""
+    words that present them as one can join them, never a shared fact (ruling 74 b, 65 c). ``clash``: each has an account of
+    its own on one site, so only the person's own words join them."""
     if not first.verdict or (second is not None and not second.verdict):
         return "unread"
     if second is None or first.verdict != second.verdict or first.verdict == "cannot_tell":
@@ -746,6 +794,12 @@ def decide(first: Read, second: Read | None, names_fit: str, alone: bool, person
         return "apart"
     if "said" in first.by and "said" in second.by:
         return "join"
+    if clash:
+        return "wait"
+    if "account" in first.by and "account" in second.by:
+        return "join"                # one personal account, and names that fit (`two_name_proofs`)
+    if person and names_fit and alone and "beside" in first.by and "beside" in second.by:
+        return "join"                # "<Full Name> and I", then "<Short> and me", of one thing in one turn
     if names_fit and alone and "heard" in first.by and "heard" in second.by:
         return "join"                # a named speaker says it plainly and the names are forms of one name
     if together or not ("fact" in first.by and "fact" in second.by and alone):
@@ -755,22 +809,23 @@ def decide(first: Read, second: Read | None, names_fit: str, alone: bool, person
     return "join" if not person and first.how == second.how == "translation" else "wait"
 
 
-async def assess(memory_path: Path, case, a: Thing, b: Thing, judge, *, speaker: str, alone: bool) -> Outcome:
+async def assess(memory_path: Path, case, a: Thing, b: Thing, judge, *, speaker: str, alone: bool, account: str = "") -> Outcome:
     async def ask(skeptic: bool) -> Read:
         try:
-            parsed = await judge(SYSTEM, build_prompt(case, _noun(a, b), speaker, skeptic=skeptic))
+            parsed = await judge(SYSTEM, build_prompt(case, _noun(a, b), speaker, skeptic=skeptic, account=account))
         except (asyncio.CancelledError, engine_errors.EngineError):
             raise
         except Exception as exc:  # noqa: BLE001 - a read that failed has read nothing
             logger.debug(f"Two names read failed: {type(exc).__name__}")
             return Read()
-        return await asyncio.to_thread(located, memory_path, case, parsed, speaker)
+        return await asyncio.to_thread(located, memory_path, case, parsed, speaker, account)
 
     first = await ask(False)
     if first.verdict not in ("one", "two"):
         return Outcome(decide(first, None, "", alone, a.person), first)
     second = await ask(True)
-    what = decide(first, second, forms(a.names, b.names, person=a.person), alone, a.person, any(t.both for t in case.turns))
+    what = decide(first, second, forms(a.names, b.names, person=a.person), alone, a.person, any(t.both for t in case.turns),
+                  a.person and two_name_proofs.clash(a, b))
     if what == "wait" and second.verdict and first.verdict != second.verdict:
         first.leaning = second.leaning if second.verdict == "cannot_tell" else ""
     return Outcome(what, first, 2)
@@ -789,9 +844,9 @@ def _guard(memory_path: Path, a: Thing, b: Thing) -> dict:
     return guard
 
 
-def digest(case, a: Thing, b: Thing) -> str:
+def digest(case, a: Thing, b: Thing, account: str = "") -> str:
     h = hashlib.sha256()
-    for part in (a.id, b.id, json.dumps([a.names, b.names, case.a.texts, case.b.texts]),
+    for part in (a.id, b.id, account, json.dumps([a.names, b.names, case.a.texts, case.b.texts]),
                  json.dumps([(t.episode, t.text) for t in case.turns])):
         h.update(part.encode("utf-8", "replace") + b"\0")
     return h.hexdigest()[:20]
@@ -882,6 +937,10 @@ def _reason(outcome: Outcome) -> str:
     read, limit = outcome.read, full_name_join.REASON_QUOTE_CHARS
     if read.by & {"said", "heard"}:
         text = f"{'You said it' if 'said' in read.by else 'It was said'}: “{full_name_join._trim(read.quote, limit)}”"
+    elif "account" in read.by:
+        text = f"Two names for one: both are {read.account}."
+    elif "beside" in read.by:
+        text = f"You said “{full_name_join._trim(read.first, limit)}” and “{full_name_join._trim(read.then, limit)}” of one person."
     else:
         text = (f"Two names for one: “{full_name_join._trim(read.here, limit)}” and "
                 f"“{full_name_join._trim(read.there, limit)}” say the same thing.")
@@ -908,7 +967,7 @@ async def _settle(memory_path: Path, settings, a: Thing, b: Thing, outcome: Outc
         item.stem, "merge_suggestion", RULE if join else APART,
         {"action": "merge", "merge_target": b.id} if join else {"action": "dismiss"},
         answer=f"Same as {b.name}" if join else f"Not {b.name}",
-        quote={"episode": user["episode"], "quote": read.quote} if user else None, model=read.model or None,
+        quote={"episode": user["episode"], "quote": read.quote or read.first} if user else None, model=read.model or None,
         fingerprint=item.read_bytes(), guard=guard, reason=_reason(outcome), spans=[read.span] if read.span else [],
         why=read.reason)
     try:
@@ -978,6 +1037,12 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
 
     def find() -> tuple[list[tuple[Thing, list[Thing]]], list[tuple[str, str]]]:
         rows, sure, seen = [], [], set(held)
+        for i in todo:                       # one personal account on both: read with no screen
+            for o in index.with_account(all_[i]):
+                pair = tuple(sorted((i, o.id)))
+                if pair not in seen and not may_be_one(memory_path, all_[i], o, kept):
+                    seen.add(pair)
+                    sure.append(pair)
         for i in todo:                       # a form of one name that fits nobody else is read with no screen
             for o in index.near(all_[i]):
                 pair = tuple(sorted((i, o.id)))
@@ -1009,7 +1074,9 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
         except Exception as exc:  # noqa: BLE001 - names not screened tonight wait for their next change
             logger.debug(f"Two names screen failed: {type(exc).__name__}")
             report.skip("screen_failed")
-    fit = {p: forms(all_[p[0]].names, all_[p[1]].names, person=all_[p[0]].person) for p in [*fresh, *held]}
+    account = {p: index.account(all_[p[0]], all_[p[1]]) for p in [*fresh, *held]}
+    fit = {p: forms(all_[p[0]].names, all_[p[1]].names, person=all_[p[0]].person) or ("account" if account[p] else "")
+           for p in [*fresh, *held]}
     fresh = [p for p in dict.fromkeys(fresh) if p not in held]
     # Rows, each id a value of its own, so deleting a page finds and drops them (`forget_reach`).
     known = {(str(r.get("a")), str(r.get("b"))): r for r in state.get("reads") or [] if isinstance(r, dict)}
@@ -1032,7 +1099,7 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
                 if why in ("kept_apart", "two_full_names", "kinds", "part") and not dry_run:
                     same_name_doubts.drop_names(memory_path, [pair])
                 continue
-            key, stamp = pair, digest(case, a, b)
+            key, stamp = pair, digest(case, a, b, account[pair])
             before = known.get(key) or {}
             tries = int(before.get("t") or 0) if before.get("d") == stamp else 0
             if before.get("d") == stamp and (before.get("o") != "unread" or tries >= MAX_UNREAD_TRIES):
@@ -1047,7 +1114,7 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
                 continue
             guard = _guard(memory_path, a, b)
             alone = await asyncio.to_thread(index.alone, a, b)
-            outcome = await assess(memory_path, case, a, b, judge, speaker=speaker, alone=alone)
+            outcome = await assess(memory_path, case, a, b, judge, speaker=speaker, alone=alone, account=account[pair])
             report.read += 1
             report.calls += outcome.calls
             if trace is not None:

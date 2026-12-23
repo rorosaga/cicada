@@ -529,3 +529,133 @@ def test_what_is_remembered_holds_no_name(memory):
     tend(memory, script(WAIT))
     text = json.dumps(two_names._state(memory))
     assert "tram" not in text and "Guillermo" not in text
+
+
+# --------------------------------------------------------------------------- one account, one other person (`two_name_proofs`)
+
+
+def on_x(*handles: str) -> list[dict]:
+    return [{"ref": f"https://x.com/{h}", "kind": "url", "predicate": "x", "added_by": "user", "added_at": "2026-11-01"} for h in handles]
+
+
+def person(name: str, *handles: str, **fm) -> two_names.Thing:
+    return two_names.Thing(name.lower().replace(" ", "-"), name, [name, *fm.pop("names", [])], fm.pop("kind", "person"), True, [],
+                           {"sources": on_x(*handles), **fm})
+
+
+def shared(a, b, *others) -> str:
+    return two_names.Names(Path("."), {t.id: t for t in (a, b, *others)}).account(a, b)
+
+
+ONE = {"verdict": "one", "leaning": "one", "how": "other", "said": None, "here": None, "there": None, "reason": "r"}
+
+
+def test_one_personal_account_on_both_is_seen():
+    assert shared(person("Kit Moreau", "kitmor9"), person("Kit", "KitMor9")) == "@kitmor9 on X"
+    assert shared(person("Kit Moreau", "kitmor9"), person("Kit", names=["@kitmor9"])) == "@kitmor9 on X"
+    assert shared(person("Kit Moreau", "kitmor9"), person("Kit (kitmor9)")) == "@kitmor9 on X"
+    assert shared(person("Kit Moreau", "kitmor9"), person("Kit", names=["kitmor9"])) == "@kitmor9 on X"
+    assert shared(person("Kit Moreau", "kitmor9"), person("Kit", names=["Kitty"])) == ""
+    assert shared(person("Kit Moreau (2024)"), person("Kit (2024)")) == ""
+
+
+@pytest.mark.parametrize("what,a,b,others", [
+    ("a team's", person("Mara Holt", "lumenteam"), person("Mara", "lumenteam"), ()),
+    ("a team's with her name", person("Mara Holt", "marateam"), person("Mara", "marateam"), ()),
+    ("a family's", person("Jonas Thorsen", "thorsenfamily"), person("Jonas", "thorsenfamily"), ()),
+    ("a company holds it", person("Kit Moreau", "kitmor9"), person("Kit", "kitmor9"), (person("Kitworks", "kitmor9", kind="company"),)),
+    ("somebody else holds it", person("Kit Moreau", "kitmor9"), person("Kit", "kitmor9"), (person("Tilda", "kitmor9"),)),
+    ("names that do not fit", person("Kit Moreau", "kitmor9"), person("Tilda", "kitmor9"), ()),
+    ("nearly the same", person("Kit Moreau", "kitmor9"), person("Kit", "kitmor8"), ()),
+    ("another account on the same site", person("Kit Moreau", "kitmoreau"), person("Kit", "kitmor9"), ()),
+])
+def test_an_account_that_proves_nothing(what, a, b, others):
+    assert shared(a, b, *others) == "", what
+
+
+def test_a_proposed_a_removed_and_a_works_at_link_are_nobodys_own():
+    link = on_x("kitmor9")[0]
+    for source in ({**link, "added_by": "cicada", "proposed": True}, {**link, "predicate": "works-at"},
+                   {**link, "ref": "https://x.com/kitmor9/status/12"}):
+        assert shared(person("Kit Moreau", "kitmor9"), person("Kit", sources=[source])) == ""
+    assert shared(person("Kit Moreau", "kitmor9"), person("Kit", names=["@kitmor9"], sources_removed=[link])) == ""
+
+
+def test_a_held_names_own_post_gives_its_account_only_when_its_line_says_so():
+    from api.services import two_name_proofs
+    from types import SimpleNamespace as NS
+
+    def held(name, fact):
+        line = NS(description="", summary="", key_facts=[fact], links=[{"url": "https://x.com/kitmor9/status/12"}])
+        return two_names.Thing("h", name, [name], "person", False, [], {}, line)
+
+    assert two_name_proofs.accounts(held("Kit", "Posts on X as kitmor9.")) == {("x", "kitmor9")}
+    assert two_name_proofs.accounts(held("Kit", "Kit's x.com handle is @kitmor9.")) == {("x", "kitmor9")}
+    assert two_name_proofs.accounts(held("Kit", "Won a prize, says a post by somebody.")) == frozenset()
+
+
+def test_one_account_joins_when_both_reads_say_one_and_not_when_one_doubts(memory):
+    say(memory, "Kit", "Kit posts about tide maps", sources=on_x("kitmor9"))
+    say(memory, "Kit Moreau", "Kit Moreau measures the harbour", sources=on_x("kitmor9"))
+    judge = script(ONE, WAIT)
+    assert tend(memory, judge).joined == 0 and "ONE ACCOUNT" in judge.calls[0]
+    say(memory, "Kit", "Kit posts about gauges", sources=on_x("kitmor9"))
+    assert tend(memory, script(ONE)).joined == 1 and pages(memory) == {"kit-moreau"}
+
+
+def test_two_accounts_on_one_site_stop_a_shared_fact(memory):
+    say(memory, "Memo", A_LINE, sources=on_x("memo_i"))
+    say(memory, "Guillermo Ibarra", B_LINE, sources=on_x("gibarra"))
+    assert tend(memory, script(fact())).joined == 0
+
+
+FIRST = "This weekend Guillermo Ibarra and I are building at the Harbour Hack in Kiel"
+THEN = "At the Harbour Hack Memo and me were locked in from the first hour"
+BESIDE = {**ONE, "first": FIRST, "then": THEN}
+
+
+def told(memory, turn: str) -> None:
+    say(memory, "Guillermo Ibarra", "Guillermo Ibarra studies tide sensors")
+    ep = say(memory, "Memo", "Memo is a good friend", said=turn) and None
+    assert ep is None
+
+
+def test_the_one_other_person_beside_the_speaker_joins(memory):
+    told(memory, f"{FIRST}. {THEN}")
+    assert tend(memory, script(BESIDE)).joined == 1 and pages(memory) == {"guillermo-ibarra"}
+
+
+@pytest.mark.parametrize("turn", [
+    f"Tilda, {FIRST[13:]}. {THEN}",                                            # a third one
+    f"{FIRST}. {THEN}. Memo and Guillermo Ibarra had never met",               # a sentence with both
+    f"{FIRST}. At the Harbour Hack Memo was locked in from the first hour",    # not beside the speaker
+])
+def test_a_turn_that_may_mean_two_people_joins_nothing(memory, turn):
+    told(memory, turn)
+    first = next(s for s in turn.split(". ") if "Ibarra and I" in s)
+    then = next(s for s in turn.split(". ") if "locked in" in s)
+    assert tend(memory, script({**ONE, "first": first, "then": then})).joined == 0
+
+
+def test_the_short_name_somebody_else_could_have_stays_apart(memory):
+    say(memory, "Guillermo Falk", "Guillermo Falk plays football")
+    told(memory, f"{FIRST}. {THEN}")
+    assert tend(memory, script(BESIDE)).joined == 0
+
+
+def test_beside_the_speaker_reads_the_words():
+    from api.services.two_name_proofs import beside_the_speaker as beside
+
+    for text in ("Memo and I won", "yo y Memo ganamos", "Memo y yo perdimos", "me and Memo won", "But then Memo and me won"):
+        assert beside(text, ["Memo"]), text
+    for text in ("Tilda, Memo and I won", "Tilda and Memo and I won", "Memo and Ida won", "Memo and I and Tilda won", "I met Memo", "Memorial and I"):
+        assert not beside(text, ["Memo"]), text
+
+
+def test_a_short_last_word_ends_a_sentence_and_a_title_does_not():
+    from api.services.two_name_proofs import breaths
+
+    assert breaths("Just the two of us. And then Memo and me won. Really") == ["Just the two of us.", "And then Memo and me won.", "Really"]
+    assert breaths("Guillermo Ibarra met Dr. Memo there") == ["Guillermo Ibarra met Dr. Memo there"]
+    assert breaths("On the list:\nMemo\nGuillermo Ibarra") == ["On the list:\nMemo\nGuillermo Ibarra"]
+    assert breaths("Éramos dos. Él ganó") == ["Éramos dos.", "Él ganó"]
