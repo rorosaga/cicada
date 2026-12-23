@@ -27,6 +27,22 @@ final class OnboardingPagesTests: XCTestCase {
         XCTAssertNil(OnboardingPage(stored: ""))
     }
 
+    /// §9 2026-12-22 (8): the system draws a large control at one size, so at the largest text Continue stood small beside
+    /// a grown Back. The buttons follow the text size, by the same factor, and nothing moves at the default one.
+    @MainActor func testTheFootsButtonsFollowTheTextSize() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("the older bezel has one height") }
+        let saved = CicadaTheme.uiScale
+        defer { CicadaTheme.uiScale = saved }
+        func heights() -> [CGFloat] {
+            [NSHostingView(rootView: PrimaryActionButton(title: "Continue", large: true) {}).fittingSize.height,
+             NSHostingView(rootView: OnboardingOutlinedButton(title: "Not now") {}).fittingSize.height]
+        }
+        CicadaTheme.uiScale = 1
+        let usual = heights()
+        CicadaTheme.uiScale = 1.4
+        for (now, was) in zip(heights(), usual) { XCTAssertEqual(now, was * 1.4, accuracy: 1.5) }
+    }
+
     /// Owner 2026-10-16 — the study room is onboarding's one illustration: the worm's mood says what each step is about,
     /// and the room is drawn at a whole number of points per cell (never resampled), the pane's width is always a whole
     /// number of cells so the room runs edge to edge (ROR-118), and the Welcome's card is 800 pt over a 5 pt room.

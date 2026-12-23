@@ -58,6 +58,7 @@ struct AgentsStep: View {
         .task { await live.run() }
         .task {
             await model.load()
+            noteClaudeSetUp()
             for entry in AgentCatalog.all { await model.select(entry) }
         }
     }
@@ -142,11 +143,22 @@ struct AgentsStep: View {
         }
     }
 
-    private func setUpClaude(_ row: AgentStepRow) {
+    private var claudeServer: [String: Any] {
         let memory = model.memoryRoot.flatMap { $0.isEmpty ? nil : $0 } ?? runtime.memoryRootDefault
-        let server = ClaudeDesktopConfig.server(command: runtime.mcpCommand.command, args: runtime.mcpCommand.args,
-                                                memory: memory)
-        let result = ClaudeDesktopConfig.apply(server: server, at: ClaudeDesktopConfig.configURL())
+        return ClaudeDesktopConfig.server(command: runtime.mcpCommand.command, args: runtime.mcpCommand.args, memory: memory)
+    }
+
+    /// The Claude app has no probe until it calls, so its file says whether Connect was pressed: a Back or a relaunch
+    /// offered it again.
+    private func noteClaudeSetUp() {
+        guard claudeAppInstalled, ClaudeDesktopConfig.isSetUp(server: claudeServer, at: ClaudeDesktopConfig.configURL())
+        else { return }
+        started.insert("claude")
+        outcome["claude"] = AgentQuickSetup.caption(.alreadySetUp)
+    }
+
+    private func setUpClaude(_ row: AgentStepRow) {
+        let result = ClaudeDesktopConfig.apply(server: claudeServer, at: ClaudeDesktopConfig.configURL())
         switch result {
         case .done, .alreadySetUp: started.insert(row.id); outcome[row.id] = AgentQuickSetup.caption(result)
         case .claudeNotSetUp, .leftUntouched, .failed: outcome[row.id] = AgentQuickSetup.caption(result)

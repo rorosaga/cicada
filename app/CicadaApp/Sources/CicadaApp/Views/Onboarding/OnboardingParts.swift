@@ -222,7 +222,10 @@ struct OnboardingOutlinedButton: View {
 
     var body: some View {
         Button(action: action) {
-            if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
+            Group {
+                if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
+            }
+            .largeControlLabel()
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
