@@ -40,6 +40,8 @@ telethon>=1.45,<2
 cryptg>=0.6
 thefuzz[speedup]>=0.22.1
 tqdm>=4.66.0
+# The plain page reader's second extractor (api/services/page_text.py, G164), with lxml: Apache-2.0 since 1.8.
+trafilatura>=2.4,<3
 uvicorn[standard]>=0.44.0
 # The bundled embedding model's runtime (api/services/onnx_embedder.py); the developer set
 # carries it too, so a checkout runs the same model (`make embedding-model`). numpy and certifi
