@@ -340,6 +340,7 @@ def test_a_runs_cache_serves_its_batches_and_keeps_only_the_pages_between_them(t
     assert markdown_parser._page_cache_var.get() is None and markdown_parser._open_caches == set()
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps no change time: the run's full pass finds it, the test below")
 def test_a_page_rewritten_in_place_with_its_time_put_back_is_read_again(tmp_path):
     bank = _bank(tmp_path)
     page = bank / "entities" / "alpha-project.md"
@@ -350,3 +351,19 @@ def test_a_page_rewritten_in_place_with_its_time_put_back_is_read_again(tmp_path
         assert (page.stat().st_size, page.stat().st_mtime_ns) == (st.st_size, st.st_mtime_ns)
         after = markdown_parser.parse(page)
     assert after.frontmatter != before.frontmatter or after.body != before.body
+
+
+def test_where_no_change_time_is_kept_the_runs_full_pass_finds_that_page(tmp_path, monkeypatch):
+    from api.services import tail_reads
+
+    real = markdown_parser._stamp_or_none
+    monkeypatch.setattr(markdown_parser, "_stamp_or_none", lambda path: (real(path) or (None,) * 4)[:3])   # as on Windows
+    bank = _bank(tmp_path)
+    page = bank / "entities" / "alpha-project.md"
+    with markdown_parser.page_cache(bank, run_long=True):
+        before, st = markdown_parser.parse(page), page.stat()
+        page.write_text(page.read_text().replace("Alpha", "Gamma"))
+        os.utime(page, ns=(st.st_atime_ns, st.st_mtime_ns))
+        assert markdown_parser.parse(page).frontmatter == before.frontmatter   # nothing shows it changed
+        assert tail_reads.audit(bank) == (1, 1)
+        assert markdown_parser.parse(page).frontmatter != before.frontmatter

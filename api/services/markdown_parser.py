@@ -383,7 +383,8 @@ def _stamp_or_none(path: str):
         st = os.stat(path)
     except OSError:
         return None
-    # The change time too: an in-place rewrite of the same size that puts the modified time back still moves it.
+    # The change time too: an in-place rewrite of the same size that puts the modified time back still moves it (not on
+    # Windows, where this is the creation time: there the run's full pass finds such a page).
     return (st.st_ino, st.st_mtime_ns, st.st_size, st.st_ctime_ns)
 
 

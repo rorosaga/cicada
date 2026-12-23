@@ -130,7 +130,7 @@ admitted writer's release (`write_admission`) empties the cache of its bank, wha
 command that rewrites working-tree files (`checkout`, `restore`, `reset`, `stash`…) starts it over. The cache belongs to the task and the worker threads `asyncio.to_thread` starts, never across
 banks. **Since 2026-12-22 (G171) a drain's batches share one**, freed at the run's end: between batches it keeps only the
 pages (`keep_only`), another writer's release no longer empties it (on a live memory that is every captured turn), and
-the file's change time joined its stamp, so an in-place rewrite that puts the modified time back is still seen. The run's
+the file's change time joined its stamp, so an in-place rewrite that puts the modified time back is still seen (Windows keeps no change time: there the full pass finds it). The run's
 full pass over the pages (below) checks what it served. A plain cycle's cache is its own. Synthetic owner-scale drain (3 × 25, fake engine): 113.1 → 99.8 s, YAML loads 212k → 57k, the pages written
 byte-identical.
 
