@@ -768,7 +768,9 @@ def test_requests_nothing_can_answer_do_not_pile_up(world):
     client = oauth.Client(client_id="cic_client_flood", kind="dcr", name=None, redirect_uris=["https://x.example/cb"],
                           auth_method="none")
     most = 0
-    for _ in range(2000):
+    # Past the age at which the oldest rows go (the request's own life plus an hour), and no further: each call is a
+    # synced commit, so 2,000 took ~140 s alone on a Windows runner and under load passed the 300 s test timeout.
+    for _ in range((oauth.REQUEST_TTL_S + 3600) // 10 + 80):
         clock.now += timedelta(seconds=10)  # the per-source limit's own pace
         server.start_request(client=client, redirect_uri="https://x.example/cb", code_challenge="c", state=None,
                              resource="https://testserver/mcp", scopes_asked=[], source="s")
