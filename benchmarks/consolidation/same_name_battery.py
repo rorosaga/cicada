@@ -90,7 +90,8 @@ def key_from(path: Path) -> str:
     raise SystemExit("no ANTHROPIC_API_KEY")
 
 
-async def run(cases: list[dict], repeats: int, ask, concurrency: int = 24, strong_ask=None, speaker: bool = True) -> list[dict]:
+async def run(cases: list[dict], repeats: int, ask, concurrency: int = 24, strong_ask=None, speaker: bool = True,
+              pets: bool = False) -> list[dict]:
     """Replay every case ``repeats`` times through the real ``same_name_people.plan`` with ``ask(system, prompt)``."""
     gate = asyncio.Semaphore(concurrency)
 
@@ -107,6 +108,8 @@ async def run(cases: list[dict], repeats: int, ask, concurrency: int = 24, stron
         extra = (strong,) if strong_ask is not None else ()
         # A case may name the bank's owner (``speaker``): the judge is told whose conversations these are, as in a run.
         named = {"speaker": case["speaker"]} if speaker and case.get("speaker") and "speaker" in inspect.signature(snp.plan).parameters else {}
+        if pets:
+            named["pets"] = True
         runs = await asyncio.gather(*(snp.plan(case["name"], mentions, identities, judge, *extra, **named) for _ in range(repeats)))
         flags = [score_case(case, p) for p in runs]
         return {"id": case["id"], "kind": case["kind"], "runs": len(runs), "false": sum(f for f, _ in flags),
@@ -220,6 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     engines.add_argument(p)
     p.add_argument("--no-strong", action="store_true", help="--engine plan: leave the main model's second reading out (default: in, as in a run)")
     p.add_argument("--no-speaker", action="store_true", help="do not tell the judge the owner's name (the code before 2026-11-24)")
+    p.add_argument("--pets", action="store_true", help="with `sleep_fewer_name_questions` on: what a pet's guessed kind is worth")
     a = p.parse_args(argv)
     if a.from_calls:
         print(json.dumps(from_calls(a.from_calls), indent=1, ensure_ascii=False))
@@ -237,11 +241,12 @@ def main(argv: list[str] | None = None) -> int:
     with _leg_environment(home, bank), engines.tally() as counted:
         if a.engine == "plan":
             ask, strong = plan_asks(a.judge, a.main, bank, strong=not a.no_strong)
-            rows = asyncio.run(run(cases, a.repeats, ask, concurrency=2, strong_ask=strong, speaker=not a.no_speaker))
+            rows = asyncio.run(run(cases, a.repeats, ask, concurrency=2, strong_ask=strong, speaker=not a.no_speaker,
+                                   pets=a.pets))
         else:
             strong = product_ask(a.strong, a.strong, home, bank) if a.strong else None
             rows = asyncio.run(run(cases, a.repeats, product_ask(a.judge, a.main, home, bank), strong_ask=strong,
-                                   speaker=not a.no_speaker))
+                                   speaker=not a.no_speaker, pets=a.pets))
         print(report(rows, spend(home)))
         if a.engine == "plan":
             print(f"answers the parser could not use (`Plan.unreadable`): {sum(r['unreadable'] for r in rows)} "
