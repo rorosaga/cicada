@@ -105,7 +105,7 @@ final class SameNameTests: XCTestCase {
         XCTAssertEqual(RunItemGroups.pageLabel(page, names: EntityNames.empty), "Alpha · IDE")
     }
 
-    func test_aPickThePageOptionDecodesItsPage_andTheCatchUpAnswersWithItsKey() throws {
+    func test_aPickThePageOptionDecodesItsPage_andItsButtonAnswersWithItsKey() throws {
         let item = try JSONDecoder().decode(InboxItem.self, from: Data(#"""
         {"id": "inbox-002", "kind": "merge_suggestion", "requiredInput": "merge", "title": "Which Alpha is this?",
          "entityId": "alpha", "entityName": "Alpha", "mergeTargetHint": "alpha", "sameTitle": ["alpha", "alpha-program"],
@@ -118,8 +118,8 @@ final class SameNameTests: XCTestCase {
         XCTAssertEqual(item.options.map(\.pageName), ["Alpha", "Alpha", nil])
         XCTAssertEqual(item.options.map(\.qualifier), ["IDE", "program", nil])
         XCTAssertEqual(FocusCardVariant.of(item), .options, "one tap per page, never same/different")
-        let reading = CatchupTurnReply.Reading(optionKey: "page:alpha-program", answer: nil, quote: "the program one")
-        let resolution = try XCTUnwrap(CatchupAnswers.resolution(item, reading))
+        let chip = try XCTUnwrap(CatchupAnswers.chips(item).first { $0.label == "Alpha (program)" })
+        let resolution = try XCTUnwrap(chip.resolution)
         XCTAssertEqual(resolution.action, "resolve")
         XCTAssertEqual(resolution.optionKey, "page:alpha-program")
     }

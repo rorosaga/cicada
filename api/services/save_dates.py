@@ -213,10 +213,10 @@ def _moment(raw) -> datetime | None:
     return at if at is not None and at.year > 1 else None
 
 
-def _utc_day(raw) -> str | None:
-    """A bare day stays that day; an instant is its UTC day (the Sources page's rule, ``channel_items._day``)."""
+def _own_day(raw) -> str | None:
+    """A bare day stays that day; an instant is the person's own day (the Sources page's rule, ``channel_items._day``)."""
     at = _moment(raw)
-    return _bare(raw) or (at.astimezone(timezone.utc).date().isoformat() if at else None)
+    return _bare(raw) or (at.astimezone().date().isoformat() if at else None)
 
 
 def listed(origin: str) -> bool:
@@ -255,12 +255,12 @@ def _saves(memory_path: Path, pages: dict, eps: dict, of_page: dict) -> list[_Sa
             or entry.get(episode_time.PUBLISHED_KEY) or ep.get(episode_time.PUBLISHED_KEY)
         shown = entry.get("content_saved_at") or own
         said = saved_at.posted_day(ep.get("posted")) or saved_at.posted_day(str(media.get("posted") or "")) \
-            or _utc_day(entry.get("posted_at"))
+            or _own_day(entry.get("posted_at"))
         inside = posted_instant(entry.get("url") or media.get("url") or ep.get("url"))
         parsed = episode_ids.parse_episode_id(episode)
         out.append(_Save(
             page=page, episode=episode, origin=str(fm.get("origin") or ep.get("origin") or "").strip(),
-            folder=str(ep.get("folder") or fm.get("folder") or ""), dated=_moment(own), day=_utc_day(shown),
+            folder=str(ep.get("folder") or fm.get("folder") or ""), dated=_moment(own), day=_own_day(shown),
             received=_moment(entry.get("saved_at") or ep.get(episode_ids.RECEIVED_KEY) or media.get("saved_at")
                              or fm.get("created")),
             posted=inside or _moment(said),
@@ -347,7 +347,7 @@ def _build(memory_path: Path, pages: dict, eps: dict, of_page: dict, lists: dict
                               - (came.place if came else 0) * _STEP)
         elif came is not None:
             sort = came.at
-            day = None if listed(s.origin) else s.received.astimezone(timezone.utc).date().isoformat()
+            day = None if listed(s.origin) else s.received.astimezone().date().isoformat()
         else:
             sort = s.posted.timestamp() if s.posted else UNDATED
         out[s.page] = When(sort=sort, day=day, posted=s.posted_day)

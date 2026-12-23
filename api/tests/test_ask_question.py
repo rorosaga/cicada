@@ -93,6 +93,7 @@ def test_only_the_line_that_says_the_same_goes(bank):
      "Where Bob Example lives.", False),
     (TOOLS, "The memory does not say whether \"Tern\" is a CLI tool", True),
     (TOOLS, "Who first showed them Tern.", False),
+    ({**TOOLS, "entity_id": "tool-example-a-cli"}, "Nothing says whether Tern (CLI) and Tern are the same tool.", True),
     (WENT, "No record of whether the gripper camera calibration finished.", True),
     (WENT, "Who else is on the Rover Arm Project.", False),
     (WENT, "Whether the gripper can lift a tray.", False),

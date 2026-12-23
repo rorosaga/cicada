@@ -289,7 +289,6 @@ final class InboxAllListBenchTests: XCTestCase {
             ms("[\(n)] page derivations, kept") { pageDerivations(vm) }
             ms("[\(n)] one G115 sort") { _ = InboxColumns.visible(items, filter: nil) }
             ms("[\(n)] row words, every row") { rowWords(items) }
-            ms("[\(n)] HomeQuestions.figures") { _ = HomeQuestions.figures(items, now: .now) }
             ms("[\(n)] lay out the full list", runs: 2) { layOut(list(vm)) }
         }
     }

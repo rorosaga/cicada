@@ -321,6 +321,18 @@ def local_day(raw) -> date | None:
         return None
 
 
+def own_today(now: datetime | None = None) -> date:
+    """Today as the person counts it: :func:`local_day`'s zone, never the UTC day. Every count or "today" a person reads
+    starts here (2026-12-22: Home said nothing was captured today each evening from 20:00 in Caracas)."""
+    return (now or datetime.now(timezone.utc)).astimezone().date()
+
+
+def zone_tag(now: datetime | None = None) -> str:
+    """The person's UTC offset ("-0400"), for the ETag or cache key of an answer bucketed by their day: a trip or a clock
+    change moves the buckets with no write."""
+    return (now or datetime.now(timezone.utc)).astimezone().strftime("%z")
+
+
 def zone_offset_minutes(zone_name, at: datetime | None = None) -> int | None:
     """A client's IANA zone name (``Europe/Madrid``) as its UTC offset in minutes at ``at`` (now by default), east
     positive — what :func:`id_day` takes. ``None`` for anything that is not a known zone, or an offset outside

@@ -4609,14 +4609,18 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    card, and both numbers the note an agent starts with, which keeps the rule on when to ask. Home keeps one line, only for
    what is stopped until he says. *Not sure yet* opens from Sleep's row of lists and from ⌘K. **My readings, marked as
    mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
-   rather than moving another page's key; the catch-up chat has no way in on the Mac now and its code is left for a removal
-   of its own.
+   rather than moving another page's key; the catch-up chat had no way in then, and its code was removed from the Mac and
+   the phone on its own afterwards; its two routes stay for phone builds made before that, and an agent's catch-up stays.
    **(3) Built, the list** (from #1525's held draft, the row he picked on 21 December): every row of *Not sure yet* carries
    its question's own answers, with the same Undo. The question is never cut: it wraps, and its page's name, then its
    source, give way. No number is left in the list. **My readings, marked as mine:** a kind has a tab only with five
    questions or more (`InboxTabs.worthATab`), and with no such kind there are no tabs; two records that disagree, a chain
    of one person, a question that wants words and one that needs more than three lines beside its answers show *Answer*,
    which opens them; "Settled by a check" keeps its number, since it counts what is closed.
+   **(4) Built, the phone's part here** (`phone_memory`, `catchup_queue.stopped_until_said`): `POST /capture/ask` with
+   `withQuestion` carries the same one question, whole, with its answers, and the gap lines it says already in the words the
+   phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an
+   app's request), as a word and never a number, for the one line Home may show. The screens are in cicada-app.
    *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
 119. **A project's page shows the work as it comes in, its days, his calendars and its memories, on one page (owner, 2026-12-22, via main and the orchestrator; G141, G110, G224; amends ruling 45 Q6 and Q7, and ruling 48's five rows a section for this page's Work).**
    His words: "a better view for the project page would be one where i can see what conversations/agents have been working on it, as they come in, a deadlines/simplified calendar view, maybe small rounded corner squares per days like a github contribution graph with days lit up that have deadlines or smth, can sync my calendars, i can see what memories are part of the project, stuff like this". On the drawings: "yeah go ahead build it".

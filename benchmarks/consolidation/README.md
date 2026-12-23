@@ -97,6 +97,8 @@ cannot see a one-in-ten defect; both cost cents and need only `ANTHROPIC_API_KEY
 
 - `same_name_battery.py`: 71 labelled single judge inputs (46 one person, 25 two), each replayed N times through the real
   `same_name_people.plan`. Scored as a false split (one person cut in two) or a missed split (two kept as one).
+  `--cases one_pet_cases.json --pets`: pets whose kind the reader guessed ("a cat", then "a dog"), beside a friend's animal and a
+  person of the same name; `--pets` is `sleep_fewer_name_questions` on.
 - `dropped_battery.py` (with `dropped_cases.json`, 28 invented conversations plus the benchmark's own book conversation):
   a fact the person says in passing inside a conversation about something else (a book finished, a film, a trip, a course,
   a purchase, a race, a doctor's visit, a decision; English, Spanish, French; and counter-cases that must not become the

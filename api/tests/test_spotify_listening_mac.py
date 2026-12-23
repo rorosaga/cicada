@@ -78,6 +78,7 @@ def test_a_play_on_the_mac_becomes_its_listening_day(client):
     assert sync_state.read_sync_state(memory)["spotify-listening"]["count"] == body["days"]
 
 
+@pytest.mark.usefixtures("pinned_clock")   # 20 seconds apart: just before 02:00 UTC they fell on two days
 def test_the_same_plays_posted_again_add_nothing(client):
     c, memory = client
     ended = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=2)

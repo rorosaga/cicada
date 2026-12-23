@@ -29,7 +29,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
-from api.services import (agent_engine, given_names, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors, judge_log,
+from api.services import (agent_engine, given_names, decision_why, memory_import, alias_collisions, alias_policy, application_page, authorship, candidate_filter, coined_names, contact_identity, contacts_local, linkedin_people, phone_numbers, correspondents, engine_errors, judge_log,
                           entity_body, entity_relations, entity_types, fact_policy, json_parse, link_names, owner_identity, pair_evidence, people_directory, person_leads,
                           project_birth, promotion, quiet_pages, role_people, same_name_people, saves_bounded, titled_names, section_provenance,
                           text_fold, which_one_file, wrong_aliases)
@@ -224,7 +224,8 @@ async def resolve(
     # The pairs the person said are different (`merge_rejections`): a shared alias or a close spelling never brings
     # one of them back to the judge.
     rejected_pairs = _load_rejected(getattr(settings, "memory_path", None))
-    name_index = NameIndex(existing_by_name)   # every name and alias, once: the leads' lookups (2026-10-27)
+    name_index = NameIndex(existing_by_name,   # every name and alias, once: the leads' lookups (2026-10-27)
+                           narrow=bool(getattr(settings, "sleep_fewer_name_questions", False)))
     # One person across sources (owner 2026-10-28): a chat participant's address-book card -> the one page carrying
     # that card's G61 source (`contact_identity`). Read before any name.
     card_page_ids = contact_identity.card_pages(existing)
@@ -1566,7 +1567,9 @@ async def _plan_same_name_people(
         async with gate:
             if cancel_check is not None and cancel_check():
                 return name_lower, same_name_people.Plan()
-            return name_lower, await same_name_people.plan(name, to_judge, identities, judge, strong, speaker=speaker)
+            return name_lower, await same_name_people.plan(
+                name, to_judge, identities, judge, strong, speaker=speaker,
+                pets=bool(getattr(settings, "sleep_fewer_name_questions", False)))
 
     results = await asyncio.gather(*(one(*item) for item in work))
     split = 0
@@ -3686,6 +3689,14 @@ def _page_type(page: dict) -> str:
     return str(((page or {}).get("frontmatter") or {}).get("type") or "concept").lower()
 
 
+def _page_title(page: dict) -> str:
+    return _candidate_display_name({"source": "existing", "id": page["id"], "data": page})
+
+
+def _page_kinds(page: dict) -> frozenset[str]:
+    return _candidate_types({"source": "existing", "id": page["id"], "data": page})
+
+
 def _alias_index(existing_by_name: dict[str, dict]) -> dict[str, list[dict]]:
     """``alias.lower() -> the pages listing it`` (frontmatter ``aliases``, which Stage 5
     unions from every extraction merged into the page and a manual merge fills with the
@@ -4478,9 +4489,12 @@ class NameIndex:
     nicknames"): ``by_key`` — a name's or alias's key → ``(text, page)`` for every page answering to it; ``buckets`` —
     ``(first letter, length)`` of its folded spelling → ``(text, page)``, so a close spelling is looked up among the few
     names of about its length, never by a scan over every alias of every page. References and pronouns are not indexed
-    (`alias_policy`)."""
+    (`alias_policy`). ``words``, with ``narrow`` (`candidate_filter`, ``sleep_fewer_name_questions``): the words of the pages' names;
+    ``None`` puts every page that shares a word to the judge."""
 
-    def __init__(self, existing_by_name: dict[str, dict]):
+    def __init__(self, existing_by_name: dict[str, dict], *, narrow: bool = False):
+        self.words = candidate_filter.SharedWords(
+            existing_by_name.values(), _page_title, _page_kinds, _name_tokens) if narrow else None
         self.by_key: dict[str, list[tuple[str, dict]]] = {}
         self.buckets: dict[tuple[str, int], list[tuple[str, dict]]] = {}
         for page in existing_by_name.values():
@@ -4582,6 +4596,8 @@ def _existing_llm_candidates(
         if not _rejected_pair(rejected, new_name, page_id):
             shared.append(_with_lead(candidate, new_entity, lead))
 
+    if index.words is not None:
+        return candidates + shared + _word_candidates(new_name, new_type, index.words, held, rejected, person=person)
     token_sharing: list[dict] = []
     if tokens:
         for existing_name_lower, existing_data in existing_by_name.items():
@@ -4597,6 +4613,24 @@ def _existing_llm_candidates(
                 continue   # the direct match's (a distinct name sharing a word is judged, 2026-10-27)
             token_sharing.append(candidate)
     return candidates + shared + token_sharing
+
+
+def _word_candidates(new_name: str, new_type: str, words: "candidate_filter.SharedWords", held: set[str],
+                     rejected: frozenset | set, *, person: bool) -> list[dict]:
+    """The pages that only share a word with ``new_name`` and are worth a question (`candidate_filter`), the closest
+    names first. A page the person said this name is not is never one of them."""
+    name_lower, tokens = new_name.lower(), _name_tokens(new_name)
+    sharing: list[tuple[dict, frozenset[str], float]] = []
+    for page in words.sharing(tokens):
+        candidate = {"source": "existing", "id": page["id"], "data": page}
+        if page["id"] in held or new_type not in _candidate_types(candidate) or _rejected_pair(rejected, new_name, page["id"]):
+            continue
+        title = _page_title(page)
+        alike = fuzz.ratio(name_lower, title.lower())
+        if alike > 85 and (person or not distinct_names(name_lower, title.lower())):
+            continue   # the direct match's (a distinct name sharing a word is judged, 2026-10-27)
+        sharing.append((candidate, _name_tokens(title), alike))
+    return candidate_filter.worth_asking(new_type, tokens, sharing, words)
 
 
 def _created_llm_candidates(new_entity: dict, created_by_id: dict[str, dict],

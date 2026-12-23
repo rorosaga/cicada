@@ -930,44 +930,23 @@ all three empty is one `HomeEmptyBlock` (*Choose a file…*), or nothing while G
 the line for what can't wait, for that one session; once hidden or seen it lives only in Settings.
 
 **Same-person chains (2026-10-29, after #509).** A chain of duplicate questions about one person (`chain` on the wire)
-is ONE question on Home, a page's strip and in the chat — its first open member stands for it
-(`HomeQuestions.leads`), said as "Are A, B and C the same person?" with its reason. Its answers are one tap per pair
-("A is B" / "A isn't B", `CatchupAnswers.chainChips`, each the inbox's own merge or reject for that pair's question,
-held with Undo); the chat stays on the chain until every pair is answered or skipped. Typed words on a chain ("yes, all the same") are proposed pair by pair and by name — "Join A and B as one?", then
-"And C and B, one too?" — each joined only on its own *Yes* (#536 review). Never joined by one answer or
-by typed words (ruling 41); no fold, no placeholder tile.
+is ONE question on a page's strip and in Ask: its first open member stands for it (`HomeQuestions.leads`), said as "Are A,
+B and C the same person?" with its reason. Its answers are one tap per pair ("A is B" / "A isn't B",
+`CatchupAnswers.chainChips`, each the inbox's own merge or reject for that pair's question, held with Undo). Never joined
+by one answer (ruling 41); no fold, no placeholder tile.
 
-**A pick question (ruling 83):** the chat and the card draw the served spoken question and one button per option (a candidate in the person's words, then "Someone else"); `CatchupContext` adds no page summary under a question over two or more candidates. 
-**Catch me up, the chat (ruling 48 (8), owner 2026-10-28: "not a monotone interrogation").** *No way in on the Mac since
-ruling 120 took its button off Home; the code stays until it is removed on its own.* *Start* opened the chat in
-place on Home (`CatchupView`, mock `08-catchup`; held by `HomeSearch.catchup`, so opening a page from it and coming
-back resumes it; Home's cell, Esc, × or *Stop for now* leave it; a bank switch ends it). Cicada on the left, the person
-on the right (the 2026-10-19 Reader ruling); the eyebrow "Home · Catching up · 3 of 6". `CatchupSession` asks the
-askable questions (`HomeQuestions.askable`: not an agent's request, the grouped link review, a shown-never-asked
-conflict or a pair with no other side) in the inbox's order, each in its plain words with its reason and its page as a
-link. **One tap still answers** (DR-42): the chips are the inbox's own resolutions (`CatchupAnswers.chips` — the
-options, *Yes, the same* / *No, different* for a pair, Keep / Archive for a legacy decay, *Not now* = the 7-day defer,
-*Skip* sends nothing), held through `InboxViewModel.answer` for the same Undo window, with a "✓ Noted: … · Undo" line
-(Undo asks the question again, and removes the tap and its receipt). A tap is drawn on the person's side but is never
-their words: it stays out of the record and the model's history (only typed words are `user:`, review B1 of #509). **Their own words** go to `POST /inbox/catchup/turn` (`features.md`): one turn on the
-person's chosen engine that answers like a person — a follow-up, the question in other words, or a move to a related
-upcoming question (asked in the reply's words, never repeated from the template). **What their words clearly settled
-applies at once** (owner 2026-11-05: "if the agent is going to ask for confirmation on everything eventhough i just told him
-then thats bad user experience"): one line, "✓ Noted: A is B, C isn't B · Undo", no *Yes*, then the talk moves on and that
-question's tap row with it (`CatchupSession.take`). One message may settle several questions: every part goes in one hold
-(`InboxViewModel.answerAll`, `ResolveGrace.also`, partings before joins, each with its located `quote`), under one Undo that
-survives moving to the next question for its window; as with a tap, the next answer ends that window by sending. A chain with
-a pair left open stays on it, with that pair's taps. What stayed unclear is the reply, in plain words, and the question stays
-open; two names joined with no question to carry them get one aside line. *Yes* / *Not quite* remain only for raw words no model
-read (no engine, no usable reply). Their typed words stay in the record as theirs
-either way. With no engine the chat says "I can only take taps right now — <why>" and offers their words
-as a free answer for one tap where the question takes words. After each thing the person says the chat is posted to
-`POST /inbox/catchup/record` (one episode per session; posts never overlap). **The worm is Cicada's face**
-(`WormFace`): the menu bar's own 18 × 18 sheet at 32 pt beside the latest Cicada line only — *curious* while asking,
-*reading* while the person types, *digesting* while a turn is out, *happy* after a noted answer, *awake* at the end —
-the sheet's own clips on the shared sprite clock (ruling 18; no new frames), the menu bar's code-drawn badge left off; a
-mood swaps the clip in one frame, never through `withAnimation`, so typing and ⏎ never animate (DR-60), and Reduce
-Motion holds the key frame (DR-66). **A page's questions strip** (`PageQuestionsStrip`, first on every entity page's
+**A pick question (ruling 83):** the card draws the served spoken question and one button per option (a candidate in the person's words, then "Someone else").
+
+**One-tap answers (ruling 48 (8), DR-42).** The buttons under a question are the inbox's own resolutions
+(`CatchupAnswers.chips`: the options, *Yes, the same* / *No, different* for a pair, Keep / Archive for a legacy decay, *Not
+now* = the 7-day defer, *Skip* sends nothing), held through `InboxViewModel.answer` for the one Undo window. Which questions
+Cicada asks is `HomeQuestions.askable`: not an agent's request, the grouped link review, a shown-never-asked conflict or a
+pair with no other side. They stand under an answer in Ask, on the rows of *Not sure yet* and on a page's strip. The
+catch-up chat that also asked them is gone (ruling 120 (2) took its button off Home, its code went on 2026-12-22); an agent
+still catches up on request (`cicada_check_nudges(mode="catchup")`). **The worm is Cicada's face where it asks**
+(`WormFace`, in Ask and the notch's panels): the menu bar's own 18 × 18 sheet, *curious* while asking and *happy* after a
+noted answer, on the shared sprite clock (ruling 18; no new frames), the menu bar's code-drawn badge left off; a mood swaps
+the clip in one frame, never through `withAnimation` (DR-60), and Reduce Motion holds the key frame (DR-66). **A page's questions strip** (`PageQuestionsStrip`, first on every entity page's
 content): its open questions (either side of a pair, `HomeQuestions.onPage`), one at a time — "A question", never "of N" (ruling 120),
 with ‹ › — the plain question, its reason, the one-tap answers through the same hold, and *Open the full question*;
 nothing when the page has none. **The full list** (`InboxPage`) is unchanged but for its name, Esc back to
@@ -3432,8 +3411,8 @@ and read-only; titles only (scrubbed, one line), never a body, and for Contacts 
 `?q=` (≤ 200 characters) narrows the list to the rows whose title, chat name or saved link's host holds every word
 (folded), or whose episode's words do where the words index answers (`search_index.episodes_with_words`, newest 2,000
 episodes, a chat found by any sitting); the page then carries `all` (the channel's whole count) and `latest` (the day the
-newest item came in, ruling 39's received day when later, never a day ahead — a UTC day, which the app clamps to its
-local today, `SourcePageStatus.cameIn`). The query rides the ETag's digest only, never a log: the access log cuts the
+newest item came in, ruling 39's received day when later, never a day ahead; the person's own day, like every row's,
+and an older backend's UTC day is still clamped to local today by `SourcePageStatus.cameIn`). The query rides the ETag's digest only, never a log: the access log cuts the
 query of any request naming `q`, `query`, `focus` or `code` (`api/main.py` `_REDACTED_PARAMS`, gated over every route
 by `test_main_access_log`). The app cuts a search at 200 code points, whole characters only — the backend's count. It ETags over
 `sources`+`episodes`+`entities`+`photos` with the shape, channel, page and query in `extra`, and is **not** a Store domain: `ChannelItemsCache`
@@ -4213,7 +4192,7 @@ Each request carries the ids this conversation has shown (`skipQuestions`). A tu
 one day per conversation, each day an `EvidenceChip`) and then the conversations no page cites (`POST /ask`
 `conversations`, 2026-10-19). Five show; *All N* opens `FullListSheet`, which steps aside when a day opens the Reader. A
 page's row carries the words behind it (`AskSourceRow`, `AskQuote`): the first span of the citation's
-`support` that `/span` still answers with words, who said them and when; a page with no `support` shows its days alone, a conversation
+`support` that `/span` still answers with words, who said them and when (`EpisodeSpan.day`, the day the answer gives the same words; the days beside a page are `AskCitation.episodeDays`, by the same rule); a page with no `support` shows its days alone, a conversation
 with none its title and day (`AskQuoteBlock` draws both); held, stale or gone spans give no quote, and `ProvenanceCache.spansRevision` has the
 words asked for again whenever the bank's episodes or pages change, so a deleted conversation's leave the screen. A
 conversation row is a glyph, the title ("A conversation" without one) and the day; the episode id only in `.help`
