@@ -237,7 +237,7 @@ def _run(tmp_path, monkeypatch, *, keep: bool, n=6, hook=None):
 
 
 def _files(memory):
-    """Every file's bytes, the time of day a run stamped (``consolidated_at``) apart: the clock ticks between two runs."""
+    """Every file's bytes, the time of day a run stamped (``read_at``) apart: the clock ticks between two runs."""
     return {str(p.relative_to(memory)): re.sub(rb"(\d{4}-\d\d-\d\d)T12:0\d:[\d.]+", rb"\1", p.read_bytes()) for p in sorted(memory.rglob("*"))
             if p.is_file() and ".git" not in p.parts and "vector_index.db" not in p.name and "search_index" not in p.name}
 
