@@ -16,7 +16,7 @@ struct DaySquare: View {
             .fill(CicadaTheme.workDay(level))
             .overlay {
                 if slept {
-                    Circle().fill(CicadaTheme.textPrimary)
+                    Circle().fill(CicadaTheme.textSecondary)
                         .frame(width: side * 0.28, height: side * 0.28)
                         .padding(side * 0.08)
                         .background(Circle().fill(CicadaTheme.bgBase))

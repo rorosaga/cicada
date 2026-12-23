@@ -109,6 +109,7 @@ struct SleepPastReads: View {
     /// The year over the cards (owner 2026-12-22); a picked day's cards take the list's place.
     var year: SleepYearModel? = nil
     var width: CGFloat = 0
+    var onOpenDay: () -> Void = {}
 
     /// Retry on a parked conversation only when the server would take it: no run reading, none waiting paused.
     private var canRetry: Bool {
@@ -128,25 +129,15 @@ struct SleepPastReads: View {
         // R-HS15 — 28 pt between sections, the D-Sleep mock's gap: sections are labels over rows, so the space
         // between them is what separates them (DR-37).
         VStack(alignment: .leading, spacing: CicadaTheme.spacingCard) {
-            if lastCycleSectionIsVisible(pageError: pageError, cancelled: page.cancelled,
-                                         capped: page.capped, indexWarning: page.indexWarning,
-                                         usageLine: lastCycleUsage, drain: page.drain) || !runRows.isEmpty {
-                LastCycleSection(pageError: pageError, status: status, cancelled: page.cancelled,
-                                 capped: page.capped, indexWarning: page.indexWarning, drain: page.drain,
-                                 planPauseLapsed: page.planPauseLapsed, usageLine: lastCycleUsage,
-                                 usageIsOneBatch: lastFigures?.isOneBatch ?? false,
-                                 usageHelp: CycleUsageText.summaryHelp(lastFigures?.usage),
-                                 runRows: runRows, onRetryParked: canRetry ? { onRetryParked(nil) } : nil)
-                    .id(DetailsSection.lastCycle.anchorID)
-            }
-            if machineId == nil { BringInHistoryRows() }
             // The year is the whole memory's, not a machine's: it waits out a machine filter.
             let shown = machineId == nil ? year : nil
             Group {
-                if let shown { SleepYearView(model: shown, width: width) }
+                if let shown { SleepYearView(model: shown, width: width, onOpen: onOpenDay) }
                 if let shown, let day = shown.picked {
                     SleepYearDay(model: shown, day: day, width: width) { cards($0) }
                 } else {
+                    lastCycle
+                    if machineId == nil { BringInHistoryRows() }
                     cards(history)
                 }
             }
@@ -156,6 +147,21 @@ struct SleepPastReads: View {
                 await shown?.loadYear(today: .today())
                 if let day = shown?.picked { await shown?.loadDay(day) }
             }
+        }
+    }
+
+    @ViewBuilder
+    private var lastCycle: some View {
+        if lastCycleSectionIsVisible(pageError: pageError, cancelled: page.cancelled,
+                                     capped: page.capped, indexWarning: page.indexWarning,
+                                     usageLine: lastCycleUsage, drain: page.drain) || !runRows.isEmpty {
+            LastCycleSection(pageError: pageError, status: status, cancelled: page.cancelled,
+                             capped: page.capped, indexWarning: page.indexWarning, drain: page.drain,
+                             planPauseLapsed: page.planPauseLapsed, usageLine: lastCycleUsage,
+                             usageIsOneBatch: lastFigures?.isOneBatch ?? false,
+                             usageHelp: CycleUsageText.summaryHelp(lastFigures?.usage),
+                             runRows: runRows, onRetryParked: canRetry ? { onRetryParked(nil) } : nil)
+                .id(DetailsSection.lastCycle.anchorID)
         }
     }
 

@@ -207,7 +207,7 @@ Contrast of the day greens on `bgBase`: dark 1.98, 3.57, 6.08 and 11.3 to 1; lig
 
 - **One exception to DR-13.** These are the only places a Meadow hue encodes data. It never appears as a row fill, a tag or behind text.
 - **A deadline is a shape, never a colour.** A square in primary ink with a diamond for one ahead, with a check for one reached, the diamond on `warning` for one that passed, and always its name in words.
-- **Sleep is a dot, never a colour.** A square Sleep ran on carries a dot in primary ink with a ring of the ground around it: one mark that reads on the palest and the deepest green in both appearances.
+- **Sleep is a dot, never a colour.** A square Sleep ran on carries a dot in secondary ink with a ring of the ground around it: one mark that reads on the palest and the deepest green in both appearances.
 - **There is never a percentage** (G141 R-PJ11).
 
 ### 3.9 Navigation tiles: one hue per destination

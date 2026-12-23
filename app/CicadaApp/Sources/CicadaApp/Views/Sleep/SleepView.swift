@@ -642,7 +642,8 @@ struct SleepView: View {
                            onLoadItems: { key in Task { @MainActor in await sleepVM.loadConsolidated(key) } },
                            machineId: selectedMachine?.id, machineName: selectedMachine.map(MachinesStrip.displayName),
                            machines: sleepVM.machines, year: sleepVM.year,
-                           width: min(plan.list, SleepLayout.pageWidth) - 2 * plan.gutter)
+                           width: min(plan.list, SleepLayout.pageWidth) - 2 * plan.gutter,
+                           onOpenDay: { scrollToTabs = true })
                 // What a click on a page's chip loads: the read's change on that page, ready to draw (the page never calls the API).
                 .environment(\.runPageChangeLoader, { key, page in
                     try await sleepVM.pageChange(key, page: page)

@@ -33,6 +33,14 @@ final class SleepYearTests: XCTestCase {
         XCTAssertFalse(zip(g.months, g.months.dropFirst()).contains { $1.column - $0.column < 3 }, "month names never overlap")
     }
 
+    func testTheNamedRowsAreMondayWednesdayAndFridayWhateverStartsTheWeek() {
+        var monday = calendar
+        monday.firstWeekday = 2
+        let g = SleepYearGrid.make(year([]), span: .lastTwelve, today: today, calendar: monday, locale: locale)
+        XCTAssertEqual(g.weekdays.map(\.column), [0, 2, 4])
+        XCTAssertEqual(g.squares.last?.row, 1, "Tuesday")
+    }
+
     func testACalendarYearStartsOnItsFirstDayAndThisOneStopsToday() {
         XCTAssertEqual(grid([], span: .year(2025)).squares.count, 365)
         XCTAssertEqual(grid([], span: .year(2025)).squares.first?.day, ISODay(year: 2025, month: 1, day: 1))
@@ -59,6 +67,7 @@ final class SleepYearTests: XCTestCase {
     func testADaySaysOnlyWhatIsKnown() {
         func said(_ day: String) -> String? { grid([]).squares.first { $0.day.description == day }?.spoken }
         XCTAssertEqual(said("2026-05-12"), "May 12th: nothing came in", "before this memory began nobody knows whether Sleep ran")
+        XCTAssertEqual(said("2025-12-23"), "December 23rd, 2025: nothing came in", "a day of another year says its year")
         XCTAssertEqual(said("2026-10-09"), "October 9th: nothing came in, Sleep did not run")
         XCTAssertEqual(said("2026-12-22"), "December 22nd: nothing came in, Sleep has not run yet")
     }
@@ -82,9 +91,11 @@ final class SleepYearTests: XCTestCase {
 
     func testTwoOriginsWithOneNameAreOneSource() {
         let got = SleepYearSource.grouped([.init(origin: "video-list", count: 3), .init(origin: "notes", count: 5), .init(origin: "video-history", count: 9)],
-                                          label: { $0.hasPrefix("video") ? "Videos" : "Notes" })
+                                          name: { $0.hasPrefix("video") ? "Videos" : "Notes" })
         XCTAssertEqual(got, [SleepYearSource(label: "Videos", origins: ["video-history", "video-list"], count: 12),
                              SleepYearSource(label: "Notes", origins: ["notes"], count: 5)])
+        XCTAssertEqual(["youtube-playlist", "youtube-history", "instagram-saved", "chatgpt-export", "claude-code", "github-starred", "saved-link"]
+            .map(SleepYearSource.name(for:)), ["YouTube", "YouTube", "Instagram", "ChatGPT", "Claude Code", "GitHub", "Saved link"])
     }
 
     // MARK: The model

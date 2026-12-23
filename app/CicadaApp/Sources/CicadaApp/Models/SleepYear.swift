@@ -44,7 +44,8 @@ struct SleepDay: Codable {
     var cost: Cost?
 }
 
-/// One source of the year as a person names it: two origins with one name (a site's playlists and its history) are one.
+/// One source of the year as a person names it: a site or an app, whatever it was that came from it (its playlists, its
+/// history, an export), so each is in the row once.
 struct SleepYearSource: Identifiable, Hashable {
     let label: String
     /// Most first; the first one's mark is drawn.
@@ -52,17 +53,25 @@ struct SleepYearSource: Identifiable, Hashable {
     let count: Int
     var id: String { label }
 
-    static func grouped(_ sources: [SleepDays.Source], label: (String) -> String = OriginIconography.label(for:)) -> [SleepYearSource] {
+    /// What an origin's own name adds to its app's: "Instagram Saved" and "YouTube History" are Instagram and YouTube here.
+    private static let kinds = [" Saved", " Playlist", " History", " Bookmarks", " Likes", " Reposts", " export", " stars", " tab groups", " tab"]
+
+    static func name(for origin: String) -> String {
+        let label = OriginIconography.label(for: origin)
+        return kinds.first { label.hasSuffix($0) }.map { String(label.dropLast($0.count)) } ?? label
+    }
+
+    static func grouped(_ sources: [SleepDays.Source], name: (String) -> String = name(for:)) -> [SleepYearSource] {
         var order: [String] = []
         var byLabel: [String: [SleepDays.Source]] = [:]
         for s in sources where s.count > 0 {
-            let name = label(s.origin)
-            if byLabel[name] == nil { order.append(name) }
-            byLabel[name, default: []].append(s)
+            let label = name(s.origin)
+            if byLabel[label] == nil { order.append(label) }
+            byLabel[label, default: []].append(s)
         }
-        return order.map { name in
-            let all = (byLabel[name] ?? []).sorted { $0.count > $1.count }
-            return SleepYearSource(label: name, origins: all.map(\.origin), count: all.reduce(0) { $0 + $1.count })
+        return order.map { label in
+            let all = (byLabel[label] ?? []).sorted { $0.count > $1.count }
+            return SleepYearSource(label: label, origins: all.map(\.origin), count: all.reduce(0) { $0 + $1.count })
         }.sorted { $0.count > $1.count }
     }
 }
@@ -142,7 +151,7 @@ struct SleepYearGrid: Equatable {
         while day <= last {
             let on = byDay[day.ordinal] ?? (0, 0)
             squares.append(Square(day: day, column: column, row: row, level: level(on.count, peak: peak), slept: on.runs > 0,
-                                  spoken: Copy.SleepYear.spoken(RelativeDay.spoken(day, locale: locale), count: on.count,
+                                  spoken: Copy.SleepYear.spoken(DayWords.day(day.date(in: calendar), .long, now: today.date(in: calendar), locale: locale, timeZone: calendar.timeZone), count: on.count,
                                                                 runs: on.runs, known: began.map { day >= $0 } ?? false,
                                                                 isToday: day == today)))
             if day.civil.day == 1 || day == first {
@@ -156,11 +165,10 @@ struct SleepYearGrid: Equatable {
         }
         let columns = (squares.last?.column ?? 0) + 1
         if let end = months.last, columns - end.column < 2 { months.removeLast() }
-        let sunday = squares.first.map { $0.day.adding(-$0.row) } ?? today
-        let weekdays = [1, 3, 5].map { r in
-            Label(text: DayWords.string(sunday.adding(r).date(in: calendar), template: "EEE", locale: locale, timeZone: calendar.timeZone),
-                  column: r)
-        }
+        // Monday, Wednesday and Friday, on whichever rows this calendar's week puts them.
+        let weekdays = [2, 4, 6].map { day in
+            Label(text: calendar.shortWeekdaySymbols[day - 1], column: (day - calendar.firstWeekday + 7) % 7)
+        }.sorted { $0.column < $1.column }
         return SleepYearGrid(squares: squares, months: months, weekdays: weekdays, columns: columns)
     }
 

@@ -8,6 +8,8 @@ struct SleepYearView: View {
     let model: SleepYearModel
     let width: CGFloat
     var today: ISODay = .today()
+    /// A day was opened: the page brings the squares and the day under them into view.
+    var onOpen: () -> Void = {}
 
     @FocusState private var focused: Bool
 
@@ -20,7 +22,7 @@ struct SleepYearView: View {
             let sources = SleepYearSource.grouped(year.sources)
             let source = sources.first { $0.label == model.source }
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(10)) {
-                SleepYearSources(sources: sources, selected: source, room: width) { label in Instant.run { model.source = label } }
+                SleepYearSources(sources: sources, selected: source) { label in Instant.run { model.source = label } }
                 grid(SleepYearGrid.make(year, span: model.span, origins: source?.origins, today: today))
                 HStack(spacing: CicadaTheme.scaled(4)) {
                     spans(year)
@@ -50,7 +52,11 @@ struct SleepYearView: View {
             .accessibilityHidden(true)
             ForEach(grid.squares) { square in
                 SleepYearSquare(square: square, side: side, pitch: pitch, isPicked: square.day == model.picked,
-                                isToday: square.day == today) { Instant.run { model.pick(square.day) } }
+                                isToday: square.day == today) {
+                    let opens = model.picked == nil
+                    Instant.run { model.pick(square.day) }
+                    if opens { onOpen() }
+                }
                     .offset(x: Self.nameColumn + CGFloat(square.column) * pitch, y: top + CGFloat(square.row) * pitch)
             }
         }
@@ -139,15 +145,21 @@ private struct SleepYearSquare: View {
 private struct SleepYearSources: View {
     let sources: [SleepYearSource]
     let selected: SleepYearSource?
-    let room: CGFloat
     let select: (String?) -> Void
 
     var body: some View {
-        let places = max(3, Int(room / CicadaTheme.scaled(118)))
+        // As many as the row holds, measured, never guessed.
+        ViewThatFits(in: .horizontal) {
+            ForEach((2...9).reversed(), id: \.self) { row($0) }
+        }
+        .padding(.leading, -CicadaTheme.scaled(8))
+    }
+
+    private func row(_ places: Int) -> some View {
         let first = Array(sources.prefix(places))
         let shown = selected.map { first.contains($0) ? first : Array(first.dropLast()) + [$0] } ?? first
         let rest = sources.filter { !shown.contains($0) }
-        HStack(spacing: CicadaTheme.scaled(2)) {
+        return HStack(spacing: CicadaTheme.scaled(2)) {
             SleepYearChip(origin: nil, title: Copy.SleepYear.all, isOn: selected == nil) { select(nil) }
             ForEach(shown) { source in
                 SleepYearChip(origin: source.origins.first, title: source.label, isOn: source == selected) {
@@ -168,7 +180,6 @@ private struct SleepYearSources: View {
                 .accessibilityLabel(Copy.SleepYear.otherSources)
             }
         }
-        .padding(.leading, -CicadaTheme.scaled(8))
     }
 }
 

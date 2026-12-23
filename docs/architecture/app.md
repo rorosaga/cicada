@@ -3790,8 +3790,8 @@ Past reads otherwise (`SleepTab.resolve`), and a tab switch is instant and close
 cycle · Readout · Past nights; Last cycle's rows in words, "Rested" as a sentence, the readout as key–value rows.
 **Past sleeps opens on a year** (owner 2026-12-22, ruling 122; `SleepYearModel`, `SleepYearView`): one `DaySquare` a day,
 53 weeks, greener the more came in, a dot in it when Sleep ran. The steps are equal ratios up to a busy day
-(`SleepYearGrid.level`), since most days hold a handful and an import holds thousands. A row of sources over it narrows the
-squares to one; Sleep's dots stay. *Last 12 months* is a menu of the years anything is from. A press, or the arrow keys,
+(`SleepYearGrid.level`), since most days hold a handful and an import holds thousands. A row of sources over it, each
+app once (`SleepYearSource`), narrows the squares to one; Sleep's dots stay. *Last 12 months* is a menu of the years anything is from. A press, or the arrow keys,
 opens a day in the cards' place: *Came in* by source, each opening to its rows twenty at a time, and *Sleep*: that day's own
 cards, every page inside, with what the day cost (`Copy.SleepYear.cost`: the charge, "On your plan" with no price, "partly
 recorded", "Cost not recorded"). Before this memory began the day says so and never "did not run". A machine filter hides
