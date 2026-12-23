@@ -100,3 +100,12 @@ def test_run_leaves_bench_out_until_asked_then_runs_it_alone_and_one_at_a_time(t
     main, timed = _commands(monkeypatch, tmp_path / "with", files, bench=True)
     assert main[:2] == ["-m", "not bench and not slow"]
     assert timed == ["-m", "bench", "--timeout=900", *TAIL, "api/tests/test_timed.py"]
+
+
+def test_a_change_to_a_split_area_doc_picks_the_test_that_reads_them_all(tmp_path):
+    repo = _repo(tmp_path)
+    (repo / "api/tests/test_name_guard.py").write_text("def test_corpus():\n    pass\n")
+
+    for doc in ("docs/architecture/storage/a-topic-file.md", "docs/architecture/rails.md", "CLAUDE.md"):
+        assert "test_name_guard.py" in _select(repo, [doc]).pytest, doc
+    assert "test_name_guard.py" not in _select(repo, ["docs/goals/notes.md"]).pytest

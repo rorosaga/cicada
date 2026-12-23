@@ -2163,17 +2163,20 @@ async def _group_sort_safely(memory_path: Path, settings: Settings, *, user_trig
 
 
 async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: list[dict], *, run_policy: bool,
-                             engine: str | None, corrected: dict[str, str] | None = None) -> None:
+                             engine: str | None, corrected: dict[str, str] | None = None,
+                             batches: list[list[str]] | None = None):
     """Ruling 29 — Sleep tends the inbox (`inbox_tend`): what this batch's conversations answered in the person's own
-    words, and (``run_policy``) the small stuff assumed. Counts only in the log. Never raises."""
+    words, and (``run_policy``) the small stuff assumed. ``batches``: a whole run's conversations read at once
+    (`run_finish`). Counts only in the log. The report, or ``None`` when it could not run. Never raises."""
     try:
         from api.services import inbox_tend
 
         report = await inbox_tend.tend(memory_path, settings, episodes=episodes, run_policy=run_policy,
-                                       engine=engine, **({"corrected": corrected} if corrected else {}))
+                                       engine=engine, **({"corrected": corrected} if corrected else {}),
+                                       **({"batches": batches} if batches else {}))
     except Exception as exc:  # noqa: BLE001 — tending never fails a batch that already committed
         logger.warning(f"Inbox tending skipped: {type(exc).__name__}: {exc}")
-        return
+        return None
     _state.inbox_settled = report.settled
     if report.settled or report.read or report.judged:
         # Which rules settled, counts only (G98: the night `prose_compare` retires the old prose conflicts reads here).
@@ -2186,6 +2189,7 @@ async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: li
                     f"{report.judged} duplicate pair(s) judged"
                     + (f", by rule {dict(sorted(rules.items()))}" if rules else "")
                     + (f", stopped ({report.stopped})" if report.stopped else ""))
+    return report
 
 
 async def _sensitive_review_safely(memory_path: Path) -> None:
@@ -3277,7 +3281,7 @@ async def _drain(
     # `run_finish`: a run cut after its last conversation was read left pages marked; the next one finishes them, with
     # nothing to read too.
     owed_only = bool(not remaining and only_ids is None and run_finish.on(settings)
-                     and await asyncio.to_thread(run_finish.waiting, memory_path, settings))
+                     and await asyncio.to_thread(run_finish.due, memory_path, settings))
     if not remaining and not owed_only:
         if continue_from:
             _drop_paused_record(memory_path)   # a Continue with nothing left ends the run
@@ -3452,13 +3456,22 @@ async def _drain(
         the person set, a pause or a limit ends it between two slices, and the pages still marked wait for the next run.
         ``first``: what an earlier run left, before this one reads anything; the once-per-run work stays for its end."""
         out, seen, n = last, set(), 0
+        pages = await asyncio.to_thread(run_finish.waiting, memory_path, settings)
         while True:
             line = ds.guard or ds.spend
-            decays, links = not first and not ds.decay_ran, not first and not ds.links_ran
             reached = line is not None and line.is_reached()
-            if reached and not decays:
-                return out, None
-            part = run_finish.Slice(seen=seen, limit=0 if reached else run_finish.SLICE)
+            decays, links = not first and not ds.decay_ran, not first and not ds.links_ran
+            policy = False
+            if pages and (decays or not reached):
+                part = run_finish.Slice(seen=seen, limit=0 if reached else run_finish.SLICE)
+            else:
+                # After the pages: the run's habits and open questions, read once, then the small stuff assumed. A line
+                # reached leaves the reading to the next run and still settles what needs none.
+                pages, policy = False, not first and not ds.policy_ran
+                owes = not reached and await asyncio.to_thread(run_finish.reads_waiting, memory_path)
+                if not (decays or policy or owes):
+                    return out, None
+                part = run_finish.Slice(seen=seen, limit=0, reads=not reached, policy=policy)
             before_read, before_total = dict(_state.read_by_origin), _state.episodes_total
             _reset_batch_counters()
             ds.batch_counted = False
@@ -3473,20 +3486,22 @@ async def _drain(
             batches = ds.committed_batches
             _fold(out, [], decays=decays, links=links)
             ds.committed_batches = batches   # a slice reads nothing: it is no batch of the run's count
+            ds.policy_ran = ds.policy_ran or (policy and out.committed)
             if out.stop is not None or not out.committed:
                 return out, out.stop
             if out.breaker:
                 return out, sleep_drain.DrainStop("plan_limit", out.breaker, out.breaker_resets_at,
                                                   out.breaker_kind or "unknown")
-            if not part.full:
+            if not pages:
                 return out, None
+            pages = part.full and not reached
             if _state.cancel_requested:
                 return out, sleep_drain.DrainStop("cancelled")
 
     if owed_only:
-        ds.decay_ran = ds.links_ran = True   # a run that reads nothing decays nothing
+        ds.decay_ran = ds.links_ran = ds.policy_ran = True   # a run that reads nothing decays and assumes nothing
     elif once and not continue_from and (ds.guard or ds.spend) and await asyncio.to_thread(
-            run_finish.waiting, memory_path, settings):
+            run_finish.due, memory_path, settings):
         # With a line set, reading may end at it night after night and the end of the run never come.
         last, stop = await _finish(first=True)
 
@@ -3650,8 +3665,7 @@ async def _drain(
     # Cost lever 1: pages the batches left owed their prose are written in the finishing pass, unless a line the person
     # set is reached (they stay owed, merged and complete, for the next run).
     if once and stop is None and (ds.committed_batches or owed_only):
-        if not ds.decay_ran or await asyncio.to_thread(run_finish.waiting, memory_path, settings):
-            last, stop = await _finish()
+        last, stop = await _finish()
         ds.prose_owed = 0
     line = ds.guard or ds.spend
     prose_left = bool(ds.prose_owed) and not (line is not None and line.is_reached())
@@ -4571,7 +4585,17 @@ async def _run_stages(
     _say("Stage 4/5: Extracting skills...")
     logger.info("Stage 4: Pattern detection & skill extraction")
     from api.services.skill_extractor import detect_patterns
-    if decay_only or grouped_save_read.saves_only_batch(batch):
+    # `run_finish`: with ``sleep_finish_once`` a batch leaves its habits and open questions to the run's finishing pass.
+    later = batch is not None and not decay_only and run_finish.on(settings)
+    habits = None
+    if batch is not None and batch.finish is not None and batch.finish.reads:
+        from api.services import run_habits
+
+        ids = [i for ids in await asyncio.to_thread(run_finish.reads, memory_path, run_finish.HABITS) for i in ids]
+        habits = await run_habits.find(memory_path, ids, existing, settings) if ids else run_habits.Found()
+        skills = habits.skills
+        logger.info(f"Stage 4: habits looked for over {len(ids)} conversation(s) of the run, {habits.calls} call(s)")
+    elif decay_only or later or grouped_save_read.saves_only_batch(batch):
         skills = []   # a batch of background saves alone has no two conversations for a skill (G246 Track 3)
     else:
         skills = await detect_patterns(
@@ -4587,7 +4611,7 @@ async def _run_stages(
     # name index), so it runs off the event loop like the rest (#250).
     from api.services import skill_grounding
     skill_plan = await asyncio.to_thread(
-        skill_grounding.ground, skills, changes, extracted, memory_path,
+        skill_grounding.ground, skills, changes, extracted if habits is None else habits.extracted, memory_path,
         name_to_id=resolved_result.get("name_to_id"),
     ) if skills else skill_grounding.SkillPlan()
     skill_changes = skill_plan.changes
@@ -4619,6 +4643,10 @@ async def _run_stages(
         trailers={"engine": _state.last_engine, "sessions": _collect_session_ids(episodes),
                   "authors": agent_engine.models_used() or (
                       [settings.litellm_model] if _state.last_engine == "litellm" and settings.litellm_model else [])})
+    if later:
+        await asyncio.to_thread(
+            run_finish.owe_reads, memory_path, [e.get("id") for e in episodes],
+            (run_finish.QUESTIONS,) if grouped_save_read.saves_only_batch(batch) else (run_finish.HABITS, run_finish.QUESTIONS))
     reread: set[str] = set()   # edited conversations a failed step leaves unread (`facts_owed`: never replayed)
     # Fix round 1, M3: the FIRST real disk write in the pipeline — everything
     # before this point (Stages 1-4) only computed `changes` in memory. Flip
@@ -5099,10 +5127,23 @@ async def _run_stages(
     # window, so no person's answer can land between its read and its settle. Questions this batch's conversations
     # touched are answered only by the person's own located words; the small stuff is assumed once per drain (the
     # batch that runs decay). Each settle commits alone, as Sleep's, undoable under "Settled by Sleep".
+    if habits is not None:
+        await asyncio.to_thread(run_finish.reads_paid, memory_path, run_finish.HABITS, left=habits.unread)
     if not _state.cancel_requested:
-        await _tend_inbox_safely(memory_path, settings, processed_episodes,
-                                 run_policy=batch is None or bool(batch.decay), engine=engine,
-                                 corrected=corrected_questions)
+        if batch is None or not run_finish.on(settings):
+            await _tend_inbox_safely(memory_path, settings, processed_episodes,
+                                     run_policy=batch is None or bool(batch.decay), engine=engine,
+                                     corrected=corrected_questions)
+        elif batch.finish is not None and (batch.finish.reads or batch.finish.policy):
+            batches = (await asyncio.to_thread(run_finish.reads, memory_path, run_finish.QUESTIONS)
+                       if batch.finish.reads else [])
+            report = await _tend_inbox_safely(memory_path, settings, [], run_policy=batch.finish.policy, engine=engine,
+                                              batches=batches)
+            if batches and report is not None and report.run_read:
+                await asyncio.to_thread(run_finish.reads_paid, memory_path, run_finish.QUESTIONS)
+        elif corrected_questions:
+            await _tend_inbox_safely(memory_path, settings, [], run_policy=False, engine=engine,
+                                     corrected=corrected_questions)
 
     # Logo warm-up and the connector poll (final-review H1: the poll must
     # run AFTER `_finalize`'s commit so its own `git add -A` finds a clean

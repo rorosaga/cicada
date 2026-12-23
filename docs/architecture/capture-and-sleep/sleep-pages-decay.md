@@ -122,6 +122,18 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   reads, or a line reached every night would starve them. A check whose call failed stays listed; a text that came back
   unusable is tried by one more run. On a batch read by the lighter model a page keeps today's in-batch work unless the run
   already owes it its text. Off, nothing is stamped and every call is as it was.
+- **Habits and open questions, once per run (G237, 2026-12-22; the same switch).** A batch only notes which conversations it
+  read, before its first page is written, in `finish_owed.json` beside the bank (`sleep_local`; ids by batch, never in git);
+  one that never finished being read, or is gone, is dropped when the list is read. After the last page slice the finishing
+  pass makes one more commit for both. **Habits** (`run_habits`): the run's conversations in the order said, each with the
+  dated lines it left on the pages (`section_provenance`), about `CALL_CHARS` a call, beside the habits already on a page,
+  the held ones and the ones the person removed. A known habit in other words comes back under its own name, so it
+  strengthens that page; a found one must name the conversations that show it, and `skill_grounding.ground` keeps only
+  those that left a line on a page the habit names. Two are still needed for a page, one is held. **Open questions**
+  (`inbox_tend.run_pass`): each question the run touched is read once over all the person said about it, tagged by
+  conversation and in the order said; a conflict only over conversations read after the batch that raised it, so an older
+  line never settles it. The small stuff is assumed after that (`policy_pass`), so words still come before silence. What a
+  limit cuts stays on the list for the next run.
 - **An article waits for a read (G256 step 3, ruling 70 amended 2026-12-09; `lazy_articles.LIVE_RULE`).** On top of lever 1,
   in every mode: a page the writer would be called for whose reads (`page_reads.last_read`, up to and including the
   night, so a page opened today is written tonight) are under `lazy_articles.FAINT` (the shadow's `faint` rule: not

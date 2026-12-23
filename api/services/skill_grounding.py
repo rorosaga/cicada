@@ -46,6 +46,7 @@ from loguru import logger
 
 from api.services import episode_time, evidence, markdown_parser, promotion, section_provenance, skill_hold
 from api.services.id_utils import bank_file, build_name_index, resolve_entity_id, sanitize_id
+from api.services.run_habits import CITED
 from api.services.skill_hold import HeldSkill
 from api.services.skill_tag import is_agent_skill
 
@@ -205,6 +206,10 @@ def ground(
             evidence_ids |= ids & known_ids
         need = min(2, hits)
         chosen = {ep_id for ep_id, by in support.items() if need and len(by) >= need}
+        if CITED in skill:
+            # Read over a whole run (`run_habits`): the conversations the reader named, of those it was shown, that also left
+            # a line on a page the habit names. Two pages met together somewhere in a long run is no evidence by itself.
+            chosen = {ep_id for ep_id in skill[CITED] if ep_id in support}
         if not chosen:
             ungrounded += 1
             continue
