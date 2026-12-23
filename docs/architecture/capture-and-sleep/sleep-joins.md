@@ -143,11 +143,16 @@ the output is a full read's; whether a claim is current is asked again on every 
 `bank_index`'s headers too (a page it cannot parse still answers to its own id), the hubs count edges from
 `load_yaml_file`'s cached parse and fold tags once, and 5.7 rewrites `graph_edges.yaml` only when its bytes would change
 (`markdown_parser.write_yaml_if_changed`). **The full rebuild** (`tail_reads.full_read`: every page and header read
-afresh) runs for a plain cycle and for the first batch of every drain, so a page whose content changed without its stamp
-moving is read at most a night late. On a copy of the owner's bank (old code against new, same states, `graph_edges.yaml`,
+afresh) runs for a plain cycle. A drain checks once, at its end and on every way out of it (`tail_reads.audit`,
+`sleep_cycle._audit_edges_safely`; its first batch until 2026-12-22): each page answered from memory is read again, one
+whose content changed without its stamp moving is counted (`edge_differences`, 0 otherwise) and the edges and hubs are
+drawn again in a commit of their own, so it is corrected the same night. On a copy of the owner's bank (old code against new, same states, `graph_edges.yaml`,
 hubs and `_index.md` byte-identical): a 1-conversation batch's tail 10.7 s (7.3 s with a warm page cache) → 5.3 s, a
-20-conversation batch's 11.5 s (7.4 s) → 4.3 s; with no page changed 8 to 10 s → 1.1 s; a full read as before (12 to 13 s). What is left is mostly the two `graph_edges.yaml`
-dumps when edges did change (~2 s each).
+20-conversation batch's 11.5 s (7.4 s) → 4.3 s; with no page changed 8 to 10 s → 1.1 s; a full read as before (12 to 13 s). What was left was mostly the two `graph_edges.yaml`
+dumps when edges did change (~2 s each): since 2026-12-22 a rewrite takes each row the file already holds from the
+file's own text and dumps only the others, the same bytes (73,000 rows, five new: 1.6 s → 0.28 s of processor time). Every reader of the file goes through
+`markdown_parser.load_yaml_file` (one parse per change of it): Sleep's exclusive-relation check (`role_people`) parsed it
+with PyYAML's own loader, about 8 s a batch at that size.
 
 **The same-person scan compares only pages that share a lead (2026-12-10, G171).** `person_duplicates.candidates` compared every pair of people pages, each pair through every name of both: a scan that grows with the square of the bank (4,000 synthetic people 201 s, 8,500 620 s), and the bench test of one Sleep batch timed out past 300 s inside it. `_possible_pairs` now lists the pairs that share a lead a pair test needs in order to find anything: the last word of two equal-length names matching (the same word, one edit, the same sound skeleton, a shared start), a one-word name inside a fuller one or the start of its first word (`inbox_catchup.nickname_pair`), one page listing the other's name, a source held by at most two pages, a belief held by at most `COMMON_FACT`. The pair test itself is the old body untouched, and `fold` and `sound_key` keep their results. `test_the_lead_scan_finds_exactly_what_the_scan_of_every_pair_finds` compares it against the scan of every pair on four synthetic crowds, and breaking any one lead fails it. On synthetic banks (output byte-identical, same ordered pair list): 2,000 people 43 s → 0.9 s, 4,000 201 s → 2.4 s, 8,500 620 s → 8.6 s (a third of that is reading the pages); about 1.3% of all pairs reach the pair test.
 

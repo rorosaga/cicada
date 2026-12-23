@@ -93,8 +93,8 @@ def write_yaml(filepath: Path, data) -> None:
     (an emoji) is written escaped (``"\U0001F389"``) — the first write after the change rewrites such a line once.
     The safe dumper refuses a value that is not a plain YAML type rather than writing a ``!!python/`` tag the safe
     loader could not read back."""
-    text = yaml.dump(data, Dumper=_SAFE_DUMPER, default_flow_style=False, sort_keys=False, allow_unicode=True)
     path = Path(filepath)
+    text = _dump_reusing_rows(path, data) or _dump(data)
     with _yaml_files_lock:
         _yaml_files.pop(str(path), None)
         _yaml_written.pop(str(path), None)
@@ -109,6 +109,74 @@ def write_yaml(filepath: Path, data) -> None:
     with _yaml_files_lock:
         _yaml_files[str(path)] = (stamp, snapshot)
         _yaml_written[str(path)] = stamp
+
+
+def _dump(data) -> str:
+    return yaml.dump(data, Dumper=_SAFE_DUMPER, default_flow_style=False, sort_keys=False, allow_unicode=True)
+
+
+#: Fewer rows than this are dumped whole.
+_REUSE_ROWS_MIN = 500
+
+
+def _dump_reusing_rows(path: Path, data) -> str | None:
+    """``_dump(data)``, byte for byte, for a file that is one list of flat rows (``graph_edges.yaml``), taking each row
+    the file already holds from the file's own text and dumping only the others (speed win 1, 2026-12-22: Sleep wrote
+    82,800 rows two or three times a batch for a handful of new ones). ``None``: dump it whole — another shape, or a
+    file this process did not write last, whose text may be another dumper's."""
+    if not (isinstance(data, dict) and len(data) == 1):
+        return None
+    name, rows = next(iter(data.items()))
+    if not (isinstance(name, str) and name.isidentifier() and isinstance(rows, list) and len(rows) >= _REUSE_ROWS_MIN):
+        return None
+    # The same row object twice is written as an anchor and an alias: whole.
+    if len({id(r) for r in rows}) != len(rows) or not all(_flat(r) for r in rows):
+        return None
+    with _yaml_files_lock:
+        written, hit = _yaml_written.get(str(path)), _yaml_files.get(str(path))
+    try:
+        if written is None or hit is None or hit[0] != written or _file_stamp(path) != written:
+            return None
+        was, text = pickle.loads(hit[1]), path.read_text(encoding="utf-8")
+        if _file_stamp(path) != written:
+            return None
+    except OSError:
+        return None
+    held = _row_texts(name, was.get(name) if isinstance(was, dict) and len(was) == 1 else None, text)
+    if held is None:
+        return None
+    keys = [_row_key(r) for r in rows]
+    new = {key: row for key, row in zip(keys, rows) if key not in held}
+    if new:
+        made = _row_texts(name, list(new.values()), _dump({name: list(new.values())}))
+        if made is None:
+            return None
+        held.update(made)
+    return f"{name}:\n" + "".join([held[key] for key in keys])
+
+
+def _flat(row) -> bool:
+    return type(row) is dict and bool(row) and all(
+        type(k) is str and (v is None or type(v) in (str, int, float, bool, datetime.date)) for k, v in row.items())
+
+
+def _row_key(row: dict) -> tuple:
+    """A row's identity as dumped: its keys in order, and each value with its type (``1 == True``, and they dump
+    differently)."""
+    return tuple([(k, type(v), v) for k, v in row.items()])
+
+
+def _row_texts(name: str, rows, text: str) -> dict[tuple, str] | None:
+    """``{row: its lines}`` of a dump of ``{name: rows}``. A row starts at the only lines with a dash in the first
+    column: every other line of it, a wrapped value's included, is indented or empty. ``None`` when the text does not
+    split into exactly these rows."""
+    head = f"{name}:\n- "
+    if not isinstance(rows, list) or not all(_flat(r) for r in rows) or not text.startswith(head) or text[-1] != "\n":
+        return None
+    parts = text[len(head):-1].split("\n- ")
+    if len(parts) != len(rows):
+        return None
+    return {_row_key(row): f"- {part}\n" for row, part in zip(rows, parts)}
 
 
 #: path -> the stamp :func:`write_yaml` left: the file holds exactly the dump of what it was given, while it stays.

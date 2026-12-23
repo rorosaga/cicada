@@ -74,13 +74,11 @@ def _page_created(memory_path: Path, subject: str) -> str | None:
 
 
 def _load_edges(memory_path: Path) -> list[dict]:
-    import yaml
-
     edges_file = memory_path / "graph_edges.yaml"
     if not edges_file.exists():
         return []
     try:
-        data = yaml.safe_load(edges_file.read_text(encoding="utf-8")) or {}
+        data = markdown_parser.load_yaml_file(edges_file) or {}
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"could not read graph_edges.yaml: {exc}")
         return []
