@@ -357,7 +357,7 @@ malformed row is rebuilt; it is never an error and never an authoritative absenc
 The **continuity registry** (`api/services/continuity_sessions.py`, `$CICADA_HOME/continuity/<bank slug>-<hash8>.json`)
 is outside every bank — `continuity_home` refuses a `CICADA_HOME` that resolves (symlinks followed) inside the memory
 root or any configured bank. One row per harness session: the harness, `sha256(cwd)[:16]` (never the path),
-`started_at` (earliest), `last_prompt_at` (latest), `continues` (one episode id, first write wins). Ids, a hash and
+`started_at` (earliest), `last_prompt_at`, `seen_at` and `ended_at` (latest), `continues` (one episode id, first write wins). Ids, a hash and
 times only; monotone merges; one bounded `flock` transaction per request; 30-day expiry, ≤ 1,000 rows, files 0600.
 Every registry, lock and index file is opened without following a symlink in its final component and refused unless
 it is a regular file (`continuity_sessions.open_regular`), so a planted link can never redirect a read, a write or a

@@ -12,13 +12,16 @@ struct ProjectWork: Decodable, Equatable, Sendable {
     var rows: [ProjectWorkRow]
     /// The day the next page ends before; nil on the last page.
     var nextBefore: String?
+    /// The sessions at work on it now, the newest prompt first. Claude Code and Codex only: they say when a turn ends.
+    var working: [ProjectWorking]
     /// The newest conversation that can be reopened: where the person left off.
     var resume: ProjectWorkRow?
     var proposed: [ProjectConversationRow]
     var partial: Bool
 
     init(project: String, total: Int = 0, conversations: Int = 0, days: [ProjectActivityDay] = [],
-         rows: [ProjectWorkRow] = [], nextBefore: String? = nil, resume: ProjectWorkRow? = nil,
+         rows: [ProjectWorkRow] = [], nextBefore: String? = nil, working: [ProjectWorking] = [],
+         resume: ProjectWorkRow? = nil,
          proposed: [ProjectConversationRow] = [], partial: Bool = false) {
         self.project = project
         self.total = total
@@ -26,13 +29,14 @@ struct ProjectWork: Decodable, Equatable, Sendable {
         self.days = days
         self.rows = rows
         self.nextBefore = nextBefore
+        self.working = working
         self.resume = resume
         self.proposed = proposed
         self.partial = partial
     }
 
     enum CodingKeys: String, CodingKey {
-        case project, total, conversations, days, rows, nextBefore, resume, proposed, partial
+        case project, total, conversations, days, rows, nextBefore, working, resume, proposed, partial
     }
 
     init(from decoder: Decoder) throws {
@@ -43,9 +47,46 @@ struct ProjectWork: Decodable, Equatable, Sendable {
         days = c.lenient(.days, [])
         rows = c.lenient(.rows, [])
         nextBefore = c.lenient(.nextBefore)
+        working = c.lenient(.working, [])
         resume = c.lenient(.resume)
         proposed = c.lenient(.proposed, [])
         partial = c.lenient(.partial, false)
+    }
+}
+
+/// A session at work now (ruling 119): its app and when its last prompt came in, never the prompt. Its conversation is
+/// there once a first reply was kept.
+struct ProjectWorking: Decodable, Equatable, Sendable {
+    var app: String
+    var since: String
+    var conversation: ProjectConversation?
+
+    enum CodingKeys: String, CodingKey { case app, since, conversation }
+
+    init(app: String, since: String, conversation: ProjectConversation? = nil) {
+        self.app = app
+        self.since = since
+        self.conversation = conversation
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        app = c.lenient(.app, "")
+        since = c.lenient(.since, "")
+        conversation = c.lenient(.conversation)
+    }
+
+    /// Itself as a line of Work, on top. Today's own line of the same conversation gives it its words and its id, so the
+    /// list shows it once and the keyboard's place holds when the turn ends; else the conversation's name, else its app's.
+    func row(today: String, among rows: [ProjectWorkRow]) -> ProjectWorkRow {
+        var out = rows.first { $0.day == today && $0.kind == "conversation" && !$0.folds && conversation != nil
+            && $0.conversation?.episodeId == conversation?.episodeId }
+            ?? ProjectWorkRow(id: "working:\(conversation?.episodeId ?? since)", day: today, text: conversation?.title ?? "",
+                              conversation: conversation)
+        out.kind = "working"
+        out.app = app
+        out.at = since
+        return out
     }
 }
 

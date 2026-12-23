@@ -3600,9 +3600,14 @@ Reader, a backlog item and an entity's card still open as the one trailing colum
   whole days up to about eight rows (`ProjectWorkDay.first`); the Work tab pages by day (`loadMoreWork`). Rows kept since
   the last look carry a dot (`ProjectSeen`, a date per project and memory in the app's own defaults, never sent). The
   newest conversation that can be reopened, at most 30 days old, is *Left off* with Resume.
+- **Working now** takes that card's place while Claude Code or Codex works on the project (`ProjectWork.working`): the app's
+  mark, the line, a live dot in the success green ("Claude Code, working now") and since when. Today's own line of the same
+  conversation gives the card its words and its id (`ProjectWorking.row`), so it is listed once and the keyboard's place holds
+  when the turn ends; before a first reply the card says the app's name only. The dot is `LiveDot`, still under Reduce Motion.
+  No other app says when a turn ends, so none is shown working.
 - **Next** is the planned milestones by day, **To do** the open threads and the backlog's open items, **Memories** the pages
   in the project. Each is at most five with "All N". At most one open thread asks how it went (`ProjectAsk`).
-- **Arrival:** the version vector moving `episodes` or `entities` asks for the newest page again with its ETag, so a kept
+- **Arrival:** the version vector moving `episodes`, `entities` or `sessions` asks for the newest page again with its ETag, so a kept
   conversation appears by itself. `ProjectsCache` holds the newest page and the older ones apart, and drops an older page
   that no longer begins where the newest ends.
 - **Keys:** L adds a line, M a deadline, ←/→ walk the days, ↑/↓ the rows, Return opens one, Esc goes back one step. None is a

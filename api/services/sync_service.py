@@ -19,7 +19,7 @@ from fastapi import Request, Response
 from api.services import private_store
 from api.services import (backlog, bank_index, design_refs, logo_service, markdown_parser, person_photo, reading_asks,
                           reading_settings, telemetry, video_queue)
-from api.services import explore_queue, messages_photos, site_captures
+from api.services import continuity_sessions, explore_queue, messages_photos, site_captures
 from api.services.calendar_registry import CALENDARS_FILENAME
 from api.services.feed_registry import FEEDS_FILENAME
 from api.services.folder_source import FOLDERS_FILENAME
@@ -305,6 +305,10 @@ def _builders(mp: Path, sleep_state, reuse: dict) -> dict:
         # capture record's stamp in `<bank>/captures/` (a stat walk, two levels). The app revalidates its
         # ExploreCache on both; neither is a Store domain.
         "exploreQueue": lambda: explore_queue.stamp(mp),
+        # Ruling 119 (2): which sessions are at work now, from the session registry in `$CICADA_HOME/continuity/`, outside
+        # the bank, so an open project page hears a prompt arrive and a turn end. A session passing the cap writes nothing
+        # and drops out of the stamp. The app revalidates an open project's Work on it; not a Store domain.
+        "sessions": lambda: continuity_sessions.working_stamp(mp),
         "captures": lambda: reuse["captures"] if "captures" in reuse else site_captures.stamp(mp),
         # G166: the reading asks live at `$CICADA_HOME/reading_asks/<bank>.json`
         # and the person's reading settings at `$CICADA_HOME/reading.json` —

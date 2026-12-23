@@ -445,6 +445,8 @@ work, update both.
   only its normalised, per-install-salted hash — the URL is never stored, logged, sent or shown (`mcp.md`, "Identity").
   G228 permits the capture hook to observe its own launch chain to name a host app (T3 Code): parent pid and exec path
   only, bounded, in-process, never another process's arguments or environment (`capture-and-sleep.md`).
+  Ruling 119: the registry also keeps when a session's turn last ended, and a project's page may show that a session is at
+  work, by its app and its time only: never the prompt, nor why a turn stopped (`mcp/conversation.md`, "At work").
 
 ### The app
 

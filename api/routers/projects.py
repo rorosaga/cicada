@@ -604,7 +604,7 @@ async def get_project_work(project_id: str, request: Request, response: Response
         raise HTTPException(400, "day and before must be dates (YYYY-MM-DD)")
     with sync_ticker.request_scans(mp):
         stem = _project_stem(mp, project_id)
-        etag = await sync_service.etag_for_async(mp, "entities", "episodes", "inbox",
+        etag = await sync_service.etag_for_async(mp, "entities", "episodes", "inbox", "sessions",
                                                  extra=f"project-work|{stem}|{day or ''}|{before or ''}|{limit}|"
                                                        f"{project_timeline.PROJECT_SHAPE}|{tz}|{project_timeline.owner_token(mp)}")
         if (early := sync_service.conditional(request, response, etag)) is not None:

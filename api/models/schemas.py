@@ -2555,6 +2555,13 @@ class ProjectWorkRow(CamelModel):
     reason: Optional[str] = None
 
 
+class ProjectWorking(CamelModel):
+    """A session at work now: a prompt came in and no end of its turn has. Its time and its app, never the prompt."""
+    app: str
+    since: str                       # when the last prompt came in
+    conversation: Optional[TimelineConversation] = None    # None until its first reply is kept
+
+
 class ProjectWork(CamelModel):
     project: str
     total: int = 0               # conversations and lines, each once
@@ -2562,6 +2569,7 @@ class ProjectWork(CamelModel):
     days: list[ActivityDay] = []     # every day with a row, counted from the same rows
     rows: list[ProjectWorkRow] = []
     next_before: Optional[str] = None    # pass as `before` for the next page; None at the end
+    working: list[ProjectWorking] = []     # newest prompt first; Claude Code and Codex only, first page only
     resume: Optional[ProjectWorkRow] = None      # the newest conversation that can be reopened on this computer
     proposed: list[ProjectConversationRow] = []
     partial: bool = False

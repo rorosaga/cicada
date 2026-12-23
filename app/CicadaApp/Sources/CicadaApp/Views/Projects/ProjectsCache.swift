@@ -294,10 +294,11 @@ final class ProjectsCache {
 }
 
 /// R-PP3 — when the visible Projects page asks again: a sync version event that moved a component both `/projects`
-/// ETags fold (`entities`, `episodes`, `inbox`; `routers/projects.py`) or the bank itself. A Sleep tick alone does
-/// not: nothing the page shows moved.
+/// ETags fold (`entities`, `episodes`, `inbox`; `routers/projects.py`) or the bank itself, or a session starting or
+/// ending its work (`sessions`, which `/work` alone folds: the other reads answer 304). A Sleep tick alone does not:
+/// nothing the page shows moved.
 enum ProjectsRefresh {
-    static let components = ["entities", "episodes", "inbox", "bank"]
+    static let components = ["entities", "episodes", "inbox", "sessions", "bank"]
 
     static func shouldRevalidate(old: VersionVector?, new: VersionVector?) -> Bool {
         guard let new else { return false }
@@ -463,6 +464,7 @@ struct ProjectPaint: Identifiable, Equatable {
             out.rows.removeAll { $0.conversation?.episodeId == episode && !$0.folds }
             out.total = max(0, out.total - (before - out.rows.count))
             if out.resume?.conversation?.episodeId == episode { out.resume = nil }
+            out.working.removeAll { $0.conversation?.episodeId == episode }
         }
         return out
     }

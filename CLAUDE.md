@@ -84,7 +84,7 @@ between them is this rule.**
 - The backend never runs a browser or signs in to a site.
 - Third-party skills only on consent, pinned.
 - Never download a video.
-- Continuity: only the hook reads git identity.
+- Git identity: hook only; at work: app, time.
 
 ### The app
 - Chat is the primary surface; features live behind the API.

@@ -74,12 +74,15 @@ final class ProjectPageRenderTests: XCTestCase {
         let json = #"[{"day":"\#(today.adding(-2))","n":1}]"#
         let oneWork = ProjectWork(project: "p", total: 1, days: try JSONDecoder().decode([ProjectActivityDay].self, from: Data(json.utf8)), rows: [kite])
 
+        var working = busy()
+        working.working = [ProjectWorking(app: "claude-code", since: "\(today)T13:12:00Z", conversation: working.rows.first?.conversation),
+                           ProjectWorking(app: "codex", since: "\(today)T13:02:00Z")]
         let shots: [(String, ProjectTimeline, ProjectWork, ProjectPageTab, ISODay?, CGFloat)] = [
             ("now", rover, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216), ("hundreds", many, busy(), .now, nil, 1216),
             ("day", many, busy(), .now, today.adding(-1), 1216), ("work", many, busy(), .work, nil, 1216),
             ("plan", many, busy(), .plan, nil, 1216), ("memories", rover, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 1216),
             ("one", one, oneWork, .now, nil, 1216), ("none", empty, ProjectWork(project: "p"), .now, nil, 1216),
-            ("narrow", many, busy(), .now, nil, 696),
+            ("narrow", many, busy(), .now, nil, 696), ("working", many, working, .now, nil, 1216),
         ]
         for (name, timeline, work, tab, day, width) in shots {
             for dark in [false, true] {

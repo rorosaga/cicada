@@ -152,7 +152,7 @@ final class ProjectsCacheTests: XCTestCase {
         XCTAssertTrue(ProjectsRefresh.shouldRevalidate(old: nil, new: a))
         XCTAssertFalse(ProjectsRefresh.shouldRevalidate(old: a, new: a))
         XCTAssertFalse(ProjectsRefresh.shouldRevalidate(old: a, new: nil))
-        for key in ["entities", "episodes", "inbox", "bank"] {
+        for key in ["entities", "episodes", "inbox", "sessions", "bank"] {
             var c = a.components
             c[key] = "2"
             XCTAssertTrue(ProjectsRefresh.shouldRevalidate(old: a, new: VersionVector(version: "2", components: c)), key)
