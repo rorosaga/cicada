@@ -129,11 +129,7 @@ def test_a_short_lead_is_read_with_the_sentence_after_it(tmp_path):
 
 def test_the_days_beside_a_page_are_the_ones_the_answer_counts(bank, monkeypatch):
     """2026-12-22: 21:00 in Caracas is the next day in UTC, which is the day in this conversation's id."""
-    ep = "ep_2026-12-23_001"
-    markdown_parser.write(bank / "episodes" / f"{ep}.md", {"id": ep, "timestamp": "2026-12-23T01:00:00+00:00"}, "user: hi")
-    page = bank / "entities" / "alpha-project.md"
-    held = markdown_parser.parse(page)
-    markdown_parser.write(page, {**held.frontmatter, "source_episodes": [EP, ep]}, held.body)
+    markdown_parser.write(bank / "episodes" / f"{EP}.md", {"id": EP, "timestamp": "2026-10-19T01:00:00+00:00"}, BODY)
     hit = {"score": 0.9, "text": "", "metadata": {"entity_id": "alpha-project", "entity_name": "Alpha Project"}}
     monkeypatch.setenv("TZ", "America/Caracas")
     time.tzset()
@@ -145,5 +141,5 @@ def test_the_days_beside_a_page_are_the_ones_the_answer_counts(bank, monkeypatch
     finally:
         monkeypatch.undo()
         time.tzset()
-    assert c["episode_days"][ep] == "2026-12-22"
-    assert set(c["source_episodes"]) <= set(c["episode_days"]) and AskCitation(**c).episode_days == c["episode_days"]
+    assert c["source_episodes"] == [EP] and c["episode_days"] == {EP: "2026-10-18"}
+    assert AskCitation(**c).episode_days == c["episode_days"]
