@@ -604,8 +604,8 @@ def ask(memory_path, query: str, top_k: int = 6, *, resolved, source_words: bool
 
     single_fn = ask_service.scoped_llm_fn(resolved)
     if not loops_on(resolved):
-        return _exact_days(ask_service.answer_query(memory_path, query, top_k, llm_fn=single_fn, no_engine=no_engine,
-                                                    source_words=source_words))
+        return ask_service.answer_query(memory_path, query, top_k, llm_fn=single_fn, no_engine=no_engine,
+                                        source_words=source_words)
     trace = Trace()
     result = answer(memory_path, query, top_k, llm_call=step_llm_fn(resolved), single_llm_fn=single_fn,
                     source_words=source_words, no_engine=no_engine, trace=trace)
@@ -613,13 +613,4 @@ def ask(memory_path, query: str, top_k: int = 6, *, resolved, source_words: bool
     # Counts and enums only (never a query, an argument or a result).
     logger.info(f"ask loop: outcome={c['outcome']} steps={c['steps']} calls={c['calls']} unread={c['unread']} "
                 f"dropped={c['dropped']} seconds={c['seconds']} tools={','.join(f'{k}:{v}' for k, v in sorted(c['by_tool'].items()))}")
-    return _exact_days(result)
-
-
-def _exact_days(result: dict) -> dict:
-    """The answer's and the gaps' own words with each whole date exact (:func:`day_words.exact`): an engine copies the
-    form it read ("14 March 2027"), and only an exact day reads as a person's surface says days."""
-    from api.services import day_words
-
-    return {**result, "answer": day_words.exact(str(result.get("answer") or "")),
-            "gaps": [day_words.exact(str(g)) for g in result.get("gaps") or []]}
+    return result

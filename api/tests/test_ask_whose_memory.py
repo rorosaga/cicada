@@ -1,4 +1,4 @@
-"""Ask is told whose memory it answers from, on both of its prompts, and its own words carry exact days (G248, G257).
+"""Ask is told whose memory it answers from, on both of its prompts (G257).
 
 A new person's first question, "What do you know about me?", was refused 3 of 3 (2026-12-22): the only thing in the
 memory was what ChatGPT had kept on them, and nothing told the engine that the name in it was theirs. Made-up people.
@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from api.services import ask_loop, ask_service, bank_index, day_words, markdown_parser, memory_import, owner_identity
+from api.services import ask_loop, ask_service, bank_index, markdown_parser, memory_import, owner_identity
 
 
 @pytest.fixture
@@ -155,38 +155,3 @@ def test_both_prompts_carry_the_same_line(memory, source_words):
     ask_service.answer_query(memory, "What do you know about me?", source_words=source_words, retrieve_fn=lambda q, k: [],
                              llm_fn=lambda prompt: seen.append(prompt) or json.dumps({"answer": "x"}))
     assert said and len(seen) == 2 and all(p.count(said) == 1 for p in seen)
-
-
-@pytest.mark.parametrize("written, exact", [
-    ("It opens on 14 March 2027.", "It opens on 2027-03-14."),
-    ("It opens on the 14th of March, 2027.", "It opens on 2027-03-14."),
-    ("It opens March 14, 2027, he said.", "It opens 2027-03-14, he said."),
-    ("From 3 May 2026 to 5 Sept 2026", "From 2026-05-03 to 2026-09-05"),
-])
-def test_a_whole_date_in_prose_becomes_exact(written, exact):
-    assert day_words.exact(written) == exact
-
-
-@pytest.mark.parametrize("kept", [
-    'The note says "opens on 14 March 2027".', "The note says \u201copens on 14 March 2027\u201d.", "> 14 March 2027",
-    "`14 March 2027`", "https://example.com/14 March", "Report 14 March 2027.pdf", "14 to 16 March 2027",
-    "14\u201316 March 2027", "14 and 16 March 2027", "31 February 2027", "March 2027", "14 de marzo de 2027", "on 2027-03-14",
-])
-def test_a_quote_a_name_a_range_and_another_language_stay(kept):
-    assert day_words.exact(kept) == kept
-
-
-def test_a_person_reads_the_date_their_way(pinned_clock):
-    assert day_words.in_words(day_words.exact("It opens on 14 March 2099.")) == "It opens on March 14th, 2099."
-
-
-@pytest.mark.parametrize("loops", [True, False])
-def test_every_door_gets_exact_days(memory, monkeypatch, loops):
-    raw = {"answer": 'Opens 14 March 2027; "by 14 March 2027".', "gaps": ["Nothing after 1 May 2026"], "confidence": 0.5}
-    monkeypatch.setattr(ask_loop, "loops_on", lambda s: loops)
-    monkeypatch.setattr(ask_loop, "step_llm_fn", lambda s: None)
-    monkeypatch.setattr(ask_service, "scoped_llm_fn", lambda s: None)
-    monkeypatch.setattr(ask_loop, "answer", lambda *a, **k: dict(raw))
-    monkeypatch.setattr(ask_service, "answer_query", lambda *a, **k: dict(raw))
-    out = ask_loop.ask(memory, "q", resolved=object())
-    assert out["answer"] == 'Opens 2027-03-14; "by 14 March 2027".' and out["gaps"] == ["Nothing after 2026-05-01"]

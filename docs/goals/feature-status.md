@@ -11,7 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
-| [G257](memory-evolution.md#g257) | Ask is told whose memory it answers from, on every door: "What do you know about me?" on a new memory answers 3 of 3 (0 before); people who share the owner's name are named as somebody else; somebody else's memory is never the reader's; a whole date copied into Ask's own words is made exact | merged | #1610 | 2026-12-22 |
+| [G257](memory-evolution.md#g257) | Ask is told whose memory it answers from, on every door, where the memory holds another app's notes or somebody else is reading: "What do you know about me?" on a new memory answers 8 of 8 (0 of 3 before); people who share the owner's name are named as somebody else; somebody else's memory is never the reader's. Limit: a memory with pasted notes gets the line on every question, which no question set covers | merged | #1610 | 2026-12-23 |
 | [G149](memory-evolution.md#g149) | A late note's ledger row says which step was running and whether there was anything to say (step names and numbers only) | merged | #1616 | 2026-12-22 |
 | [G149](memory-evolution.md#g149) | A prompt's note reads its rows in one step, so a busy thread in its process no longer holds the page lookup (921 to 29 ms on a made-up bank); under a load on the whole process late notes barely moved | merged | #1612 | 2026-12-22 |
 | [G185](memory-evolution.md#g185) | The tests that keep a list run before every push (`scripts/dev/pre-push`, seconds); a copy that could not apply what a sleeping home left with the relay keeps it for the next try, and the log names the line that failed | merged | #1581 | 2026-12-22 |

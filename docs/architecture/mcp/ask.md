@@ -281,7 +281,8 @@ name in those notes was the person's. The bank's owner page says whose memory it
 
 The line is there only when the memory needs it: it holds another app's notes, or its reader is somebody else. Any other
 memory's prompt stays as it was. Said to every memory, the line was never shown to be free: on LoCoMo-200, three rounds side
-by side on one commit, 186.7 with it against 187.3 without, with its own rounds from 184 to 191 (not decided).
+by side on one commit, 186.7 with it against 187.3 without, with its own rounds from 184 to 191 (not decided). A memory that holds
+another app's notes gets the line on every question, not only on those about the person, and no question set covers that.
 
 People who share the owner's name are named in the line, at most 8 (`_names_like`: a person page of their own, or their own
 section in the pasted notes, never the owner's alias), and so is the fuller name that opens a line of the notes' own profile
@@ -289,9 +290,8 @@ section in the pasted notes, never the owner's alias), and so is the fuller name
 a first name saved, a search shows the other person's line by itself, and it was taken for the owner's in 3 of 5 tries.
 `api/tests/test_ask_whose_memory.py`.
 
-**Ask's days (G136, 2026-12-22).** Every agent door keeps a day exact (`2026-12-19`): `cicada_ask`, `/v1` and `POST /ask`.
-A whole English date the model copied in another form ("14 March 2027", "March 14, 2027") is made exact in Ask's own words
-(`day_words.exact`, in `ask_loop.ask`); a quote, code, a link, a file name, half a range and another language's date stay. A person's surface says it in words as it shows it: the Mac as it draws
+**Ask's days (G136, 2026-12-22).** Every agent door keeps a day exact (`2026-12-19`): `cicada_ask`, `/v1` and `POST /ask`
+send the model's words as written. A person's surface says it in words as it shows it: the Mac as it draws
 (`DayWords.swift`), the phone's door as it answers (`day_words`, only `phone_memory.shown`): "May 17th" in English,
 "17 de mayo" for a Spanish answer. The year is said only when it
 isn't this one, and a quote, code, a link, a file name or an id keeps the day as written. The notch has no Ask.
