@@ -31,10 +31,13 @@ final class ProjectsCache {
     private(set) var timelinePhases: [String: Phase] = [:]
     /// R-PP19 — writes painted over `timelines` until the server's answer holds them (Task 5).
     private(set) var overlays: [String: [ProjectOverlay]] = [:]
-    /// Ruling 45 — the tied conversations, per project (`GET /projects/{id}/conversations`), fetched on demand.
-    private(set) var conversations: [String: ProjectConversationsPage] = [:]
+    /// Ruling 119: the newest page of a project's Work, and the pages below it the person scrolled to.
+    private(set) var work: [String: ProjectWork] = [:]
+    private(set) var olderWork: [String: [ProjectWork]] = [:]
+    /// One day of one project's Work, unfolded: the last day clicked only.
+    private(set) var workDay: (project: String, day: String, work: ProjectWork)?
     /// Ruling 45 — the person's ownership, header, tie and influence writes painted over the list, the timeline and
-    /// the conversations until an answer requested after the server confirmed them holds them.
+    /// the work until an answer requested after the server confirmed them holds them.
     private(set) var paints: [ProjectPaint] = []
 
     /// R-FA2 — changes whenever what `display(id)` returns may change (a fresh answer, a 404, an overlay added or
@@ -52,7 +55,7 @@ final class ProjectsCache {
     /// The generation that was newest for its project when each overlay was confirmed — an answer requested no later
     /// than that may predate the write, so it does not clear the paint.
     @ObservationIgnored private var confirmedAt: [UUID: Int] = [:]
-    @ObservationIgnored private var conversationETags: [String: String] = [:]
+    @ObservationIgnored private var workETags: [String: String] = [:]
     /// Ruling 45 — a clock for paints: a paint confirmed at tick `t` is settled by any answer requested after `t`.
     @ObservationIgnored private var paintClock = 0
     private static let listKey = "\u{0}list"
@@ -76,9 +79,26 @@ final class ProjectsCache {
     /// The list with the person's pending ownership and header writes painted over it (ruling 45).
     var displayList: ProjectsResponse? { list.map { ProjectPaint.apply(paints, to: $0) } }
 
-    /// The tied conversations with a pending untie painted out.
-    func displayConversations(_ id: String) -> ProjectConversationsPage? {
-        conversations[id].map { ProjectPaint.apply(paints, to: $0, project: id) }
+    /// Every page of Work read so far as one, with a pending untie or withdrawal painted out.
+    func displayWork(_ id: String) -> ProjectWork? {
+        guard var out = work[id] else { return nil }
+        for page in olderWork[id] ?? [] {
+            out.rows += page.rows
+            out.nextBefore = page.nextBefore
+        }
+        return painted(out, id)
+    }
+
+    /// One day unfolded; until its own answer lands, that day's rows of the list, so a click is never blank.
+    func displayWork(_ id: String, day: String) -> ProjectWork? {
+        if let held = workDay, held.project == id, held.day == day { return painted(held.work, id) }
+        guard var out = displayWork(id) else { return nil }
+        out.rows = out.rows.filter { $0.day == day }
+        return out
+    }
+
+    private func painted(_ page: ProjectWork, _ id: String) -> ProjectWork {
+        ProjectPaint.apply(paints, to: ProjectOverlay.apply(overlays[id] ?? [], to: page), project: id)
     }
 
     /// Forget everything — a bank switch (`ContentView`, R-PU26's reason).
@@ -93,8 +113,10 @@ final class ProjectsCache {
         recent = []
         overlays = [:]
         confirmedAt = [:]
-        conversations = [:]
-        conversationETags = [:]
+        work = [:]
+        olderWork = [:]
+        workDay = nil
+        workETags = [:]
         paints = []
         revisions = [:]   // `nextRevision` runs on: a revision from before the switch never matches one after it.
     }
@@ -150,22 +172,50 @@ final class ProjectsCache {
         }
     }
 
-    /// Ruling 45 — the conversations tied to a project, revalidated with the server's ETag; never blank.
-    func refreshConversations(_ id: String) async {
+    /// The newest page of Work, revalidated with the server's ETag; never blank. When it moved, the pages below are asked
+    /// again from where it now ends, so a new row never leaves a gap or shows one twice.
+    func refreshWork(_ id: String) async {
         let started = epoch
         let tick = paintClock
+        let key = "w:\(id)"
+        let generation = generations.begin(key)
         do {
-            let answer = try await api.fetchProjectConversations(id: id, etag: conversations[id] == nil ? nil
-                                                                     : conversationETags[id])
-            guard started == epoch else { return }
+            let answer = try await api.fetchProjectWork(id: id, day: nil, before: nil, etag: work[id] == nil ? nil : workETags[id])
+            guard started == epoch, generations.isLatest(key, generation) || work[id] == nil else { return }
             if let value = answer.value {
-                conversations[id] = value
-                conversationETags[id] = answer.etag
+                var pages: [ProjectWork] = []
+                let held = olderWork[id]?.count ?? 0
+                while pages.count < held, let before = (pages.last ?? value).nextBefore,
+                      let page = try await api.fetchProjectWork(id: id, day: nil, before: before, etag: nil).value {
+                    pages.append(page)
+                }
+                guard started == epoch, generations.isLatest(key, generation) || work[id] == nil else { return }
+                work[id] = value
+                olderWork[id] = pages
+                workETags[id] = answer.etag
+                if let open = workDay, open.project == id { await refreshWork(id, day: open.day) }
             }
-            if answer.value != nil || answer.notModified { settlePaints(requestedAt: tick, read: "c:\(id)") }
+            if answer.value != nil || answer.notModified { settlePaints(requestedAt: tick, read: key) }
         } catch {
-            // Last-known-good stays (DR-43); the panel says nothing new rather than blanking.
+            // Last-known-good stays (DR-43).
         }
+    }
+
+    /// The next page down. Two calls at once ask for the same page; the second finds it already there.
+    func loadMoreWork(_ id: String) async {
+        guard let before = (olderWork[id]?.last ?? work[id])?.nextBefore else { return }
+        let started = epoch
+        guard let page = try? await api.fetchProjectWork(id: id, day: nil, before: before, etag: nil).value,
+              started == epoch, (olderWork[id]?.last ?? work[id])?.nextBefore == before else { return }
+        olderWork[id, default: []].append(page)
+    }
+
+    func refreshWork(_ id: String, day: String) async {
+        let started = epoch
+        let generation = generations.begin("day")
+        guard let value = try? await api.fetchProjectWork(id: id, day: day, before: nil, etag: nil).value,
+              started == epoch, generations.isLatest("day", generation) else { return }
+        workDay = (id, day, value)
     }
 
     // MARK: - Ruling 45 paints
@@ -182,7 +232,7 @@ final class ProjectsCache {
     }
 
     /// The server accepted it: the paint stays until every read that draws it has answered after now — the list, the
-    /// project's timeline, its conversations — so no surface flashes the old words while another answers first.
+    /// project's timeline, its work — so no surface flashes the old words while another answers first.
     func confirmPaint(_ id: UUID) {
         paintClock &+= 1
         guard let i = paints.firstIndex(where: { $0.id == id }) else { return }
@@ -301,8 +351,25 @@ struct ProjectOverlay: Identifiable, Equatable {
         }
         return t
     }
-}
 
+    /// A withdrawn line leaves the list; a conversation it was the one line of falls back to its title.
+    static func apply(_ overlays: [ProjectOverlay], to page: ProjectWork) -> ProjectWork {
+        var out = page
+        for o in overlays {
+            guard case .withdrawn(let claimId) = o.change else { continue }
+            out.rows = out.rows.compactMap { row in
+                guard row.claimId == claimId else { return row }
+                guard row.kind == "conversation", let title = row.conversation?.title, !title.isEmpty else { return nil }
+                var row = row
+                row.text = title
+                row.said = "title"
+                row.claimId = nil
+                return row
+            }
+        }
+        return out
+    }
+}
 
 /// Ruling 45 — one of the person's ownership, header, tie or influence writes, painted over what the server last said
 /// until an answer requested after its confirmation holds it. Only what the answer cannot change: a project moved in
@@ -315,12 +382,12 @@ struct ProjectPaint: Identifiable, Equatable {
     /// The reads that still have to answer (after the confirmation) before the paint goes.
     var awaiting: Set<String> = []
 
-    /// Which reads draw this paint: the list (`ProjectsCache.listKey`), a timeline (`t:<id>`), conversations (`c:<id>`).
+    /// Which reads draw this paint: the list (`ProjectsCache.listKey`), a timeline (`t:<id>`), work (`w:<id>`).
     static func reads(_ change: ProjectChange) -> Set<String> {
         let list = "\u{0}list"
         switch change {
         case .accept(let id, _), .dismiss(let id), .header(let id, _, _): return [list, "t:\(id)"]
-        case .tie(let id, _, _): return ["t:\(id)", "c:\(id)"]
+        case .tie(let id, _, _): return ["t:\(id)", "w:\(id)"]
         case .withdrawInfluence(let id, _, _, _, _), .tiePage(let id, _, _, _, _): return ["t:\(id)"]
         case .create, .addInfluence: return []
         }
@@ -385,17 +452,17 @@ struct ProjectPaint: Identifiable, Equatable {
         return t
     }
 
-    static func apply(_ paints: [ProjectPaint], to page: ProjectConversationsPage, project: String)
-        -> ProjectConversationsPage {
+    static func apply(_ paints: [ProjectPaint], to page: ProjectWork, project: String) -> ProjectWork {
         var out = page
         for p in paints {
             guard case .tie(let id, let episode, let remove) = p.change, id == project else { continue }
-            // Ruling 56 — either answer takes a proposal off the page; a tie waits for the server's row.
+            // Ruling 56: either answer takes a proposal off the page; a tie waits for the server's row.
             out.proposed.removeAll { $0.episodeId == episode }
-            if remove, out.conversations.contains(where: { $0.episodeId == episode }) {
-                out.conversations.removeAll { $0.episodeId == episode }
-                out.total = max(0, out.total - 1)
-            }
+            guard remove else { continue }
+            let before = out.rows.count
+            out.rows.removeAll { $0.conversation?.episodeId == episode && !$0.folds }
+            out.total = max(0, out.total - (before - out.rows.count))
+            if out.resume?.conversation?.episodeId == episode { out.resume = nil }
         }
         return out
     }

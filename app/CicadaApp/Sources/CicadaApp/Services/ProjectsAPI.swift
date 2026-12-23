@@ -1,13 +1,14 @@
 import Foundation
 
-/// G141 PJ-5 — the two Projects reads. Not a Store domain (R-PJ7, R-PP3): fetched on demand into `ProjectsCache`,
+/// G141 PJ-5 — the Projects reads. Not a Store domain (R-PJ7, R-PP3): fetched on demand into `ProjectsCache`,
 /// revalidated with the ETag the server sends, and no `VersionVector` mapping — the provenance reads' precedent
 /// (`ProvenanceAPI`). On a protocol so the cache's tests can fake it.
 protocol ProjectsAPI: Sendable {
     func fetchProjects(etag: String?) async throws -> Conditional<ProjectsResponse>
     func fetchProjectTimeline(id: String, etag: String?) async throws -> Conditional<ProjectTimeline>
-    /// Ruling 45 — every conversation tied to the project, and why.
-    func fetchProjectConversations(id: String, etag: String?) async throws -> Conditional<ProjectConversationsPage>
+    /// Ruling 119: conversations and the person's lines, newest first. `day` asks for one day, unfolded; `before` for the
+    /// page that ends before that day.
+    func fetchProjectWork(id: String, day: String?, before: String?, etag: String?) async throws -> Conditional<ProjectWork>
 }
 
 extension APIClient: ProjectsAPI {
@@ -21,7 +22,9 @@ extension APIClient: ProjectsAPI {
         try await getConditional(Self.provenancePath("/projects", id, "/timeline"), etag: etag)
     }
 
-    func fetchProjectConversations(id: String, etag: String?) async throws -> Conditional<ProjectConversationsPage> {
-        try await getConditional(Self.provenancePath("/projects", id, "/conversations") + "?limit=200", etag: etag)
+    func fetchProjectWork(id: String, day: String?, before: String?, etag: String?) async throws -> Conditional<ProjectWork> {
+        // Both are the server's own `YYYY-MM-DD`, or an `ISODay`'s: nothing to encode.
+        let query = day.map { "?day=\($0)" } ?? before.map { "?before=\($0)" } ?? ""
+        return try await getConditional(Self.provenancePath("/projects", id, "/work") + query, etag: etag)
     }
 }
