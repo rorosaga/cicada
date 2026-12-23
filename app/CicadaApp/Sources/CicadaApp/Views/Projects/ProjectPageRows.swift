@@ -429,6 +429,7 @@ struct ProjectAddSection<Rows: View>: View {
     let all: (String, () -> Void)?
     /// Bumped by the page's key for this list: open the field and take the keys.
     var request = 0
+    var also: AnyView? = nil
     let save: (_ text: String, _ day: String?) -> Void
     @ViewBuilder let rows: () -> Rows
 
@@ -442,6 +443,7 @@ struct ProjectAddSection<Rows: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ProjectHeading(title: title) {
+                if let also { also }
                 if !alwaysOpen, !adding {
                     TextButton(title: Copy.ProjectPages.add, inline: true, action: start).disabled(blocked)
                 }

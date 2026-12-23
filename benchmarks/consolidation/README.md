@@ -122,6 +122,13 @@ cannot see a one-in-ten defect; both cost cents and need only `ANTHROPIC_API_KEY
   the names alone: pairs no model may be asked about, and pairs that must still reach the judge. Both are plain lists: add to
   them first. 2026-12-22, Sonnet 5.5 with Haiku as judge: brother and
   sister mixed in 3 of 3 before the names were read first, 0 of 9 after; the other five pairs 0 of 9.
+- `two_names_e2e.py` (`two_names_e2e.json`): 59 invented conversations over three nights through **the real Sleep**, 14 pairs of
+  names: a typo, a nickname, initials, two alphabets, two languages, an acronym, two that later words join, one that later words
+  part, one that stays unsettled, sisters, a company and its app, two people of one first name. `--read OUT` reports a finished
+  run again with no model. Exits 1 on a wrong join.
+- `two_names_battery.py`: 46 pairs that tempt a wrong join (a couple, a sibling's nickname, a father and son, colleagues of one
+  set of initials, a product, a successor, "is like", a question, a team's, a father's or a fan's account, two teammates told of in one turn), each a scratch bank read by the real `two_names` step.
+  `--open-screen` lets every pair past the small model, so the main model and the code's bar are measured alone.
 
 ## One fact replaces another (G289)
 

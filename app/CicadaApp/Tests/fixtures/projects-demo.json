@@ -225,6 +225,7 @@
      "n": 1
     }
    ],
+   "calendars": [],
    "cluster": {
     "alsoUses": [],
     "groups": [
@@ -313,6 +314,7 @@
      "title": "Garden sensors"
     }
    ],
+   "events": [],
    "influences": [
     {
      "by": "agent",
@@ -877,6 +879,7 @@
      "n": 1
     }
    ],
+   "calendars": [],
    "cluster": {
     "alsoUses": [],
     "groups": [
@@ -999,6 +1002,7 @@
      "title": "The rover arm plan"
     }
    ],
+   "events": [],
    "influences": [],
    "items": [
     {
@@ -2097,6 +2101,7 @@
      "n": 1
     }
    ],
+   "calendars": [],
    "cluster": {
     "alsoUses": [],
     "groups": [
@@ -2281,6 +2286,7 @@
      "title": "The rover arm plan"
     }
    ],
+   "events": [],
    "influences": [
     {
      "by": "agent",

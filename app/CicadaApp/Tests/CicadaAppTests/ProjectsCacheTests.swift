@@ -38,6 +38,12 @@ final class FakeProjectsAPI: ProjectsAPI {
         guard let page = workReplies[key] else { throw APIError.serverUnreachable }
         return Conditional(value: page, etag: "w-\(key)", notModified: false)
     }
+
+    var calendarsReply: ProjectCalendars?
+    func fetchProjectCalendars(id: String) async throws -> ProjectCalendars {
+        guard let calendarsReply else { throw APIError.serverUnreachable }
+        return calendarsReply
+    }
 }
 
 /// R-PP3 / R-PJ7 — the cache revalidates with the server's ETag, keeps last-known-good, says a 404 as "gone", and

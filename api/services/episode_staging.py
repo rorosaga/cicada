@@ -255,8 +255,9 @@ PROVIDER_PROJECT_KEY = "provider_project"
 
 #: Where a source filed an item (G245): a Notion page's parents and its database. Filing labels, never words — a draft
 #: that carries one and an episode that lacks or differs gets it in frontmatter alone, so a page already in the bank
-#: learns its place with no word moved and nothing re-queued.
-FILING_KEYS = ("notion_database", "notion_path", "notion_path_ids")
+#: learns its place with no word moved and nothing re-queued. A calendar's id is one too (ruling 119): macOS can give the
+#: same calendar a new one, and an unchanged event left on the old id was in no calendar a later sync names.
+FILING_KEYS = ("notion_database", "notion_path", "notion_path_ids", "calendar_id")
 
 
 def content_hash(text: str) -> str:

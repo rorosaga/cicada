@@ -35,8 +35,8 @@ from loguru import logger
 from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
-from api.models.schemas import (ConversationTie, HappeningCreate, InfluenceCreate, InfluenceWithdraw,
-                                MilestoneCreate, MilestonePatch, ProjectAccept, ProjectConversations, ProjectCreate,
+from api.models.schemas import (CalendarsPut, ConversationTie, HappeningCreate, InfluenceCreate, InfluenceWithdraw,
+                                MilestoneCreate, MilestonePatch, ProjectAccept, ProjectCalendars, ProjectConversations, ProjectCreate,
                                 PageTie, ProjectOwnershipResponse, ProjectPatch, ProjectsResponse, ProjectTimeline,
                                 ProjectWork, ProjectWriteResponse, ThreadSettle, WithdrawRequest)
 from api.services import (bank_index, episode_scrub, sync_ticker, git_service, handshake, markdown_parser, owner_identity,
@@ -114,6 +114,8 @@ async def get_project_timeline(project_id: str, request: Request, response: Resp
 
 async def _project_timeline(project_id: str, request: Request, response: Response, since: Optional[str],
                             settings: Settings):
+    from api.services import project_calendars
+
     mp, tz = settings.memory_path, _tz()
     since_day = None
     if since:
@@ -124,7 +126,7 @@ async def _project_timeline(project_id: str, request: Request, response: Respons
     stem = _project_stem(mp, project_id)
     etag = await sync_service.etag_for_async(mp, "entities", "episodes", "inbox",
                                              extra=f"project|{stem}|{since_day or ''}|{project_timeline.PROJECT_SHAPE}|{git_service.AUTHOR_SHAPE}|{tz}"
-                                                   f"|{project_timeline.owner_token(mp)}")
+                                                   f"|{project_timeline.owner_token(mp)}|{project_calendars.token(mp)}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     index_state = await run_in_threadpool(_index_state, mp)
@@ -613,6 +615,37 @@ async def get_project_work(project_id: str, request: Request, response: Response
         result = await run_in_threadpool(project_work.build, mp, stem, tz_name=tz, day=day, before=before, limit=limit)
         _unpin_degraded(response, index_state, result)
         return result
+
+
+@router.get("/projects/{project_id}/calendars", response_model=ProjectCalendars)
+async def get_project_calendars(project_id: str, settings: Settings = Depends(get_settings)):
+    """Ruling 119: the calendars of this Mac the person may tick for the project, from the last sync's own list. Asks
+    macOS for nothing."""
+    from api.services import calendar_local, project_calendars, sync_state
+
+    mp = settings.memory_path
+    stem = _project_stem(mp, project_id)
+    fm = markdown_parser.parse(Path(mp) / "entities" / f"{stem}.md", ledger=False).frontmatter
+    return ProjectCalendars(project=stem, synced=calendar_local.CHANNEL_ID in sync_state.read_sync_state(mp),
+                            calendars=await run_in_threadpool(project_calendars.choices, mp, fm))
+
+
+@router.put("/projects/{project_id}/calendars", response_model=ProjectOwnershipResponse)
+@_admitted
+async def put_project_calendars(project_id: str, body: CalendarsPut, settings: Settings = Depends(get_settings)):
+    """Tick or untick: the whole list, so the app's Undo sends the list before. Nothing is written to a calendar."""
+    from api.services import project_ownership
+
+    mp = settings.memory_path
+    async with _write_lock:
+        stem = _project_stem(mp, project_id)
+        try:
+            paths = await run_in_threadpool(project_ownership.set_calendars, mp, stem, body.ids, today=_now().date())
+        except project_ownership.OwnershipError as exc:
+            raise _refuse(exc)
+        if paths:
+            await _commit_as(mp, f"Project calendars {stem}", paths)
+    return ProjectOwnershipResponse(id=stem, action="updated" if paths else "unchanged", mine=True)
 
 
 @router.post("/projects/{project_id}/conversations", response_model=ProjectOwnershipResponse)
