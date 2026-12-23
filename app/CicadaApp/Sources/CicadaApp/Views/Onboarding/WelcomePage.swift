@@ -11,8 +11,8 @@ struct WelcomePage: View {
     let mode: OnboardingMode
     @Binding var name: String
     @Binding var editingName: Bool
-    /// The field holds the Mac account's name, not yet confirmed: say where it came from (tester readiness 2026-10-26).
-    var fromMacAccount = false
+    /// A memory an agent made before the app: the card says so and opens it, with no demo and no new one beside it.
+    var found: FoundMemory? = nil
     let busy: Bool
     let failure: String?
     /// Exports dropped on this page, held until Get started (R-OB2) — said, so a drop never vanishes silently.
@@ -32,16 +32,17 @@ struct WelcomePage: View {
         let first = WelcomeName.firstWord(name)
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             greeting(first: first)
-            if editingName && fromMacAccount {
-                Text(Copy.welcomeNameFromMac)
-                    .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text(Copy.welcomeLine)
+            Text(found == nil ? Copy.welcomeLine : Copy.FirstMinutes.foundLine)
                 .font(CicadaTheme.displayFont(size: 24))
                 .tracking(CicadaTheme.displayTracking(size: 24))
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let found {
+                Text([found.who, found.holds].compactMap { $0 }.joined(separator: " "))
+                    .monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                    .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
+            }
             if let failure {
                 Text(failure).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.danger)
                     .fixedSize(horizontal: false, vertical: true)
@@ -57,10 +58,10 @@ struct WelcomePage: View {
             // Round 4: the filled Continue and, beside it, the demo as an outlined button. The way out of the flow
             // (Set up later) is the window's top-corner exit (`OnboardingLeaveLink`), the same on every step.
             HStack(spacing: CicadaTheme.spacingMD) {
-                PrimaryActionButton(title: busy ? Copy.welcomeStarting : Copy.onboardingContinue, large: true,
+                PrimaryActionButton(title: busy ? Copy.welcomeStarting : found == nil ? Copy.onboardingContinue : Copy.FirstMinutes.openIt, large: true,
                                     action: onGetStarted)
                     .disabled(busy || !OnboardingFlow.canStart(name: name))
-                if mode != .rerun {
+                if mode != .rerun, found == nil {
                     OnboardingOutlinedButton(title: Copy.welcomeTryTheDemo, action: onTryDemo).disabled(busy)
                 }
                 Spacer(minLength: 0)
@@ -116,8 +117,11 @@ struct WelcomePage: View {
     /// The name as a line to fill: a plain field over a hidden copy of its text, so the line is as wide as the words
     /// (and never narrower than a name's worth), with a hairline under it.
     private func nameLine(size: CGFloat) -> some View {
-        ZStack(alignment: .leading) {
-            Text(name.isEmpty ? Copy.welcomeYourName : name).greetingType(size).opacity(0).lineLimit(1)
+        // The hidden copy sets the width and the field lies over it, so the line hugs the name (it used to run to the
+        // card's edge with the full stop alone at its end).
+        Text(name.isEmpty ? Copy.welcomeYourName : name).greetingType(size).opacity(0).lineLimit(1)
+            .padding(.trailing, CicadaTheme.scaled(4))
+            .overlay(alignment: .leading) {
             TextField(Copy.welcomeYourName, text: $name)
                 .textFieldStyle(.plain)
                 .font(CicadaTheme.displayFont(size: size))

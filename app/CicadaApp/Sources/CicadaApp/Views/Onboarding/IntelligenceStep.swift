@@ -1,11 +1,11 @@
 import SwiftUI
 import CicadaUI
 
-/// Onboarding v2, step 2 (ruling 36 D1, G217, G50): who reads the memory. With a plan signed in, Auto already uses it —
+/// Who reads the memory, opened by *Change* on Connect your agents (`WhoReadsRow`; ruling 36 D1, ruling 124, G217, G50). With a plan signed in, Auto already uses it —
 /// said once with what runs ("Using your Claude plan" · "Cicada runs your own Claude Code."), and *Use an API key
 /// instead* opens the same paste → Verify rows Settings → Sleep draws (`IntelligenceRow`). With nothing that can
 /// read, the plans and the keys show side by side, equal options. A local model is never offered here (D1). The step
-/// writes only on a click inside a row (Sign in, Verify, Use) — Continue and Skip change nothing, so an untouched
+/// writes only on a click inside a row (Sign in, Verify, Use) — Continue changes nothing, so an untouched
 /// step keeps the configured engine (R-OB5's rule, kept). DR-5 (no accent but the frame's one primary), DR-11, DR-37,
 /// DR-40, DR-52 (each provider in its own mark, `LogoTile`).
 struct IntelligenceStep: View {
@@ -19,7 +19,6 @@ struct IntelligenceStep: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-            OnboardingHeadline(title: Copy.intelTitle, subline: Copy.intelSubline)
             switch state {
             case let .plan(line, runs, mark):
                 // The plan Auto already uses and the key that could read instead are two equal rows, one chosen

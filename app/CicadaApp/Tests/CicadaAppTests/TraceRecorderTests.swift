@@ -97,6 +97,7 @@ final class TraceRecorderTests: XCTestCase {
         var access = true
         private(set) var captures = 0
         private(set) var accessChecks = 0
+        private let counting = NSLock()
         private(set) var screenCaptures = 0
         /// What each all-screens capture was told to show and keep.
         private(set) var shownAsked: [(keepFront: Bool, shown: @Sendable (String) -> Bool)] = []
@@ -104,7 +105,8 @@ final class TraceRecorderTests: XCTestCase {
         var onCapture: (@MainActor () -> Void)?
         func hasAccess() -> Bool { accessChecks += 1; return access }
         func captureFrontWindow(pid: Int32, maxSide: Int) async throws -> TraceCapturedFrame {
-            captures += 1
+            // Captures run off the main actor and may overlap: an unguarded count can lose one.
+            counting.withLock { captures += 1 }
             if let onCapture { await onCapture() }
             return TraceCapturedFrame(jpeg: Data([0xFF, 0xD8, 0xFF, 0xE0]), width: 640, height: 400)
         }
@@ -523,6 +525,8 @@ final class TraceRecorderTests: XCTestCase {
         workspace.front = Self.editor
         await run(recorder, for: 1200)
         await settle()
+        // Each capture is its own task: on a slow machine the last one can land after the fixed wait.
+        for _ in 0..<100 where capture.captures < capture.accessChecks { await settle() }
         XCTAssertEqual(capture.accessChecks, capture.captures)
         XCTAssertLessThanOrEqual(capture.accessChecks, 3, "20 minutes of five-second ticks")
     }

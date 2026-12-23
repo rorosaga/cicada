@@ -5,8 +5,7 @@ import CicadaUI
 /// opens below each thing") — what a source brought in, by name, under its row: a "What came in" disclosure,
 /// collapsed until the viewer opens it and remembered per channel (DR-39); open, one-line rows — the item's own title
 /// and its compact age, the date in `.help` (DR-34, DR-58) — the first twenty, then "Show more" loads the next twenty
-/// in place. One component wherever a source row is drawn: onboarding's Import page (`interactive: false` — a Reader
-/// opened there would sit hidden under the onboarding layer), the Sources page, and the Sources detail column
+/// in place. One component wherever a source row is drawn: the Sources page, and the Sources detail column
 /// (`style: .open`, where the list is the page's content rather than a detail under a row).
 ///
 /// It reads `ChannelItemsCache` (never a Store domain) and keeps the last list while a newer one is read (never
@@ -19,7 +18,6 @@ struct CapturedItemsList: View {
     enum Style { case disclosure, open, saved }
 
     let channel: String
-    var interactive: Bool = true
     var style: Style = .disclosure
 
     @Environment(ChannelItemsCache.self) private var cache: ChannelItemsCache?
@@ -32,9 +30,8 @@ struct CapturedItemsList: View {
     @Environment(\.sourceDetailHeadShown) private var onSourcePage
     @AppStorage private var remembered: Bool
 
-    init(channel: String, interactive: Bool = true, style: Style = .disclosure) {
+    init(channel: String, style: Style = .disclosure) {
         self.channel = channel
-        self.interactive = interactive
         self.style = style
         _remembered = AppStorage(wrappedValue: false, CapturedItems.openKey(channel))
     }
@@ -94,9 +91,9 @@ struct CapturedItemsList: View {
                 LazyVStack(spacing: CicadaTheme.scaled(RowMetrics.twoLineGap)) {
                     ForEach(list.items, id: \.self) { item in
                         SavedItemRow(item: item, today: today,
-                                     route: CapturedItemRoute.of(item, interactive: interactive), open: go,
+                                     route: CapturedItemRoute.of(item), open: go,
                                      leftLine: CapturedItems.leftLine(item, channel: channel),
-                                            placeChannel: interactive ? channel : nil)
+                                            placeChannel: channel)
                     }
                 }
                 if list.hasMore { showMore(list, loading: cache.isLoadingMore(channel), cache: cache) }
@@ -104,17 +101,17 @@ struct CapturedItemsList: View {
                 let today = ISODay.today()
                 VStack(spacing: 0) {
                     ForEach(list.items, id: \.self) { item in
-                        if item.videos != nil && interactive {
+                        if item.videos != nil {
                             // Sources v4 — a watched day opens in place to that day's videos.
                             WatchedDayRow(item: item, today: today)
-                        } else if item.kind == .chat && interactive {
+                        } else if item.kind == .chat {
                             // Sources v4 (review of #358) — one row per chat, opening in place to its sittings.
                             ChatSittingsRow(item: item, today: today, open: go)
                         } else {
                             CapturedItemRow(item: item, today: today,
-                                            route: CapturedItemRoute.of(item, interactive: interactive), open: go,
+                                            route: CapturedItemRoute.of(item), open: go,
                                             leftLine: CapturedItems.leftLine(item, channel: channel),
-                                            placeChannel: interactive ? channel : nil)
+                                            placeChannel: channel)
                         }
                     }
                 }

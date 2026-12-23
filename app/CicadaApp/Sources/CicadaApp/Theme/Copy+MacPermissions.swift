@@ -3,7 +3,7 @@ import CicadaUI
 
 // MARK: - Permissions, one row each (owner 2026-11-03, G92)
 
-/// The Permissions step and Settings → Privacy & data's card: a name and one line per row — what it unlocks, never how
+/// Settings → Privacy & data's Permissions card: a name and one line per row — what it unlocks, never how
 /// macOS works. Calm, no "!" (DR-59); apps are named, never a provider or model (provider-neutral copy).
 extension Copy {
     enum MacPermissions {

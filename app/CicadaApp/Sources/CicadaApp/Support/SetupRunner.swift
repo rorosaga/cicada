@@ -23,8 +23,6 @@ protocol SetupEffects {
     func turnOff(_ id: FoundItemID) async
     /// R-OB8 — the unticked row leaves Getting started rather than staying there as Off.
     func forgetRecord(_ id: FoundItemID)
-    /// Seam 3 — onboarding's Open Cicada asks for the tour (`TourOffer.request()`); T-Demo's Home offer answers.
-    func requestTour()
 }
 
 /// Track I part b (design §4.1.7, R-IB14) — executes part a's `OnboardingFlow`
@@ -105,8 +103,6 @@ final class SetupRunner {
                 }
             case .turnOn(let id):
                 turnOns.append(id)
-            case .offerTour:
-                effects.requestTour()
             }
         }
         for id in turnOns { rows[id] = .working(Self.workingText(id)) }

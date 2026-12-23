@@ -44,18 +44,18 @@ final class OnboardingStateTests: XCTestCase {
         XCTAssertNil(OnboardingState.savedStep(bank: "bob-example", defaults: d), "per bank")
         OnboardingState.markOnboarded(bank: "alpha-project", defaults: d)
         XCTAssertNil(OnboardingState.savedStep(bank: "alpha-project", defaults: d), "a finished setup starts over")
-        OnboardingState.saveStep(.sources, bank: "alpha-project", defaults: d)
+        OnboardingState.saveStep(.notch, bank: "alpha-project", defaults: d)
         OnboardingState.reset(bank: "alpha-project", defaults: d)
         XCTAssertNil(OnboardingState.savedStep(bank: "alpha-project", defaults: d), "Run setup again starts at Welcome")
     }
 
-    /// Hyrum mode B — a stored word from the seven-step flow, or a stored Welcome, lands somewhere sensible; junk is
+    /// Hyrum mode B — a stored word from any earlier flow, or a stored Welcome, lands somewhere sensible; junk is
     /// ignored rather than trapping.
     func testStoredWordsFromEitherFlowResumeSensibly() throws {
         let d = try scratchDefaults()
         let key = "cicada.onboarding.step.alpha-project"
-        for (raw, expected) in [("import", OnboardingPage.sources), ("whoReads", .intelligence),
-                                ("keepRunning", .done), ("ready", .done)] {
+        for (raw, expected) in [("import", OnboardingPage.notch), ("whoReads", .agents), ("intelligence", .agents),
+                                ("sources", .notch), ("keepRunning", .notch), ("ready", .notch)] {
             d.set(raw, forKey: key)
             XCTAssertEqual(OnboardingState.savedStep(bank: "alpha-project", defaults: d), expected, raw)
         }

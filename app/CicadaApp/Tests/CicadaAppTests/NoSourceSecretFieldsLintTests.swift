@@ -17,7 +17,6 @@ final class NoSourceSecretFieldsLintTests: XCTestCase {
     private func inScope(_ file: URL) -> Bool {
         let path = file.path
         return path.contains("/Views/Sources/") || path.contains("/Views/Capture/")
-            || path.contains("/Views/Onboarding/SourcesStep.swift") || path.contains("/Views/Onboarding/SavedListsStep.swift")
             || path.contains("/Theme/Copy+GitHub.swift") || path.contains("/Theme/Copy+Connect.swift")
             || path.contains("/Views/Settings/IntegrationsView.swift") || path.contains("/Views/Settings/ChatSourceRows.swift")
     }

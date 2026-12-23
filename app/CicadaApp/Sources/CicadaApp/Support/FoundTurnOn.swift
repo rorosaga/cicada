@@ -159,9 +159,7 @@ struct FoundTurnOnDeps {
     static func live(inventory: LocalInventory, watcher: BrowserWatcher, intake: IntakeRouter,
                      calendar: CalendarReader? = nil, local: LocalSourceWatcher? = nil,
                      store: Store? = nil, contacts: ContactsReader? = nil,
-                     tabGroups: TabGroupWatcher? = nil,
-                     permissionPlace: @escaping (String) -> PermissionPlace = { _ in .sources },
-                     onPermissionGranted: @escaping @MainActor () -> Void = {}) -> FoundTurnOnDeps {
+                     tabGroups: TabGroupWatcher? = nil) -> FoundTurnOnDeps {
         var deps = FoundTurnOnDeps(
             wiring: { inventory.wiring },
             runtime: .current,
@@ -174,10 +172,8 @@ struct FoundTurnOnDeps {
         deps.apps = AppSourceDrivers.live(calendar: calendar, local: local, store: store, contacts: contacts,
                                           tabGroups: tabGroups)
         deps.disableBrowser = { watcher.disable($0) }
-        deps.askFullDiskAccess = { channel in
-            PermissionDragHelper.present(kind: .fullDiskAccess, place: permissionPlace(channel)) {
-                // Onboarding's grant sound (2026-10-24, `OnboardingSound`); every other host passes nothing.
-                onPermissionGranted()
+        deps.askFullDiskAccess = { _ in
+            PermissionDragHelper.present(kind: .fullDiskAccess, place: .sources) {
                 Task { await inventory.refresh() }
             }
         }

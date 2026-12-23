@@ -16,6 +16,8 @@ struct OnboardingRoom: View {
     /// The working pages' pane (ROR-118, round 6): the room cropped a little top and bottom and centred in the pane,
     /// the page's plain ground above and below. Nil is the whole room at its own size (Welcome, Done).
     var fill: CGSize? = nil
+    /// The whole room without the few rows the pane leaves out too, for a card with a line more under it.
+    var trimsRows = false
 
     @AppStorage(SceneryMode.defaultsKey) private var sceneryRaw = SceneryMode.localWeather.rawValue
     @AppStorage(ManualScenery.timeKey) private var timeRaw = "day"
@@ -43,6 +45,11 @@ struct OnboardingRoom: View {
                            height: CGFloat(OnboardingRoomLayout.cropRows) * cell, alignment: .topLeading)
                     .clipped()
                     .frame(width: fill.width, height: fill.height, alignment: .center)
+            } else if trimsRows {
+                art
+                    .offset(y: -CGFloat(OnboardingRoomLayout.cropTopRows) * cell)
+                    .frame(height: CGFloat(OnboardingRoomLayout.cropRows) * cell, alignment: .top)
+                    .clipped()
             } else {
                 art
             }
@@ -53,7 +60,7 @@ struct OnboardingRoom: View {
 
 /// The room's geometry in onboarding, pure (`OnboardingRoomTests`).
 enum OnboardingRoomLayout {
-    /// Gap between the room and the Welcome / You're set card.
+    /// Gap between the room and the Welcome's card.
     static let cardGap: CGFloat = 24
 
     /// The largest whole number of points per cell that fits `width`, between 1 and `maxCell`. Never fractional, so

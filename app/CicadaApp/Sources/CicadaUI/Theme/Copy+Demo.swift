@@ -66,11 +66,8 @@ extension Copy {
         public static let sleepBody = "Cicada reads what came in and files it away, on its schedule or when you press "
             + "Read now. Nothing is read until one of those happens."
 
-        // Home's offer (seam 3) and the replays.
-        public static let offerTitle = "Take a quick tour?"
-        public static let offerLine = "Six stops that show where everything lives. Skip any time."
+        // The replays.
         public static let offerTake = "Take the tour"
-        public static let offerNotNow = "Not now"
         public static let settingsTitle = "Guided tour"
         public static let settingsDetail = "Six stops that show where everything lives. About a minute."
         public static let helpRow = "Take the guided tour"

@@ -1932,6 +1932,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 116 | The Mac app redesign: the answer as a conversation, a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
 | 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
+| 124 | The first launch is three screens and one card on Home; a memory that was here first is opened, and *Not now* on the notch means all it opens by itself | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 | 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
@@ -4688,6 +4689,29 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **Built (slice 5, 2026-12-22): Memories in full.** People, pages, files and saves apart, why each is there, and Take out with
    an Undo that puts back exactly what was. **Mine:** the files of a watched folder given to the project are its files, with no
    tick more; one he takes out stays out however often it is edited; books and papers are pages, a save is a link he kept.
+124. **The first launch is three screens, then one card on Home (owner, 2026-12-22, via main and the orchestrator; G92, G145, G217; amends rulings 36 (D3), 39, 93 and 99 in where they are asked, never in what they allow).**
+   He asked for a first launch "as short and sweet as possible", with a memory that is already there recognised ("memory
+   bank detected") and a look at a notch notification before turning them on, and said yes to the pictures and to what they
+   leave out. **Hello** (or *Your memory is already here*, whose one button opens it) · **Connect your agents**, one click
+   each, with one line for who reads what comes in · **The notch**, *Turn on* or *Not now*. Then Home with one card: paste
+   what another AI app knows, press a question, get an answer before any Sleep. Six screens became three.
+   **What it replaces, in his earlier words:** the Permissions step (2026-11-03) and the Mac's tiles: each permission is
+   asked when its source is turned on, and all of them stay in Settings → Privacy & data; ruling 99's two agent switches in
+   onboarding (2026-12-05): the Agents page alone, still off until turned on; *Bring your memory* as a step (2026-12-01):
+   Home's card and Sources; the *Saved lists* step (2026-10-26, ruling 39's dated line): Sources, nothing ticked for the
+   person; agents grouped by company (2026-10-22, ruling 36 D3): one row each, by product name; "Then try it" (2026-10-24):
+   a row turns green when the agent first calls; *You're set*'s quote and the tour's offer (2026-09-24): the page is gone,
+   the tour starts from Help, Settings and the demo; the menu-bar worm's number explained before it appears (2026-10-23):
+   nothing explains it now, and the worm still arrives as setup closes.
+   **The notch:** *Turn on* is about the notch alone and reads nothing. *Not now* also stops its offers to read an app until
+   Settings turns the notch on. A browser's bookmarks keep their own click, and the notch asks why one was saved only after.
+   **A found memory** is said without who made it, since nothing records that; the screen names an agent only when it is
+   seen using it. Someone who already uses the app never meets this screen.
+   **My readings, marked as mine:** "What do you know about me?" leads the questions only with an engine that looks things
+   up in steps; a memory in one other known folder is used rather than starting an empty one, and with more than one
+   nothing is guessed; the two sounds of 2026-10-24 are one, since setup asks for no permission; Getting started offers
+   the browsers and apps found on this Mac again after setup, since setup no longer does.
+   *Revisit when:* people reach Home and never turn on a source, or ask what the number in the menu bar is.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
    He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page

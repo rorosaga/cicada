@@ -271,6 +271,5 @@ public enum RowMetrics {
     public static let menuItem: CGFloat = 30   // a menu's item: the D-Sleep mock's engine rows (DR-34)
     public static let keyValue: CGFloat = 32   // a key–value row: the D-Sleep mock's readout (DR-34)
     public static let videoPick: CGFloat = 64  // a video in the picker: an 88 × 50 frame and three lines (G162, §9 2026-09-30)
-    public static let sourceTile: CGFloat = 60 // a source on the Sources grid: its 36 pt mark beside two lines (ROR-7)
     public static let sourceCardContent: CGFloat = 40 // a source card on the Sources root: its 36 pt mark beside one or two lines (G245)
 }

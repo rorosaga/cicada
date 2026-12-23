@@ -95,7 +95,7 @@ enum TourPlan {
     }
 }
 
-/// Per viewer, never per bank (`TourOffer`'s rule — the tour teaches the app, not a memory): whether the tour was
+/// Per viewer, never per bank (the tour teaches the app, not a memory): whether the tour was
 /// finished or skipped (then nothing offers it again; Settings and the `?` still replay it), and whether the demo has
 /// already started it once.
 enum TourMemory {
@@ -133,9 +133,6 @@ final class TourController {
     private(set) var arrival = 0
     /// The bank the tour started in: a switch mid-tour ends it, because its stops describe another memory.
     private(set) var bank: String?
-    /// Seam 3's offer, held here because Home is rebuilt on every tab switch (R-IB3) and `TourOffer.consume()` answers
-    /// once.
-    var offerPending = false
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -149,17 +146,13 @@ final class TourController {
     /// The command bar lights its own ring on the first stop (it lives in the titlebar, out of the scrim's reach).
     func spotlights(_ anchor: TourAnchorID) -> Bool { anchor == .commandBar && currentStop == .search }
 
-    /// Every door asks here — Home's offer, Settings → General, the `?`, the demo banner's *Restart tour*.
+    /// Every door asks here — Settings → General, the `?`, the demo banner's *Restart tour*.
     func requestStart() {
         pendingStart = true
-        offerPending = false
     }
 
-    /// Any start answers Home's offer: the demo starts the tour on its own (`autoStart`), not through `requestStart`, so
-    /// the offer sat under the running tour and was still asking after Skip tour (looks pass 2, 2026-10-23).
     func start(bank: String) {
         pendingStart = false
-        offerPending = false
         self.bank = bank
         index = 0
         arrival &+= 1
@@ -191,7 +184,6 @@ final class TourController {
     func finish() {
         index = nil
         bank = nil
-        offerPending = false
         TourMemory.markDone(defaults)
     }
 
@@ -200,18 +192,6 @@ final class TourController {
         index = nil
         bank = nil
         pendingStart = false
-    }
-
-    /// Seam 3: onboarding's *Open Cicada* called `TourOffer.request()`; Home adopts it once. A viewer who already
-    /// finished or skipped the tour is not asked again.
-    func adoptOffer() {
-        if TourOffer.consume(defaults: defaults), !TourMemory.isDone(defaults) { offerPending = true }
-    }
-
-    /// *Not now* on Home's offer — remembered like a skip.
-    func declineOffer() {
-        offerPending = false
-        TourMemory.markDone(defaults)
     }
 }
 

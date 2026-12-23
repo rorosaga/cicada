@@ -248,6 +248,18 @@ final class SaveWhyCenter {
 
     func attach(presenter: any SaveWhyPresenting) { self.presenter = presenter }
 
+    /// A center that only holds the sample question, for a picture of the panel inside a window (onboarding's last
+    /// screen). No presenter, no timer, nothing logged and nothing written: it never goes through `open`.
+    static func drawing(channel: String = "chrome-bookmarks") -> SaveWhyCenter {
+        let center = SaveWhyCenter()
+        let options = SaveWhyPreview.sampleOptions
+        center.options = options
+        center.confirmed = true
+        center.state = SaveWhyPanelState(item: SaveWhyPreview.sample(channel: channel), order: options.order,
+                                         maxText: options.maxText)
+        return center
+    }
+
     /// The bundle id of the app in front (tests set it).
     @ObservationIgnored var frontBundleId: () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier }
 
