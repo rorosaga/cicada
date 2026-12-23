@@ -4600,6 +4600,12 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
    rather than moving another page's key; the catch-up chat has no way in on the Mac now and its code is left for a removal
    of its own.
+   **(3) Built, the list** (from #1525's held draft, the row he picked on 21 December): every row of *Not sure yet* carries
+   its question's own answers, with the same Undo. The question is never cut: it wraps, and its page's name, then its
+   source, give way. No number is left in the list. **My readings, marked as mine:** a kind has a tab only with five
+   questions or more (`InboxTabs.worthATab`), and with no such kind there are no tabs; two records that disagree, a chain
+   of one person, a question that wants words and one that needs more than three lines beside its answers show *Answer*,
+   which opens them; "Settled by a check" keeps its number, since it counts what is closed.
    *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
