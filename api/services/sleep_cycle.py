@@ -37,6 +37,9 @@ class SleepState:
     # not. Makes "completed but indexes stale" visible instead of reporting it
     # as a clean success.
     index_warning: str | None = None
+    #: What the run's full pass found that its batches had taken as unchanged (`_audit_touched_safely`): 0, or a miss.
+    #: ``None`` when the pass had nothing to check.
+    touched_differences: int | None = None
     # Structured progress metrics for the Sleep dashboard. ``stage`` is the
     # index of the *completed* stage (0 = not started, 5 = all done). Counters
     # are populated at each stage boundary and ticked live into ``/sleep/status``
@@ -2942,6 +2945,8 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
                     **({"engine_free": True} if engine_free else {}),
                     **({"questions": True} if outcome.questions else {}),
                 )
+                _state.writing = False   # the pages are written; what follows only rebuilds what is derived
+            await _audit_touched_safely(memory_path)
         finally:
             keep_awake.release(cycle_id)  # G243: after the tail, on every exit path; it also dies with this process
             _state.status = "idle"
@@ -3815,6 +3820,26 @@ def _settle_run_record(ds: "sleep_drain.DrainState", memory_path: Path,
         sleep_paused.save(memory_path, rec)
     except Exception as e:  # noqa: BLE001 - bookkeeping must not fail a run
         logger.warning(f"paused record not written: {type(e).__name__}: {e}")
+
+
+async def _audit_touched_safely(memory_path: Path) -> None:
+    """The run's one full pass over what its batches took as unchanged (`index_reads`), on every way out of a run: each
+    document answered from memory is read again, a difference is counted and its rows repaired. The count is 0 unless a
+    batch missed a change; it is logged either way and never fails a run. Nothing to do for a run that wrote nothing, or
+    whose only batch read everything."""
+    from api.services import index_reads
+
+    _state.touched_differences = None
+    if not index_reads.owed(memory_path):
+        return
+    try:
+        with index_reads.audit() as found:
+            await asyncio.to_thread(_sync_vector_indexes, memory_path)
+        _state.touched_differences = found.differences
+        said = f"Full pass: {found.differences} difference(s) in {found.checked} document rows taken as unchanged"
+        (logger.warning if found.differences else logger.info)(said)
+    except Exception as e:  # noqa: BLE001 - derived rows: the next run's pass checks them
+        logger.warning(f"Full pass skipped: {type(e).__name__}")
 
 
 def _sync_vector_indexes(memory_path: Path) -> list[str]:

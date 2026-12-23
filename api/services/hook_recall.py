@@ -190,7 +190,8 @@ class Ready:
     costs only itself. Live on 2026-12-07, 17 of 20 long messages timed out and sent nothing, though on a copy of the bank
     their pages took ~50 ms of a 4,000-character message's note and the unread leg ~150."""
 
-    __slots__ = ("note", "bank", "registry", "stages", "at", "cpu_ms", "_arrived", "_cpu0")
+    __slots__ = ("note", "bank", "registry", "stages", "at", "cpu_ms", "_arrived", "_cpu0", "steps", "step_at", "whole",
+                 "_late", "_lock")
 
     def __init__(self) -> None:
         self.note: Injection | None = None
@@ -206,6 +207,53 @@ class Ready:
         self.cpu_ms: int | None = None
         self._arrived = time.perf_counter()
         self._cpu0: float | None = None
+        #: 2026-12-22: the parts of the ``note`` stage (:data:`STEPS`) the same way, and the one running now. ``vector`` is
+        #: the wait for the message's vector and its lookup; inside ``question`` and ``topic`` it counts in both.
+        self.steps: dict[str, int] = {}
+        self.step_at: str | None = None
+        #: What the note came to once its thread ended, late or not: a reason, two counts and two durations.
+        self.whole: dict | None = None
+        self._late = None
+        self._lock = threading.Lock()
+
+    def finished(self, reason: str, shown: int) -> None:
+        """The note's thread has ended: a late note's ledger row was waiting to say what it would have been."""
+        cpu = None if self._cpu0 is None else int((time.thread_time() - self._cpu0) * 1000)
+        with self._lock:
+            self.whole = {"would": reason, "would_show": int(shown),
+                          "done_ms": int((time.perf_counter() - self._arrived) * 1000), "done_cpu_ms": cpu}
+            write, self._late = self._late, None
+        if write is not None:
+            write()
+
+    def when_finished(self, write) -> None:
+        """Call ``write`` once: when the note's thread ends (now, if it has), or after :data:`LATE_ROW_S` without that."""
+        with self._lock:
+            ended = self.whole is not None
+            if not ended:
+                self._late = write
+        if ended:
+            write()
+            return
+        timer = threading.Timer(LATE_ROW_S, self._give_up)
+        timer.daemon = True
+        timer.start()
+
+    def _give_up(self) -> None:
+        with self._lock:
+            write, self._late = self._late, None
+        if write is not None:
+            write()
+
+    @contextlib.contextmanager
+    def step(self, name: str):
+        outer, self.step_at = self.step_at, name
+        t = time.perf_counter()
+        try:
+            yield
+        finally:
+            self.steps[name] = self.steps.get(name, 0) + int((time.perf_counter() - t) * 1000)
+            self.step_at = outer
 
     def begun(self) -> None:
         """The note's thread has started: the wait before it is the ``queue`` stage."""
@@ -232,6 +280,19 @@ _READY: contextvars.ContextVar[Ready | None] = contextvars.ContextVar("hook_reca
 #: The stages a note's time is told in (the ledger keeps only these names). ``queue``: from the request's arrival to its
 #: thread's start; ``bank``: which bank answers; the rest are the start's own steps in order, then a prompt's legs.
 STAGES = ("queue", "bank", "primer", "registry", "kept", "walk", "reading", "continues", "rule", "note")
+
+
+#: The parts of a prompt's ``note`` stage, in order: which pages the message names, their lines, the vector's wait, the
+#: open question, the topic lines, the saved hits, the unread conversations.
+STEPS = ("names", "pages", "vector", "question", "topic", "saved", "unread")
+#: A late note's ledger row waits this long for its thread to end, to say what the note would have been.
+LATE_ROW_S = 10.0
+
+
+def _step(name: str):
+    """Time one part of the ``note`` stage on the request's :class:`Ready` (none: nothing is timed)."""
+    ready = _READY.get()
+    return ready.step(name) if ready is not None else contextlib.nullcontext()
 
 
 def _stage(name: str):
@@ -563,7 +624,8 @@ def _open_question(reader: search_index.Reader, pages: list[PageNote], today: st
     from api.services import inbox_ask_gate as _gate
     from api.services import question_meaning
 
-    meaning = question_meaning.margins(memory_path, prompt) if memory_path is not None and prompt else None
+    with _step("vector"):
+        meaning = question_meaning.margins(memory_path, prompt) if memory_path is not None and prompt else None
 
     def _candidate(d) -> bool:
         if meaning is None or str(d.meta.get("kind") or "") in _gate.IDENTITY_KINDS:
@@ -768,8 +830,9 @@ def topic_lines(reader: "search_index.Reader", memory_path: Path, prompt: str, *
     import json
 
     marks = ",".join("?" * len(cands))
-    texts = {int(r): (str(t or ""), str(a or ""), str(k or ""), p) for r, t, a, k, p in reader.conn.execute(
-        f"SELECT rowid, title, aliases, keywords, payload FROM clm WHERE rowid IN ({marks})", cands)}
+    texts = {int(r): (str(t or ""), str(a or ""), str(k or ""), p) for r, t, a, k, p in search_index.rows_at_once(
+        reader.conn, "row, title, aliases, keywords, payload",
+        f"SELECT rowid AS row, title, aliases, keywords, payload FROM clm WHERE rowid IN ({marks})", cands)}
     docs = reader.docs(list({r >> search_index.ROW_BITS for r in cands}))
     picked: list[tuple[float, int, search_index.Doc, str, dict]] = []
     for r in cands:
@@ -798,7 +861,8 @@ def topic_lines(reader: "search_index.Reader", memory_path: Path, prompt: str, *
     picked.sort(key=lambda p: str(p[4].get("valid_from") or ""), reverse=True)   # newest first among equals
     picked.sort(key=lambda p: -round(p[0], 6))
     if len(picked) > 1 and deadline is not None and deadline - clock() >= HYBRID_RESERVE_S:
-        ranks = _semantic_claim_ranks(memory_path, prompt)
+        with _step("vector"):
+            ranks = _semantic_claim_ranks(memory_path, prompt)
         if ranks:
             picked.sort(key=lambda p: (-round(p[0], 6), ranks.get(str(p[4].get("id") or ""), len(ranks))))
     out: list[TopicLine] = []
@@ -883,7 +947,8 @@ def _topic_injection(reader, memory_path: Path, prompt: str, *, recent: frozense
     if deadline is not None and deadline - clock() < TOPIC_RESERVE_S:
         return Injection.none("no_match")
     try:
-        lines = topic_lines(reader, memory_path, prompt, recent=recent, deadline=deadline, clock=clock)
+        with _step("topic"):
+            lines = topic_lines(reader, memory_path, prompt, recent=recent, deadline=deadline, clock=clock)
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message; the named note's miss stands
         logger.warning(f"hook-context: topic leg failed ({type(exc).__name__})")
         return Injection.none("no_match")
@@ -909,8 +974,9 @@ def _with_saved(reader, memory_path: Path, prompt: str, note: Injection, *, rece
     if deadline is not None and deadline - clock() < SAVED_RESERVE_S:
         return note
     try:
-        hits = saved_lookup.find(memory_path, prompt_window(prompt), k=SAVED_LINES, min_shared=TOPIC_MIN_SHARED,
-                                 exclude=recent | frozenset(note.injected), episodes=True, reader=reader)
+        with _step("saved"):
+            hits = saved_lookup.find(memory_path, prompt_window(prompt), k=SAVED_LINES, min_shared=TOPIC_MIN_SHARED,
+                                     exclude=recent | frozenset(note.injected), episodes=True, reader=reader)
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
         logger.warning(f"hook-context: saved leg failed ({type(exc).__name__})")
         return note
@@ -991,8 +1057,10 @@ def _with_unread(memory_path: Path, prompt: str, note: Injection, *, recent: fro
     if deadline is not None and deadline - clock() < UNREAD_RESERVE_S:
         return note
     try:
-        hits = _unread_turn_lines(memory_path, prompt, recent=recent | frozenset(note.injected), session_id=session_id,
-                                  until=None if deadline is None else deadline - UNREAD_FINISH_S, clock=clock)
+        with _step("unread"):
+            hits = _unread_turn_lines(memory_path, prompt, recent=recent | frozenset(note.injected),
+                                      session_id=session_id, clock=clock,
+                                      until=None if deadline is None else deadline - UNREAD_FINISH_S)
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message
         logger.warning(f"hook-context: unread leg failed ({type(exc).__name__})")
         return note
@@ -1038,19 +1106,20 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
     for i, w in enumerate(words):
         positions.setdefault(w, []).append(i)
     with search_index.Reader(memory_path) as reader:
-        rows = reader.name_candidates(terms, CANDIDATES, statuses=LIVE_STATUSES, skip_types=SKIP_TYPES,
-                                       exclude_ref=owner)
-        docs = reader.docs([d for d, _ in rows])
-        common = common_name_words(reader, memory_path)
-        ranked: list[tuple[tuple, int, search_index.Doc]] = []
-        lately = page_use.lately_cached(memory_path)
-        for doc_id, bm25 in rows:
-            doc = docs.get(doc_id)
-            if doc is None or not _eligible(doc, owner):
-                continue
-            strength = mention_strength(words, positions, doc.meta, common)
-            if strength:
-                ranked.append((_rank_key(doc.meta, strength, bm25, lately.get(doc.ref, 0.0)), strength, doc))
+        with _step("names"):
+            rows = reader.name_candidates(terms, CANDIDATES, statuses=LIVE_STATUSES, skip_types=SKIP_TYPES,
+                                           exclude_ref=owner)
+            docs = reader.docs([d for d, _ in rows])
+            common = common_name_words(reader, memory_path)
+            ranked: list[tuple[tuple, int, search_index.Doc]] = []
+            lately = page_use.lately_cached(memory_path)
+            for doc_id, bm25 in rows:
+                doc = docs.get(doc_id)
+                if doc is None or not _eligible(doc, owner):
+                    continue
+                strength = mention_strength(words, positions, doc.meta, common)
+                if strength:
+                    ranked.append((_rank_key(doc.meta, strength, bm25, lately.get(doc.ref, 0.0)), strength, doc))
         if not ranked:
             # Nothing named: the topic leg — a few current claims the message's words find (2026-10-29).
             return _with_saved(reader, memory_path, prompt, _offer(_topic_injection(
@@ -1062,7 +1131,8 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
             return _with_saved(reader, memory_path, prompt, Injection.none("recently_shown"),
                                recent=recent, deadline=deadline, clock=clock)
         if len(fresh) > MAX_PAGES and deadline is not None and deadline - clock() >= HYBRID_RESERVE_S:
-            ranks = _semantic_ranks(memory_path, prompt)
+            with _step("vector"):
+                ranks = _semantic_ranks(memory_path, prompt)
             if ranks:
                 # R-H4: the vectors order pages the message named equally
                 # loudly; they never add one it did not name.
@@ -1070,24 +1140,26 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
         notes: list[PageNote] = []
         named = tuple(" ".join(text_fold.words(str(d.meta.get("name") or d.ref))) for _s, d in fresh[:MAX_PAGES * 2])
         about = message_subject(prompt, named)
-        for _strength, doc in fresh:
-            if notes and deadline is not None and deadline - clock() < PAGES_FINISH_S:
-                break   # the pages already built go out; one more would cost the note
-            claim_rows = _live_claim_rows(memory_path, doc.ref)
-            if claim_rows is None:
-                continue
-            note = _page_note(doc, claim_rows, about, named)
-            if note is not None:
-                notes.append(note)
-            if len(notes) == MAX_PAGES:
-                break
+        with _step("pages"):
+            for _strength, doc in fresh:
+                if notes and deadline is not None and deadline - clock() < PAGES_FINISH_S:
+                    break   # the pages already built go out; one more would cost the note
+                claim_rows = _live_claim_rows(memory_path, doc.ref)
+                if claim_rows is None:
+                    continue
+                note = _page_note(doc, claim_rows, about, named)
+                if note is not None:
+                    notes.append(note)
+                if len(notes) == MAX_PAGES:
+                    break
         if not notes:
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),
                                recent=recent, deadline=deadline, clock=clock)
         question, inbox_id = None, None
         if deadline is None or deadline - clock() >= QUESTION_RESERVE_S:   # a pointer the note can go without
-            question, inbox_id = _open_question(reader, notes, date.today().isoformat(), memory_path=memory_path,
-                                                prompt=prompt_window(prompt))
+            with _step("question"):
+                question, inbox_id = _open_question(reader, notes, date.today().isoformat(), memory_path=memory_path,
+                                                    prompt=prompt_window(prompt))
         text, shown, kept = fit(notes, question)
         if not text:
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),
@@ -1610,11 +1682,16 @@ def respond(root: Path, *, event: str, harness: str, session_id: str, prompt: st
     if ready is not None:
         ready.begun()
     ready_token = _READY.set(ready)
+    reason, shown = "error", 0
     try:
-        return _respond(root, event=event, harness=harness, session_id=session_id, prompt=prompt, deadline=deadline,
-                        cwd=cwd, source=source, start=start, workspace=workspace, ready=ready)
+        note, bank = _respond(root, event=event, harness=harness, session_id=session_id, prompt=prompt,
+                              deadline=deadline, cwd=cwd, source=source, start=start, workspace=workspace, ready=ready)
+        reason, shown = note.reason, len(note.injected)
+        return note, bank
     finally:
         _READY.reset(ready_token)
+        if ready is not None:
+            ready.finished(reason, shown)
 
 
 def _respond(root: Path, *, event: str, harness: str, session_id: str, prompt: str, deadline: float, cwd: str | None,
@@ -1729,13 +1806,32 @@ def _stage_refs(ready: Ready | None) -> dict:
         return {}
     stages = {k: int(v) for k, v in dict(ready.stages).items() if k in STAGES and isinstance(v, int)}
     out = {"stages": stages, "late_in": ready.at if ready.at in STAGES else None}
+    steps = {k: int(v) for k, v in dict(ready.steps).items() if k in STEPS and isinstance(v, int)}
+    if steps or ready.step_at in STEPS:
+        out["steps"] = steps
+        out["late_step"] = ready.step_at if ready.step_at in STEPS else None
     if isinstance(ready.cpu_ms, int):
         out["cpu_ms"] = ready.cpu_ms
     return out
 
 
+def record_late(event: str, harness: str, result: Injection, *, latency_ms: int, model: str | None,
+                bank: str | None, ready: Ready) -> None:
+    """The ledger row of a note its budget cut off, written once its thread ends: the clocks as they stood when it was
+    cut off, then what the note came to (``would``: its reason, ``no_match`` when there was nothing to say)."""
+    refs = _stage_refs(ready)
+
+    def write() -> None:
+        whole = ready.whole or {"would": None, "would_show": None, "done_ms": None, "done_cpu_ms": None}
+        if whole["would"] not in REASONS:
+            whole = {**whole, "would": None}
+        record(event, harness, result, latency_ms=latency_ms, model=model, bank=bank, clocks={**refs, **whole})
+
+    ready.when_finished(write)
+
+
 def record(event: str, harness: str, result: Injection, *, latency_ms: int, model: str | None,
-           bank: str | None, ready: Ready | None = None) -> None:
+           bank: str | None, ready: Ready | None = None, clocks: dict | None = None) -> None:
     """One ``hook_recall`` ledger row (R-H9): ids, enums and buckets only,
     filed beside ``read``. Never raises: the ledger never costs a prompt."""
     try:
@@ -1752,7 +1848,7 @@ def record(event: str, harness: str, result: Injection, *, latency_ms: int, mode
                   "rendering": result.rendering if result.rendering in ("full", "compact", "pointer", "ambiguous",
                                                                           "none") else "none",
                   "registry": result.registry if result.registry in REGISTRY_STATES else "none",
-                  **_stage_refs(ready)}))
+                  **(_stage_refs(ready) if clocks is None else clocks)}))
     except Exception:  # noqa: BLE001
         pass
 
