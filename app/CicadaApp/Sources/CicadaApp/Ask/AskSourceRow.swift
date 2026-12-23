@@ -82,6 +82,7 @@ struct AskSourceRow: View {
     private var days: some View {
         EvidenceChipRun(chips: source.chips.filter { $0.episode != quote?.chip.episode }, subjectId: source.id, expanded: $expanded)
             .environment(\.evidenceChipShowsDayOnly, true)
+            .environment(\.evidenceDays, source.days)
     }
 }
 

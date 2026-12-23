@@ -206,11 +206,11 @@ enum EvidenceLabel {
 
     /// The VoiceOver label (§4.3): "You said, September 3, in Index choice.
     /// Opens the conversation."
-    static func accessibility(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, said: String? = nil, opens: Bool,
+    static func accessibility(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, day: String? = nil, said: String? = nil, opens: Bool,
                               locale: Locale = .autoupdatingCurrent,
                               timeZone: TimeZone = .autoupdatingCurrent) -> String {
         var parts = [said ?? label(chip, meta: meta)]
-        if let date = meta?.day.flatMap({ ReaderTime.instant($0, timeZone: timeZone) })
+        if let date = (day ?? meta?.day).flatMap({ ReaderTime.instant($0, timeZone: timeZone) })
             ?? ReaderTime.episodeDate(chip.episode, timeZone: timeZone) {
             parts.append(DayWords.day(date, .long, locale: locale, timeZone: timeZone))
         }

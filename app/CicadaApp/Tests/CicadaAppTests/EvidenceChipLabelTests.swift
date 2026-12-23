@@ -52,6 +52,17 @@ final class EvidenceChipLabelTests: DatedTestCase {
         XCTAssertEqual(EvidenceLabel.chipText(older.chip, meta: older.meta, locale: us, timeZone: caracas), "You said · Dec 23rd")
     }
 
+    /// The small days beside a page's name come from the same rule, through the answer itself.
+    func testAPagesDaysComeFromTheAnswer() throws {
+        let body = #"{"answer":"a","confidence":1,"citations":[{"entityId":"alpha","entityName":"Alpha","filePath":"f","snippet":"s","sourceEpisodes":["ep_2026-12-23_001"],"episodeDays":{"ep_2026-12-23_001":"2026-12-22"}}]}"#
+        let source = try XCTUnwrap(JSONDecoder().decode(AskResponse.self, from: Data(body.utf8)).pageSources.first)
+        XCTAssertEqual(source.days, ["ep_2026-12-23_001": "2026-12-22"])
+        let chip = try XCTUnwrap(source.chips.first)
+        XCTAssertEqual(ReaderTime.day(timestamp: source.days[chip.episode], episode: chip.episode, locale: us, timeZone: utc), "Dec 22nd")
+        XCTAssertTrue(EvidenceLabel.accessibility(chip, meta: nil, day: source.days[chip.episode], opens: true, locale: us, timeZone: utc)
+            .contains("December 22nd"))
+    }
+
     func testChipTextCarriesTheDayFromTheEpisodeIdAndAPageHasNone() {
         let span = EvidenceChipModel(source: .stored(Evidence(episode: "ep_2026-09-03_004", start: 1, end: 5,
                                                               kind: .assistant)))

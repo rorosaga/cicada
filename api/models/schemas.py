@@ -2999,6 +2999,9 @@ class AskCitation(CamelModel):
     # 2026-12-21 (ruling 116) — the spans whose own words support THIS answer, best first (`ask_support`); empty when
     # none does. `evidence` is the claim nearest the question, so only these may be quoted under an answer. Additive.
     support: list[EvidenceModel] = []
+    # The day each conversation above was said, by its id (ruling 34, `ask_sources.said_day`), for the days a client shows
+    # beside the page: the id carries another day for a capture from before the ruling or another zone. Additive.
+    episode_days: dict[str, str] = Field(default_factory=dict)
 
 
 class AskConversation(CamelModel):
