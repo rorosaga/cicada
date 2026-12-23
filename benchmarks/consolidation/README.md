@@ -126,8 +126,8 @@ cannot see a one-in-ten defect; both cost cents and need only `ANTHROPIC_API_KEY
   names: a typo, a nickname, initials, two alphabets, two languages, an acronym, two that later words join, one that later words
   part, one that stays unsettled, sisters, a company and its app, two people of one first name. `--read OUT` reports a finished
   run again with no model. Exits 1 on a wrong join.
-- `two_names_battery.py`: 30 pairs that tempt a wrong join (a couple, a sibling's nickname, a father and son, colleagues of one
-  set of initials, a product, a successor, "is like", a question), each a scratch bank read by the real `two_names` step.
+- `two_names_battery.py`: 44 pairs that tempt a wrong join (a couple, a sibling's nickname, a father and son, colleagues of one
+  set of initials, a product, a successor, "is like", a question, a team's, a father's or a fan's account, two teammates told of in one turn), each a scratch bank read by the real `two_names` step.
   `--open-screen` lets every pair past the small model, so the main model and the code's bar are measured alone.
 
 ## One fact replaces another (G289)

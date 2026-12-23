@@ -4593,6 +4593,14 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    few other pages say, AND the code itself sees the two titles as forms of one name (nickname, initials, spelling, alphabet; for
    a thing also a translation, the one form only the reader can see), AND the name fits nobody else, AND no turn names both
    (74 b). A name's form is never proof, and a shared fact is never proof: a couple shares a house, two sisters a school.
+   (b2) **Two more proofs of one person, read by code first (the orchestrator, 2026-12-22, after the dry run).** *One
+   personal account:* both records hold the same account as their own, exactly, and the names fit. Not when a company
+   or a thing holds it too, when anybody whose name does not fit holds it, when it is not made of the first name of
+   one of the two (a team's, a family's, a fan page's), or when each has another account on that site. *The one other
+   person:* in one turn the person says "<Full Name> and I ..." and then "<Short> and me ..." of the same thing, no
+   sentence of theirs holds both names, and the short name fits nobody else. Both still need the two reads to say one:
+   a page that also holds a stranger's fact stays held. Two different accounts on one site stop every join but the
+   person's own words.
    (c) **Never:** a person with a thing; two full names that cannot be one person; a name inside a longer one for a thing (a
    part, a product, a version); the owner's page; a page titled by a relation; a page in a same-name doubt; an alias the
    person removed; a pair they, or an undo, called two.
