@@ -357,7 +357,8 @@ chains), links to a page with more than 50 neighbours are dissuaded (never a lea
 middle. The satellites form a loose **halo**, not rows: each unit's angle and depth come from its own id (`unitHash`),
 so the scatter is irregular and keeps its place across pushes, around the body's own edge read per angle, with a
 wobbling outer reach. The pending pulse ring hugs its dot (≤ 5.5 px out). Names fade in with zoom, biggest dots first,
-never overlapping, at most `LABEL_BUDGET` (at the fit zoom only a page as big as the owner's is named); the fade reads
+never overlapping, at most `LABEL_BUDGET` (at the fit zoom only a page as big as the owner's is named; a name is never
+printed over another page's dot, except that the biggest page in view may cross dots under half its own); the fade reads
 the dot's scale-1 radius, so names follow the zoom whatever the dot scale. The Legend's
 **Show unlinked** switch (on by default; Obsidian's Orphans filter) is `minDegree` 1 when off.
 `graph-look.test.js` holds the look on the 2026-10-15 shape (`bankShaped1015`: 4,544 nodes, 9,046 pairs, 984
