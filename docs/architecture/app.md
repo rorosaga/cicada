@@ -4247,7 +4247,7 @@ Each request carries the ids this conversation has shown (`skipQuestions`). A tu
 one day per conversation, each day an `EvidenceChip`) and then the conversations no page cites (`POST /ask`
 `conversations`, 2026-10-19). Five show; *All N* opens `FullListSheet`, which steps aside when a day opens the Reader. A
 page's row carries the words behind it (`AskSourceRow`, `AskQuote`): the first span of the citation's
-`support` that `/span` still answers with words, who said them and when; a page with no `support` shows its days alone, a conversation
+`support` that `/span` still answers with words, who said them and when (`EpisodeSpan.day`, the day the answer gives the same words); a page with no `support` shows its days alone, a conversation
 with none its title and day (`AskQuoteBlock` draws both); held, stale or gone spans give no quote, and `ProvenanceCache.spansRevision` has the
 words asked for again whenever the bank's episodes or pages change, so a deleted conversation's leave the screen. A
 conversation row is a glyph, the title ("A conversation" without one) and the day; the episode id only in `.help`

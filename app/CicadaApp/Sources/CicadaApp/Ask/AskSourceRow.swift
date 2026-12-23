@@ -24,7 +24,7 @@ struct AskQuote: Equatable {
         // The app that received another agent's message did not say it, so it lends neither its name nor its mark.
         let meta = EvidenceDocMeta(title: nil, harness: span.typedByAgent ? nil : span.harness,
                                    origin: span.typedByAgent ? nil : span.origin, source: span.source,
-                                   correspondent: span.typedByAgent ? nil : span.correspondent)
+                                   correspondent: span.typedByAgent ? nil : span.correspondent, day: span.day)
         let said = if span.typedByAgent {
             Copy.Provenance.fromAgent(nil)
         } else if chip.kind == .speaker {

@@ -170,6 +170,13 @@ struct AskResponse: Codable, Equatable {
 
     var gapRows: [(id: Int, text: String)] { gapRows(asking: false) }
 
+    /// The answer as it is drawn: its days said one way. The names it rests on keep theirs.
+    var spokenAnswer: String { spoken(answer) }
+
+    func spoken(_ words: String) -> String {
+        DayWords.inAnswer(words, keeping: citations.map(\.entityName) + conversations.map(\.title))
+    }
+
     /// `asking`: the answer's question is on screen, so the lines that say the same thing are not.
     func gapRows(asking: Bool) -> [(id: Int, text: String)] {
         let said = asking ? Set(question?.gaps ?? []) : []
