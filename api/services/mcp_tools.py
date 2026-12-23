@@ -8502,7 +8502,8 @@ def nudge_visible(fm: dict, *, wanted, today: str, skipped=frozenset(), stem: st
         return False
     if str(fm.get("kind") or "") == "decision":
         return False    # listed apart, above the questions (`mode="decisions"`, `decisions_block`)
-    if wanted and str(fm.get("entity_id") or "") not in wanted:
+    other = fm.get("other_id") or (fm.get("merge_target_hint") if fm.get("detected") == "two_names" else "")
+    if wanted and not {str(fm.get("entity_id") or ""), str(other or "")} & set(wanted):
         return False
     if inbox_questions.is_deferred(fm, today):
         return False

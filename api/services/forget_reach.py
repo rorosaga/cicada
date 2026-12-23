@@ -164,6 +164,7 @@ HOME: dict[str, tuple[str, str]] = {
     "alias_reads": (SWEPT, "answers by hash"),
     "full_name_reads": (SWEPT, "answers by hash"),
     "typo_reads": (SWEPT, "answers by hash"),
+    "two_name_reads": (SWEPT, "names that may be one, by page id"),
     "which_one_reads": (SWEPT, "answers by hash"),
     "described_landing_reads": (SWEPT, "answers by hash"),
     "inbox_judged": (SWEPT, "question ids"),

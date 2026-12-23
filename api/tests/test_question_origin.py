@@ -26,6 +26,7 @@ def _asked(fm: dict, kind: str | None = None):
     ({"kind": "merge_suggestion", "detected": "spelling"}, "duplicate_check", "rule"),
     ({"kind": "merge_suggestion", "detected": "alias_collision"}, "shared_name_check", "rule"),
     ({"kind": "merge_suggestion", "detected": "same_name_doubt"}, "same_name_review", "model"),
+    ({"kind": "merge_suggestion", "detected": "two_names"}, "same_name_review", "model"),
     ({"kind": "decay"}, "decay_check", "rule"),
     ({"kind": "decay", "trigger": "sleep/conflict_resolution"}, "decay_check", "rule"),
     ({"kind": "conflict", "trigger": "sleep/conflict_resolution"}, "conflict_check", "rule"),

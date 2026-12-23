@@ -329,6 +329,9 @@ def spoken(fm: dict, today: str, *, page_fm: dict | None = None, other_fm: dict 
     if group and len(group) >= 2:
         return _group(group, page_type)
     if kind == "merge_suggestion":
+        if str(fm.get("detected") or "") == "two_names" and fm.get("title"):
+            # G209 (2026-12-22, `two_names`): written with what was said of each when it was raised.
+            return Spoken(_ask(str(fm["title"])), "What you said about each doesn't settle it, so I keep them apart.")
         if str(fm.get("detected") or "") == "same_name_doubt":
             return _same_name_doubt(fm, name, other_fm, same or {})
         if (said := _same_name(fm, today, name, other_fm, same or {}, titled or [])) is not None:
