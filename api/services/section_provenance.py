@@ -6,6 +6,8 @@ text guard is mandatory. Unsupported schemas fail closed and survive writes.
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import re
 from collections import Counter
 from dataclasses import dataclass, replace
@@ -93,7 +95,32 @@ def _fragments(body: str) -> tuple[dict, str | None, bool]:
     return fragments, title, fence is not None
 
 
+#: The page texts cut so far inside :func:`shared_scans`, each once.
+_SCANS: contextvars.ContextVar[dict | None] = contextvars.ContextVar('section_scans', default=None)
+
+
+@contextlib.contextmanager
+def shared_scans():
+    """Within the block :func:`scan` cuts the same text once (a write of one page asked nine times). Yields the memo: the
+    caller empties it between pages, so it never holds more than one page's texts."""
+    token = _SCANS.set({})
+    try:
+        yield _SCANS.get()
+    finally:
+        _SCANS.reset(token)
+
+
 def scan(body: str) -> dict[str, list[Item]]:
+    """:func:`_scan`, once per text inside :func:`shared_scans`; the caller's own lists of frozen items."""
+    memo = _SCANS.get()
+    if memo is None:
+        return _scan(body)
+    if body not in memo:
+        memo[body] = _scan(body)
+    return {section: list(items) for section, items in memo[body].items()}
+
+
+def _scan(body: str) -> dict[str, list[Item]]:
     """Canonical sections, duplicate headings accumulated; fences are not headings.
 
     Summary is one item. A top-level bullet and its indented continuation
