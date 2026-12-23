@@ -164,8 +164,9 @@ def _one_word(x: str, y: str) -> bool:
 @lru_cache(maxsize=65536)
 def _could_be(x: str, y: str) -> bool:
     """`given_names.could_be`, which says yes to two alphabets since there a yes only asks a judge. Here a yes is a form
-    the code saw, so a handle with a digit ("0xzorb") or a word it cannot read in the other's letters is none."""
-    return (x.isalpha() and y.isalpha() and given_names._script(x) == given_names._script(y)
+    the code saw, so a handle with a digit ("0xzorb"), a word it cannot read in the other's letters, and a lone letter (a
+    middle initial, the s of "his brother's", "N.O.V.A.") are none."""
+    return (min(len(x), len(y)) > 1 and x.isalpha() and y.isalpha() and given_names._script(x) == given_names._script(y)
             and given_names.could_be(x, y))
 
 
@@ -185,7 +186,7 @@ def form(a: str, b: str, *, person: bool) -> str:
         return ""
     short, full = sorted((wa, wb), key=len)
     if len(short) == 1 and (len(full) == 1 or not other_alphabet):
-        givens = full if len(full) == 1 else full[:-1]
+        givens = full if len(full) == 1 else [g for g in full[:-1] if g not in given_names._TITLES]
         if any(_could_be(short[0], g) for g in givens) or short[0] in full:
             return "nickname"
     return ""

@@ -176,6 +176,17 @@ def test_a_word_in_letters_the_code_cannot_read_is_nobodys_nickname():
     assert two_names.form("美琳", "Bruno", person=True) == ""
 
 
+@pytest.mark.parametrize("full", ["Jonas A. Thorsen", "Ines's brother", "N.O.V.A.", "J F Thorsen"])
+def test_a_lone_letter_in_a_name_fits_nobody(full):
+    """A middle initial fitted every name that starts with it, so nobody was ever `alone` (the dry run of 2026-12-22)."""
+    assert [two_names.form(n, full, person=True) for n in ("Adrian", "Sam", "Nadia", "Oskar", "Frida")] == [""] * 5
+
+
+def test_a_title_is_no_first_name():
+    assert two_names.form("ProfessorPlum", "Professor Oskar Lind", person=True) == ""
+    assert two_names.form("Oskar", "Professor Oskar", person=True) == "nickname"
+
+
 def test_an_alias_of_one_word_decides_nothing():
     assert two_names.forms(["Alex Finn"], ["Alex Florensa", "Alex"], person=True) == ""
     assert two_names.forms(["Monte Carlo method", "MC"], ["Megatron Cantina", "MC"], person=False) == ""
