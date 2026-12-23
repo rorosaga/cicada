@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date, datetime, timezone
+from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic.alias_generators import to_camel
@@ -13,7 +13,7 @@ from api.models.schemas import (
     CalendarDay, ConnectionConsumption, ConsumptionCalendar, ConsumptionConnections,
     ConsumptionFeedback, ConsumptionStats, ConsumptionSummary, HarnessStats,
 )
-from api.services import consumption_stats, harness_stats, sync_service, telemetry
+from api.services import consumption_stats, episode_ids, harness_stats, sync_service, telemetry
 from api.services.connections.registry import get_registry
 
 router = APIRouter(prefix="/consumption")
@@ -32,16 +32,11 @@ def _range(range_: str = Query("30d", alias="range")) -> str:
     return range_
 
 
-def _utc_today() -> date:
-    """Today in UTC — the ledger's own clock.
-
-    Every telemetry event is stamped ``datetime.now(timezone.utc)`` and every
-    day bucket downstream is that stamp's ``ts[:10]``. Bounding those events
-    with the *machine's* local day (``date.today()``) shifted or dropped a
-    day's usage for anyone west of UTC (their "today" starts hours after the
-    ledger's) and east of it (their "today" ends before the ledger's).
-    """
-    return datetime.now(timezone.utc).date()
+def _own_today() -> date:
+    """Today as the person counts it (ruling 34's zone), the day every bucket downstream is counted in
+    (``telemetry.read_own_days``). The ledger's stamps stay UTC; cut to their first ten characters they put an evening
+    west of UTC on tomorrow, and an early morning east of it on yesterday."""
+    return episode_ids.own_today()
 
 
 @router.get("/summary", response_model=ConsumptionSummary)
@@ -52,11 +47,11 @@ async def summary(
     settings: Settings = Depends(get_settings),
 ):
     memory_path = settings.memory_path
-    today = _utc_today()
-    # The UTC date is part of the answer: a rolling range ("last 30 days"), a
-    # streak and a calendar all move at UTC midnight with no new event to bump
+    today = _own_today()
+    # The person's date is part of the answer: a rolling range ("last 30 days"), a
+    # streak and a calendar all move at midnight with no new event to bump
     # the "telemetry" component — without it the app 304s into yesterday.
-    etag = await sync_service.etag_for_async(memory_path, "telemetry", "git_head", extra=f"{range_}:{today}")
+    etag = await sync_service.etag_for_async(memory_path, "telemetry", "git_head", extra=f"{range_}:{today}{episode_ids.zone_tag()}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     return ConsumptionSummary(**await consumption_stats.summary(memory_path, range_=range_, today=today))
@@ -70,8 +65,8 @@ async def calendar(
     settings: Settings = Depends(get_settings),
 ):
     memory_path = settings.memory_path
-    today = _utc_today()
-    etag = await sync_service.etag_for_async(memory_path, "telemetry", "git_head", extra=f"{weeks}:{today}")
+    today = _own_today()
+    etag = await sync_service.etag_for_async(memory_path, "telemetry", "git_head", extra=f"{weeks}:{today}{episode_ids.zone_tag()}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     days = await consumption_stats.calendar(memory_path, weeks=weeks, today=today)
@@ -86,8 +81,8 @@ async def stats(
     settings: Settings = Depends(get_settings),
 ):
     memory_path = settings.memory_path
-    today = _utc_today()
-    etag = await sync_service.etag_for_async(memory_path, "telemetry", "git_head", extra=f"{range_}:{today}")
+    today = _own_today()
+    etag = await sync_service.etag_for_async(memory_path, "telemetry", "git_head", extra=f"{range_}:{today}{episode_ids.zone_tag()}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     data = await consumption_stats.stats(memory_path, range_=range_, today=today)
@@ -104,12 +99,12 @@ async def feedback(
     settings: Settings = Depends(get_settings),
 ):
     memory_path = settings.memory_path
-    today = _utc_today()
+    today = _own_today()
     # Feedback numbers come only from the telemetry ledger and never depend
     # on the bank's git state (unlike /summary and /stats), so "git_head"
     # isn't part of this ETag; the "feedback:" extra prefix keeps it distinct
     # from /summary's ETag for the same range and day.
-    etag = await sync_service.etag_for_async(memory_path, "telemetry", extra=f"feedback:{range_}:{today}")
+    etag = await sync_service.etag_for_async(memory_path, "telemetry", extra=f"feedback:{range_}:{today}{episode_ids.zone_tag()}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
     data = await consumption_stats.feedback(memory_path, range_=range_, today=today)
@@ -121,12 +116,12 @@ async def feedback(
 @router.get("/connections", response_model=ConsumptionConnections)
 async def connections(range_: str = Depends(_range), settings: Settings = Depends(get_settings)):
     statuses = [s.model_dump() for s in await get_registry(settings).statuses()]
-    today = _utc_today()
+    today = _own_today()
 
     def rows() -> list[dict]:
         # The month's ledger, read and folded in a worker thread: the app polls this (event_loop, 2026-12-06).
         start = consumption_stats.resolve_range(range_, today)
-        out = consumption_stats.per_connection(telemetry.read_events(start=start, end=today), statuses)
+        out = consumption_stats.per_connection([e for _, e in telemetry.read_own_days(start, today)], statuses)
         for r in out:
             r["by_model"] = _camel_rows(r["by_model"])
         return out
