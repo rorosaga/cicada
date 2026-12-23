@@ -53,7 +53,8 @@ final class QuickIndexTests: XCTestCase {
         let recents = [FindRowKey(kind: .entity, id: "bob-example"), FindRowKey(kind: .entity, id: "gone")]
         let empty = index.emptyState(recents: recents)
         XCTAssertEqual(empty.groups[.recent]?.map(\.key.id), ["bob-example"], "an id that no longer resolves is dropped")
-        XCTAssertEqual(empty.groups[.suggested]?.map(\.title), ["Read now", "Answer 1 question"])
+        XCTAssertEqual(empty.groups[.suggested]?.map(\.title), ["Read now"], "ruling 120: no question is suggested")
+        XCTAssertEqual(index.query("not sure").rows.first { $0.key.kind == .action }?.destination, .tab(.inbox))
         var quiet = FindFixtures.inputs()
         quiet.unprocessed = 0
         quiet.inbox = []

@@ -167,12 +167,12 @@ final class InboxColumnsTests: XCTestCase {
         XCTAssertEqual(InboxRowSlots.of(listUnits: 441), .init(entity: false, source: false), "1.4× beside a Reader")
     }
 
-    /// DR-25 — "Questions", whatever is open: the tabs carry the counts and the card its kind (say it once, 2026-10-19).
+    /// DR-25 — "Not sure yet" (ruling 120), whatever is open: the tabs carry the counts and the card its kind (say it once, 2026-10-19).
     func testTheEyebrowAndTheTabs() throws {
         let a = try item("a"), b = try item("b"), d = try item("d", kind: "decay", priority: 0.1)
-        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: nil), "Questions")
-        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: "b"), "Questions")
-        XCTAssertEqual(InboxEyebrow.text(visible: [], openId: nil), "Questions")
+        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: nil), "Not sure yet")
+        XCTAssertEqual(InboxEyebrow.text(visible: [a, b, d], openId: "b"), "Not sure yet")
+        XCTAssertEqual(InboxEyebrow.text(visible: [], openId: nil), "Not sure yet")
         let tabs = InboxTabs.tabs([a, b, d])
         XCTAssertEqual(tabs.map(\.label), ["All", "Fading", "Conflict"], "present kinds, in the stable order")
         XCTAssertEqual(tabs.map(\.count), [3, 1, 2])

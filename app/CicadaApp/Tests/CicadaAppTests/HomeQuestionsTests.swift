@@ -50,8 +50,7 @@ final class HomeQuestionsTests: XCTestCase {
                               extra: #","mergeTargetHint":"alpha-project""#)]
         XCTAssertEqual(HomeQuestions.onPage(items, entityId: "alpha-project").map(\.id), ["q1", "m1"])
         XCTAssertEqual(HomeQuestions.onPage(items, entityId: "").count, 0)
-        XCTAssertEqual(Copy.Catchup.stripTitle(1, of: 2), "A question · 1 of 2")
-        XCTAssertEqual(Copy.Catchup.stripTitle(1, of: 1), "A question")
+        XCTAssertEqual(Copy.Catchup.stripTitle, "A question", "ruling 120: never how many")
     }
 
     func testTheWirePlainWordsDecodeAndAnOlderServerFallsBackToTheStoredQuestion() throws {
