@@ -116,7 +116,8 @@ def _user() -> str:
 def _linger() -> bool | None:
     try:
         done = subprocess.run(["loginctl", "show-user", _user(), "--property=Linger", "--value"],
-                              capture_output=True, text=True, timeout=5, check=False)
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=5,
+                              check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return {"yes": True, "no": False}.get(done.stdout.strip())
@@ -199,20 +200,21 @@ def run_connect(*, call: Callable, agent: str, home: Path, yes: bool = False, ru
         lines += [f"Files changed: {', '.join(touches)}"] if touches else []
     lines += ["", "Left for the person. Tell them this:", *(f"{i}. {line}" for i, line in enumerate(left, 1))]
     return Result(text="\n".join(lines).strip(),
-                  data={"agent": agent, "connected": connected, "ran": ran, "touches": touches if ran else [], "yours": yours, "left": left,
-                        "memory": health.get("memoryPath")})
+                  data={"agent": agent, "connected": connected, "ran": ran, "touches": touches if ran else [],
+                        "yours": yours, "left": left, "memory": health.get("memoryPath")})
 
 
 def _stopped(agent: str, ran: list[str], why: str) -> Result:
     done = "".join(f"\n  $ {shown}" for shown in ran)
-    return Result(text=f"{agent} is not connected. {why}" + (f"\nThis had already run:{done}" if ran else ""), data={"agent": agent, "connected": False, "ran": ran},
+    return Result(text=f"{agent} is not connected. {why}" + (f"\nThis had already run:{done}" if ran else ""),
+                  data={"agent": agent, "connected": False, "ran": ran},
                   code="refused")
 
 
 def _run_argv(argv: list[str]) -> int:
     try:
-        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=STEP_TIMEOUT_S,
-                              check=False)
+        done = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=STEP_TIMEOUT_S, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
         print(f"  {exc}", file=sys.stderr)
         return 127
