@@ -135,8 +135,7 @@ final class MemoryImportModel {
     }
     private(set) var phase: Phase = .steps
     /// Every import this model added and did not take back, across app switches (the phase resets on each): what
-    /// onboarding's Done counts as brought in, so it offers the first read (2026-12-03 rehearsal: two imports, and Done
-    /// still said "tonight").
+    /// makes Home's card ask instead of bring (`HomeStartCard`).
     private(set) var addedEpisodes: Set<String> = []
     /// What the imports held, by section (a person, a project, a topic): what Home's first questions are about.
     private(set) var addedSections: [MemoryImportSection] = []

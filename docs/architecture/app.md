@@ -1031,7 +1031,7 @@ agents; the rest → notch). Finishing, *Set up later* and *Run setup again* cle
 appears as setup closes: by pointer it flies there (`MenuBarFlight`, a borderless non-activating `NSPanel` at `.mainMenu +
 3`, ordered out once the real item shows), and with ⏎, *Set up later*, the demo or Reduce Motion it is simply there
 (`OnboardingExit`). It says hello on landing (`MenuBarManager.greet`). Getting started on Home never asks again what setup
-covered (`GettingStartedFold`). Settings → Sleep's In use row says in one line when ruling 36 D1's one-time step kept a local
+covered, the agents and past chats, and offers the browsers and apps found on this Mac (`GettingStartedFold`). Settings → Sleep's In use row says in one line when ruling 36 D1's one-time step kept a local
 model as the person's choice (`autoLocalKeptOn`).
 **The frame (ROR-118):** the pane is the room at 5 pt a cell, 39% of the window, cropped to 60 whole rows and centred, gone
 when it would be a sliver (`OnboardingRoomLayout.paneCell`); the headline starts at `OnboardingLayout.stepTop` and the foot

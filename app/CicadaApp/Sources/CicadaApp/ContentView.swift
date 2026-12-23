@@ -18,7 +18,7 @@ struct ContentView: View {
     @AppStorage(TracesPageVisibility.key) private var tracesPage = false
     @Environment(TraceRecorder.self) private var traceRecorder: TraceRecorder?
     // G117 / G145 (round 4 phase B) — the onboarding flow: six pages (Welcome,
-    // Import, Agents, Who reads, Keep it running, You're set) replacing Track I's
+    // three screens since ruling 124) replacing Track I's
     // one-screen Welcome and, before it, the four-step first-run sheet. Still gated per-bank (`OnboardingState`, R5)
     // rather than the old machine-global `hasSeenConnectGuide` flag: switching
     // to a fresh bank must show it again even on a Mac that already onboarded

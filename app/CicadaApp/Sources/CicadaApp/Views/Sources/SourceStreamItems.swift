@@ -216,7 +216,7 @@ struct SourceStreamCards: View {
                 VStack(alignment: .leading, spacing: CicadaTheme.cardGap) {
                     ForEach(rows, id: \.self) { item in
                         SourceItemRow(item: item, omittingList: omittingList, today: today,
-                                      route: CapturedItemRoute.of(item, interactive: true),
+                                      route: CapturedItemRoute.of(item),
                                       open: { SourcePageRouting.go($0, router: router, provenance: provenance) })
                     }
                     footer(list, shown: rows.count, cache: cache)

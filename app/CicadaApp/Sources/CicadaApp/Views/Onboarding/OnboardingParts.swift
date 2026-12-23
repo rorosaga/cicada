@@ -230,8 +230,7 @@ struct OnboardingOutlinedButton: View {
 }
 
 /// The way out of the whole flow (ROR-118 round 4): *Set up later* (*Close* on a rerun) with a close mark, in the
-/// window's top corner on every step that has one — the place a window's own exit lives — so it is never mistaken
-/// for *Skip this step*, which sits in the foot beside Continue and only moves on.
+/// window's top corner, the place a window's own exit lives, so it is never mistaken for the foot's way forward.
 struct OnboardingLeaveLink: View {
     let title: String
     let action: () -> Void

@@ -50,7 +50,7 @@ final class ChannelItemsTests: XCTestCase {
         XCTAssertEqual(decoded.items.map(\.kind), [.episode, .media, .unknown])
         XCTAssertNil(decoded.items[1].day)
         XCTAssertEqual(decoded.items[2].title, "")
-        XCTAssertNil(CapturedItemRoute.of(decoded.items[2], interactive: true))
+        XCTAssertNil(CapturedItemRoute.of(decoded.items[2]))
     }
 
     func testAPageWithNoTotalCountsItsItems() throws {
@@ -69,19 +69,16 @@ final class ChannelItemsTests: XCTestCase {
     // MARK: Where a row opens
 
     func testEachKindOpensWhereItLives() {
-        XCTAssertEqual(CapturedItemRoute.of(ChannelItem(kind: .episode, id: "ep_1", title: "Chat"), interactive: true),
+        XCTAssertEqual(CapturedItemRoute.of(ChannelItem(kind: .episode, id: "ep_1", title: "Chat")),
                        .reader(episode: "ep_1", title: "Chat"))
-        XCTAssertEqual(CapturedItemRoute.of(ChannelItem(kind: .media, id: "media-1", title: "Link"), interactive: true),
+        XCTAssertEqual(CapturedItemRoute.of(ChannelItem(kind: .media, id: "media-1", title: "Link")),
                        .feed(mediaEntityId: "media-1"))
-        XCTAssertEqual(CapturedItemRoute.of(ChannelItem(kind: .page, id: "bob-example", title: "Bob"), interactive: true),
+        XCTAssertEqual(CapturedItemRoute.of(ChannelItem(kind: .page, id: "bob-example", title: "Bob")),
                        .entity("bob-example"))
     }
 
-    func testAPreviewOpensNothing() {
-        for kind in [ChannelItem.Kind.episode, .media, .page] {
-            XCTAssertNil(CapturedItemRoute.of(ChannelItem(kind: kind, id: "x", title: "X"), interactive: false))
-        }
-        XCTAssertNil(CapturedItemRoute.of(ChannelItem(kind: .episode, id: "", title: "X"), interactive: true))
+    func testAnItemWithNoIdOpensNothing() {
+        XCTAssertNil(CapturedItemRoute.of(ChannelItem(kind: .episode, id: "", title: "X")))
     }
 
     // MARK: The pure rules

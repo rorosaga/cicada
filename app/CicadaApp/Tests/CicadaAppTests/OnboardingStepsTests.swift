@@ -146,7 +146,15 @@ final class OnboardingStepsTests: XCTestCase {
         let after = GettingStartedFold.of(rows: rows, onboarded: true, showsPastChats: true, showsAlsoFound: true)
         XCTAssertEqual(after.openRows.map(\.title), ["Calendar"], "only open rows stay")
         XCTAssertEqual(after.covered, 2)
-        XCTAssertFalse(after.showsPastChats || after.showsAlsoFound, "never asked again")
+        XCTAssertFalse(after.showsPastChats, "Home's first card asked")
+        XCTAssertTrue(after.showsAlsoFound, "ruling 124: setup asks about no source, so Home offers them")
+        func item(_ id: FoundItemID, _ group: FoundGroup, _ title: String) -> FoundItem {
+            FoundItem(id: id, group: group, title: title, isPresent: true, content: .ownArchive, readiness: .ready,
+                      opensAnotherApp: false)
+        }
+        let found = [item(.browser("chrome"), .browsers, "Chrome"), item(.agent("codex"), .agents, "Codex")]
+        XCTAssertEqual(GettingStartedFold.offers(found, onboarded: true).map(\.title), ["Chrome"], "setup listed the agents")
+        XCTAssertEqual(GettingStartedFold.offers(found, onboarded: false).count, 2)
         XCTAssertEqual(Copy.gsCoveredInSetup(2), "2 things already set up")
     }
 

@@ -2,8 +2,8 @@ import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
 
-/// Owner 2026-10-23 — the menu-bar worm appears only after onboarding's *Meet your bookworm* step explained it: hidden
-/// before the step, shown after it, shown after Skip (with no flight), and every install from before the gate keeps its
+/// Owner 2026-10-23 — the menu-bar worm appears only as setup closes: hidden
+/// before that, shown after it, shown after *Set up later* (with no flight), and every install from before the gate keeps its
 /// worm exactly as it was (Hyrum: an absent key reads `done`; `cicada.menuBar.visible` is untouched).
 @MainActor
 final class MenuBarIntroTests: XCTestCase {
@@ -50,7 +50,8 @@ final class MenuBarIntroTests: XCTestCase {
         manager.introduce(.instant, defaults: defaults)
         XCTAssertTrue(manager.isVisible)
         XCTAssertEqual(MenuBarIntro.phase(defaults), .done)
-        // The flight is the last screen's closing beat (ruling 124); leaving it by pointer flies (when the worm's frame is known), ⏎ never does (DR-60).
+        // The flight is the last screen's closing beat (ruling 124): a pointer flies it (when the worm's frame is known), ⏎
+        // never does (DR-60).
         let view = try? source("Views/Onboarding/OnboardingView.swift")
         XCTAssertFalse(view?.contains("MenuBarStep(") == true, "no worm step")
         XCTAssertTrue(view?.contains("openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer)")

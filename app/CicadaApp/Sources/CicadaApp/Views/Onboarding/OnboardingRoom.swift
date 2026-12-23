@@ -60,7 +60,7 @@ struct OnboardingRoom: View {
 
 /// The room's geometry in onboarding, pure (`OnboardingRoomTests`).
 enum OnboardingRoomLayout {
-    /// Gap between the room and the Welcome / You're set card.
+    /// Gap between the room and the Welcome's card.
     static let cardGap: CGFloat = 24
 
     /// The largest whole number of points per cell that fits `width`, between 1 and `maxCell`. Never fractional, so

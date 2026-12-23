@@ -53,6 +53,5 @@ extension Copy {
 
         public static let advanced = "Advanced: import full chat history"
         public static let advancedSummary = "A .zip export from Claude, ChatGPT or Gemini"
-        public static let chooseExport = "Choose an export…"
     }
 }

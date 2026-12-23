@@ -4709,7 +4709,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    seen using it. Someone who already uses the app never meets this screen.
    **My readings, marked as mine:** "What do you know about me?" leads the questions only with an engine that looks things
    up in steps; a memory in one other known folder is used rather than starting an empty one, and with more than one
-   nothing is guessed; the two sounds of 2026-10-24 are one, since setup asks for no permission.
+   nothing is guessed; the two sounds of 2026-10-24 are one, since setup asks for no permission; Getting started offers
+   the browsers and apps found on this Mac again after setup, since setup no longer does.
    *Revisit when:* people reach Home and never turn on a source, or ask what the number in the menu bar is.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**

@@ -231,8 +231,8 @@ struct ConnectSuggestMemory: Codable, Equatable, Sendable {
 ///   unanswered when the page opened must not silence the save that follows it); after an offer a save brought, the
 ///   wait holds for saves too. No, the cap on shows and every rule below hold for it as for any offer.
 /// - **Never over the ask-why panel**, never twice at once, never in a demo memory, never before the active memory is
-///   known or before its setup ran or was skipped (setup's own Sources step offers every source — found live: the
-///   offer's Yes landed behind the Welcome), and never for a source that is set up (connected, waiting on a sign-in
+///   known or before its setup ran or was skipped (found live: the offer's Yes landed
+///   behind the Welcome), and never for a source that is set up (connected, waiting on a sign-in
 ///   or on an agent).
 enum ConnectSuggestPolicy {
     /// How long a source waits after each Not now, by how many times it has shown; the offer after the last wait is
@@ -263,8 +263,8 @@ enum ConnectSuggestPolicy {
         var enabled: Bool
         /// The active memory is known (the roster has loaded and `Store.bank` names it).
         var memoryKnown: Bool
-        /// Setup ran (or was skipped) for the active memory: its own Sources step offers every source, so the notch
-        /// never offers one over the Welcome or mid-way through it.
+        /// Setup ran (or was skipped) for the active memory: the notch never offers a source over the Welcome or mid-way
+        /// through it.
         var setUp: Bool
         var isDemo: Bool
         /// The source's status in the active memory, from the Sources catalogue; nil when the catalogue has no such
