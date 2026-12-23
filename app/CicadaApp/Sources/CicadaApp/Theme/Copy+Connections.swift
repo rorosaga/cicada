@@ -12,6 +12,10 @@ extension Copy {
         static let sleepAndAsk = "Sleep and Ask both read with this."
         /// The pay-per-use group (owner 2026-12-05): set apart from the plans, which bill against a subscription.
         static let apiGroup = "API (pay per use)"
+        /// G237: the switch still being tried out, and what it costs, said before it is turned on (owner 2026-12-22).
+        static let labs = "Labs"
+        static let halfPriceTitle = "Half-price Sleep"
+        static let halfPriceDetail = "Sleep can take hours; in one trial a night took 39. Anthropic keeps the text it reads for up to 29 days."
         /// The `ant` sign-in row: the account type is named, and so is what it is not (the owner's own Console login).
         static let antName = "Anthropic API · signed in with Anthropic's CLI"
         static let antBilling = "Billed per use to your Anthropic Console account, not your Claude plan."

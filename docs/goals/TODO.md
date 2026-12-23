@@ -5814,7 +5814,15 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     pins on the stand-in. **Check that first on the owner's capped run**, since nothing here has reached the real API.
     **Decided against, for now:** the Message Batches API (50% off, but 29-day retention and no zero-retention option for
     a person's words, up to 24 hours a stage, and no pause; worth cents a batch on Haiku 5.5. **Revisit** for a large first
-    import on Sonnet, on the owner's word). **Plan-only steps stay plan-only, on the owner's ruling:** ruling 44's web
+    import on Sonnet, on the owner's word).
+    **Amended 2026-12-22 (the owner):** *"maybe the bulk thing can be smth hidden as a lab beta feature or smth but i
+    wouldnt have it as default"*. The batches get a switch, Settings → Sleep → Labs, *Half-price Sleep*: off by default,
+    drawn only when a run would be charged on a Claude API key (a plan or another provider never sees it), never turned on
+    from the phone, and saying before it is on that a Sleep can take hours (in one trial, 9 to 10 December on the earlier
+    build, calls took 64 to 140 s and one night 39 hours) and that Anthropic keeps the text for up to 29 days (its batch
+    store; a batch is not covered by zero data retention). ``CICADA_SLEEP_BATCH_API`` still pins it. It names a ratio and
+    never a figure, so ruling 12's price places are unchanged. **Revisit** when a measured night on batches finishes by
+    morning. **Plan-only steps stay plan-only, on the owner's ruling:** ruling 44's web
     context (`web_context.py`, the `metered_only` branch) and proposed ruling 54's handle settling (`web_lookup.py`'s
     `why != "plan"`); each is a one-line change, costed in G237. Changed-source reads need no engine at all (`source_refresh`).
     **Not yet proved:** no call has reached the real API; G237 names the one small run that does. **Revisit** if that run

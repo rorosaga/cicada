@@ -209,6 +209,8 @@ struct SleepEngineResponse: Codable, Hashable {
     var reserve: SleepReserveStatus? = nil
     /// ROR-102: the spending limit, for a run you start that is charged per use. `nil` on an older backend.
     var spend: SleepSpendStatus? = nil
+    /// G237: the Labs switch *Half-price Sleep*. `nil` on an older backend.
+    var batchApi: SleepBatchApiStatus? = nil
     /// A run of this bank is reading on the engine it resolved at its start or Continue, which is not what the
     /// choice above resolves to now — the change applies from the next start or Continue. Absent on an older
     /// backend → false.
@@ -222,7 +224,7 @@ struct SleepEngineResponse: Codable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case mode, model, disambiguationModel, source, candidates, preview, allowOverage
-        case selected, provider, providers, reserve, spend, runKeepsEngine, autoLocalKeptOn, anthropicCredential
+        case selected, provider, providers, reserve, spend, batchApi, runKeepsEngine, autoLocalKeptOn, anthropicCredential
     }
 
     init(
@@ -260,6 +262,7 @@ struct SleepEngineResponse: Codable, Hashable {
         providers = ((try? c.decodeIfPresent([SleepEngineProvider].self, forKey: .providers)) ?? nil) ?? []
         reserve = (try? c.decodeIfPresent(SleepReserveStatus.self, forKey: .reserve)) ?? nil
         spend = (try? c.decodeIfPresent(SleepSpendStatus.self, forKey: .spend)) ?? nil
+        batchApi = (try? c.decodeIfPresent(SleepBatchApiStatus.self, forKey: .batchApi)) ?? nil
         runKeepsEngine = ((try? c.decodeIfPresent(Bool.self, forKey: .runKeepsEngine)) ?? nil) ?? false
         autoLocalKeptOn = (try? c.decodeIfPresent(String.self, forKey: .autoLocalKeptOn)) ?? nil
         anthropicCredential = ((try? c.decodeIfPresent(String.self, forKey: .anthropicCredential)) ?? nil) ?? "key"
