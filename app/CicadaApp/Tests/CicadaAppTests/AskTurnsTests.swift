@@ -19,7 +19,7 @@ final class AskTurnsTests: XCTestCase {
 
     func testAQuestionStandsAtOnceAndItsAnswerLandsUnderIt() async {
         let asked = Asked()
-        let vm = AskViewModel(store: store(), send: { asked.queries.append($0); return AskResponse(answer: "Yes.", confidence: 0.7) })
+        let vm = AskViewModel(store: store(), send: { query, _ in asked.queries.append(query); return AskResponse(answer: "Yes.", confidence: 0.7) })
         vm.question = "  First?  "
         await vm.ask()
         vm.question = "Second?"
@@ -35,8 +35,8 @@ final class AskTurnsTests: XCTestCase {
 
     func testAFailedQuestionStaysWithItsReasonAndCanBeAskedAgain() async {
         let asked = Asked()
-        let vm = AskViewModel(store: store(), send: {
-            asked.queries.append($0)
+        let vm = AskViewModel(store: store(), send: { query, _ in
+            asked.queries.append(query)
             if asked.queries.count == 1 { throw URLError(.timedOut) }
             return AskResponse(answer: "Here.", confidence: 0.9)
         })
@@ -62,7 +62,7 @@ final class AskTurnsTests: XCTestCase {
     func testAnotherMemorysTurnsNeverShowAndALateAnswerIsNotKeptThere() async {
         let store = store()
         store.bank = "alpha"
-        let vm = AskViewModel(store: store, send: { _ in
+        let vm = AskViewModel(store: store, send: { _, _ in
             await MainActor.run { store.bank = "beta" }
             return AskResponse(answer: "From alpha.", confidence: 0.9)
         })
@@ -187,7 +187,7 @@ final class AskTurnsTests: XCTestCase {
 
     /// The field goes to the foot of the page for a conversation and stays the same view (a layout, never an `if`).
     func testOnlyHomesAskWithATurnIsAConversation() async {
-        let vm = AskViewModel(store: store(), send: { _ in AskResponse(answer: "A", confidence: 1) })
+        let vm = AskViewModel(store: store(), send: { _, _ in AskResponse(answer: "A", confidence: 1) })
         let model = FindPaletteModel(store: store(), ask: vm, keepsRecents: false)
         model.setMode(.ask)
         XCTAssertFalse(FindPanelBody.isConversation(placement: .page, model: model))
