@@ -299,9 +299,9 @@ def whose_memory(memory_path: Path | None, settings=None) -> str:
     different people (the demo, a memory somebody else gave), "me" is not the owner. A page still called
     :data:`PLACEHOLDER_NAME` is a person who has not said their name.
 
-    It says only what this memory needs: the part on another app's notes when it holds some, and "" with neither a name
-    nor notes. Said to every memory, that part cost right answers where there was nothing for it to help (LoCoMo-200
-    184.7 against 188.0 over three rounds, 2026-12-22)."""
+    "" unless the memory needs it: it holds another app's notes about somebody, or its reader is somebody else. Any other
+    memory's prompt stays as it was, because a line said to every memory was never shown to be free (LoCoMo-200, three
+    rounds side by side on one commit: 186.7 with it, 187.3 without, its own rounds 184 to 191, 2026-12-23)."""
     try:
         owner = _one_line(owner_name(memory_path, settings))
         owner = "" if owner == PLACEHOLDER_NAME else owner
@@ -310,12 +310,15 @@ def whose_memory(memory_path: Path | None, settings=None) -> str:
     except Exception as exc:  # noqa: BLE001 - who it is helps an answer; its absence never fails one
         logger.debug(f"whose memory unavailable ({type(exc).__name__})")
         return ""
+    foreign = bool(owner and reader) and not _may_be_one(owner, reader)
+    if not notes and not foreign:
+        return ""
     if not owner:
         return ("WHOSE MEMORY: it belongs to the person asking, who has not saved their name: no other line is theirs "
                 "for the name in it alone. " + _PASTED.format(whom="the person asking") + " Tell that profile to them as "
-                "theirs, and say which name it is under, since theirs isn't saved.") if notes else ""
+                "theirs, and say which name it is under, since theirs isn't saved.")
     pasted = " " + _PASTED.format(whom=owner) + _NOT_THEIRS if notes else ""
-    if reader and not _may_be_one(owner, reader):
+    if foreign:
         return (f"WHOSE MEMORY: it belongs to {owner}. The person asking is {reader}, somebody else: \"I\", \"me\" and "
                 f"\"my\" in the message are {reader}, and nothing this memory holds of {owner} is {reader}'s. Asked about "
                 f"themselves, say this is {owner}'s memory and what it says of {reader}, if anything. A question about "

@@ -270,7 +270,7 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
 - **Cost.** On the benchmark bank the context build is ~20 ms (p95 ~30 ms, warm); the prompt grew from ~6–8k to
   ~8–17k characters. `api/tests/test_ask_source_words.py`.
 
-**Whose memory it is (G257, 2026-12-22).** Both of Ask's prompts open with one line, `owner_identity.whose_memory`, so every
+**Whose memory it is (G257, 2026-12-22).** Where the memory needs it, both of Ask's prompts open with one line, `owner_identity.whose_memory`, so every
 door that asks (the app, the phone, `cicada_ask`, `/v1`, the CLI) is told the same: whose memory it is and who "me" is. Before
 it, "What do you know about me?" on a new memory holding only a pasted ChatGPT memory was refused 3 of 3: nothing said the
 name in those notes was the person's. The bank's owner page says whose memory it is, `owner.json` who uses this install:
@@ -279,9 +279,9 @@ name in those notes was the person's. The bank's owner page says whose memory it
 - *Somebody else's memory* (the demo, one somebody gave): "me" is the reader, and nothing of the owner's becomes theirs.
 - *No saved name:* the notes are told to the person as theirs, with the name they are under.
 
-The line says only what the memory needs: the part on another app's notes when it holds some, and nothing at all with neither
-a saved name nor notes. Said to every memory, it cost right answers where it had nothing to help (LoCoMo-200 184.7 against
-188.0, three rounds side by side).
+The line is there only when the memory needs it: it holds another app's notes, or its reader is somebody else. Any other
+memory's prompt stays as it was. Said to every memory, the line was never shown to be free: on LoCoMo-200, three rounds side
+by side on one commit, 186.7 with it against 187.3 without, with its own rounds from 184 to 191 (not decided).
 
 People who share the owner's name are named in the line, at most 8 (`_names_like`: a person page of their own, or their own
 section in the pasted notes, never the owner's alias), and so is the fuller name that opens a line of the notes' own profile

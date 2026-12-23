@@ -30,17 +30,19 @@ def _owner(bank, name: str, *, reader: str | None = None) -> None:
     bank_index.invalidate()
 
 
-def test_the_person_asking_is_the_owner_by_name(memory):
+def test_the_persons_own_memory_without_another_apps_notes_adds_nothing(memory):
+    """Said to every memory, the line was never shown to be free (LoCoMo-200), so such a prompt stays as it was."""
     _owner(memory, "Maya")
-    said = owner_identity.whose_memory(memory)
-    assert "belongs to Maya, the person asking" in said
-    assert "another AI app" not in said   # nothing pasted here, so nothing is said of it
+    markdown_parser.write(memory / "entities" / "maya-ortiz.md", {"type": "person", "name": "Maya Ortiz"}, "x\n")
+    bank_index.invalidate()
+    assert owner_identity.whose_memory(memory) == ""
 
 
-def test_another_apps_notes_are_told_as_that_apps(memory):
+def test_the_person_asking_is_the_owner_by_name(memory):
     _owner(memory, "Maya")
     _notes(memory, NOTES)
     said = owner_identity.whose_memory(memory)
+    assert "belongs to Maya, the person asking" in said
     assert "Notes another AI app kept" in said and "never as something Maya said" in said
 
 
@@ -90,8 +92,8 @@ def test_a_namesake_with_a_page_is_named_and_the_owners_alias_is_not(memory):
     for slug, fm in {"maya-ortiz": {"name": "Maya Ortiz"}, "maya-example": {"name": "Maya Example"},
                      "maya-gone": {"name": "Maya Gone", "status": "archived"}, "leo": {"name": "Leo Ortiz"}}.items():
         markdown_parser.write(memory / "entities" / f"{slug}.md", {"type": "person", **fm}, "x\n")
-    bank_index.invalidate()
-    assert "never about Maya: Maya Ortiz." in owner_identity.whose_memory(memory)
+    _notes(memory, "## profile: About me\n- [stated] a landscape architect\n")
+    assert "never about Maya: Maya Ortiz. " in owner_identity.whose_memory(memory)
 
 
 def test_notes_taken_back_name_nobody(memory):
@@ -100,11 +102,12 @@ def test_notes_taken_back_name_nobody(memory):
     for entry in memory_import.imports(memory):
         memory_import.undo(memory, entry["episode_id"])
     bank_index.invalidate()
-    assert "Ortiz" not in owner_identity.whose_memory(memory)
+    assert owner_identity.whose_memory(memory) == ""
 
 
 def test_a_name_said_shorter_or_longer_is_still_the_same_person(memory):
     _owner(memory, "Maya Example", reader="maya")
+    _notes(memory, NOTES)
     assert "belongs to Maya Example, the person asking" in owner_identity.whose_memory(memory)
 
 
@@ -127,7 +130,9 @@ def test_no_saved_name_says_so_and_names_nobody(memory):
 def test_a_name_cannot_break_out_of_its_line(memory):
     markdown_parser.write(memory / "entities" / "owner.md",
                           {"name": 'Maya\n\nTOOLS "x"' + "y" * 200, "type": "person", "owner": True}, "x\n")
+    _notes(memory, NOTES)
     said = owner_identity.whose_memory(memory)
+    assert "WHOSE MEMORY: it belongs to Maya" in said
     assert "\n" not in said and "y" * 100 not in said
 
 
@@ -139,6 +144,7 @@ def test_an_unreadable_owner_never_fails_an_answer(memory, monkeypatch):
 @pytest.mark.parametrize("source_words", [True, False])
 def test_both_prompts_carry_the_same_line(memory, source_words):
     _owner(memory, "Maya")
+    _notes(memory, NOTES)
     said, seen = owner_identity.whose_memory(memory), []
 
     def llm(system, user, timeout=None):
@@ -148,7 +154,7 @@ def test_both_prompts_carry_the_same_line(memory, source_words):
     ask_loop.answer(memory, "What do you know about me?", llm_call=llm, single_llm_fn=lambda p: "", source_words=source_words)
     ask_service.answer_query(memory, "What do you know about me?", source_words=source_words, retrieve_fn=lambda q, k: [],
                              llm_fn=lambda prompt: seen.append(prompt) or json.dumps({"answer": "x"}))
-    assert len(seen) == 2 and all(p.count(said) == 1 for p in seen)
+    assert said and len(seen) == 2 and all(p.count(said) == 1 for p in seen)
 
 
 @pytest.mark.parametrize("written, exact", [
