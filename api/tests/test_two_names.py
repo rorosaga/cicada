@@ -165,6 +165,17 @@ def test_the_forms_of_a_name_code_can_see(a, b, person, how):
     assert two_names.form(a, b, person=person) == how == two_names.form(b, a, person=person)
 
 
+@pytest.mark.parametrize("handle", ["0xZorb", "777abc", "1999pip1999"])
+def test_a_handle_with_digits_is_nobodys_nickname(handle):
+    """A digit read as another alphabet, which could be any name (the dry run of 2026-12-22): 36 of 89 doubts were these."""
+    assert [two_names.form(handle, n, person=True) for n in ("Greta Falk", "Mona Lind", "Bruno")] == ["", "", ""]
+    assert two_names.form(handle, handle.lower(), person=True) == "spelling"
+
+
+def test_a_word_in_letters_the_code_cannot_read_is_nobodys_nickname():
+    assert two_names.form("美琳", "Bruno", person=True) == ""
+
+
 def test_an_alias_of_one_word_decides_nothing():
     assert two_names.forms(["Alex Finn"], ["Alex Florensa", "Alex"], person=True) == ""
     assert two_names.forms(["Monte Carlo method", "MC"], ["Megatron Cantina", "MC"], person=False) == ""

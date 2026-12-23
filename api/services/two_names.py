@@ -161,7 +161,12 @@ def _one_word(x: str, y: str) -> bool:
     return x == y or person_duplicates.word_match(x, y) in ("sound", "spelling")
 
 
-_could_be = lru_cache(maxsize=65536)(given_names.could_be)
+@lru_cache(maxsize=65536)
+def _could_be(x: str, y: str) -> bool:
+    """`given_names.could_be`, which says yes to two alphabets since there a yes only asks a judge. Here a yes is a form
+    the code saw, so a handle with a digit ("0xzorb") or a word it cannot read in the other's letters is none."""
+    return (x.isalpha() and y.isalpha() and given_names._script(x) == given_names._script(y)
+            and given_names.could_be(x, y))
 
 
 def form(a: str, b: str, *, person: bool) -> str:
