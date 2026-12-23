@@ -6,11 +6,12 @@ import CicadaUI
 struct HomeStartCard: View {
     let start: HomeStart
     let canAnswer: Bool
+    let questions: [String]
     @Bindable var model: MemoryImportModel
     let onAsk: (String) -> Void
     let onHide: () -> Void
 
-    private var asks: Bool { start == .ask || !model.addedEpisodes.isEmpty }
+    private var asks: Bool { !questions.isEmpty && (start == .ask || !model.addedEpisodes.isEmpty) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
@@ -25,7 +26,7 @@ struct HomeStartCard: View {
             if asks {
                 if canAnswer {
                     VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
-                        ForEach(Copy.FirstMinutes.questions, id: \.self) { question in
+                        ForEach(questions, id: \.self) { question in
                             NeutralButton(title: question) { onAsk(question) }
                         }
                     }

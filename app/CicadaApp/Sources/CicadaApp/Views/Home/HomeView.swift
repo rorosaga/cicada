@@ -65,12 +65,12 @@ struct HomeView: View {
         let arrangement = HomeArrangement.of(setupVisible: setupVisible, graduated: graduated)
         // While the whole card (and so its read row) shows — the first week, or a graduated card its viewer opened —
         // TODAY omits its own waiting clause (`HomeLayout`, every number once).
-        let gettingStartedVisible = start == nil && setupVisible && (!graduated || setupRecord?.expanded == true)
+        let gettingStartedVisible = shownStart == nil && setupVisible && (!graduated || setupRecord?.expanded == true)
         let empty = emptiness(today: today, gettingStartedVisible: gettingStartedVisible)
         // F-09 (R-HO15) — the first-time "Make it yours", never beside search results, one session only.
         let tipShown = AppearanceTipPolicy.visible(armed: tipArmed, dismissed: tipDismissed, seenBefore: tipSeen,
                                                    shownThisSession: AppearanceTipPolicy.shownThisSession)
-            && !showsResults && start == nil
+            && !showsResults && shownStart == nil
         Group {
         GeometryReader { geo in
             VStack(spacing: 0) {
@@ -206,6 +206,15 @@ struct HomeView: View {
 
     // MARK: The blocks
 
+    private var startQuestions: [String] {
+        HomeStart.questions(sections: startImport.addedSections, nodes: store.graph.value?.nodes ?? [])
+    }
+
+    /// The card as drawn: a memory with nothing to ask about by name yet has no card, rather than a question Ask cannot answer.
+    private var shownStart: HomeStart? {
+        start == .ask && startQuestions.isEmpty && startImport.addedEpisodes.isEmpty ? nil : start
+    }
+
     private func setStart(_ next: HomeStart?) {
         HomeStart.save(next, bank: store.bank)
         start = next
@@ -215,21 +224,21 @@ struct HomeView: View {
     @ViewBuilder
     private func block(_ id: HomeBlockID, today: Date, gettingStartedVisible: Bool, graduated: Bool,
                        empty: HomeEmptiness, tipShown: Bool, joinsToday: Bool, takesLastRead: Bool) -> some View {
-        let mode = empty.mode(setupCardShown: gettingStartedVisible || start != nil)
+        let mode = empty.mode(setupCardShown: gettingStartedVisible || shownStart != nil)
         // ROR-118 round 4 — Last read under Today is the status line's last segment, one line, never a second block.
         let oneLine = mode == .blocks && !empty.todayEmpty && !empty.lastReadNever
         switch id {
         case .start:
-            if let start {
+            if let start = shownStart {
                 HomeStartCard(start: start, canAnswer: IntelligenceStepState.of(engineVM.response) != .nothing,
-                              model: startImport, onAsk: { question in
+                              questions: startQuestions, model: startImport, onAsk: { question in
                     setStart(nil)
                     search.model.setMode(.ask)
                     search.model.setFieldText(question)
                     search.model.askNow()
                 }, onHide: { setStart(nil) })
             }
-        case .setup where start != nil:
+        case .setup where shownStart != nil:
             EmptyView()   // one card at a time: Getting started waits its turn
         case .setup:
             GettingStartedCard(selectedTab: $selectedTab, seeHow: $seeHow, graduated: graduated)

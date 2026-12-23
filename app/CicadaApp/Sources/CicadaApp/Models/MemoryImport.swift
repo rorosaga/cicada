@@ -138,6 +138,8 @@ final class MemoryImportModel {
     /// onboarding's Done counts as brought in, so it offers the first read (2026-12-03 rehearsal: two imports, and Done
     /// still said "tonight").
     private(set) var addedEpisodes: Set<String> = []
+    /// What the imports held, by section (a person, a project, a topic): what Home's first questions are about.
+    private(set) var addedSections: [MemoryImportSection] = []
     var includeGuesses = true
 
     init(api: MemoryImportAPI = APIClient.shared) {
@@ -221,6 +223,7 @@ final class MemoryImportModel {
             let added = try await api.addMemoryImport(provider: selected.id, answer: answer,
                                                       includeInferred: includeGuesses)
             if let id = added.episodeId { addedEpisodes.insert(id) }
+            addedSections = preview.sections + addedSections
             phase = .added(added)
         } catch {
             phase = .failed(Copy.MemoryImport.couldNotAdd)
@@ -232,6 +235,7 @@ final class MemoryImportModel {
         do {
             let undone = try await api.undoMemoryImport(episodeId: id)
             addedEpisodes.remove(id)
+            if addedEpisodes.isEmpty { addedSections = [] }
             phase = .undone(read: undone.was == "read")
         } catch {
             phase = .failed(Copy.MemoryImport.couldNotUndo)

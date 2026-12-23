@@ -45,14 +45,15 @@ extension Copy {
         public static let startTitle = "Start with what another AI knows about you"
         public static let askTitle = "Ask me something"
         public static let askWho = "Choose who answers"
-        public static let questions = ["What do you know about me?", "What am I working on?", "Who do I talk about?"]
+        public static func askAbout(_ name: String) -> String { "What do you know about \(name)?" }
+        public static func askWhoIs(_ name: String) -> String { "Who is \(name)?" }
         public static let hide = "Hide"
 
         public static var labels: [String] {
             [foundLine, madeBy("Claude Code", on: "December 20th"), usedBy(["Claude Code", "Codex"]),
              holds(conversations: 12, pages: 5), openIt, agentsSubline, whatConnectRuns, planReads("Claude plan"),
              nobodyReads, nobodyReadsDetail, change, choose, notchTitle, topTitle, wormLine, turnOn, notNow, showMe,
-             startTitle, askTitle, askWho, hide] + questions
+             startTitle, askTitle, askWho, hide, askAbout("Alpha Project"), askWhoIs("Bob Example")]
         }
     }
 }

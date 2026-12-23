@@ -67,7 +67,7 @@ final class FirstMinutesTests: XCTestCase {
 
     @MainActor
     func testTurnOnReadsOnlyBrowsersThatNeedNoPermission() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "first-minutes-\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(TestDefaults.suite("first-minutes"))
         let inventory = BrowserInventory(installed: BrowserInventory.catalog.filter { ["chrome", "safari"].contains($0.id) })
         let browsers = NotchTurnOn.browsers(inventory)
         XCTAssertEqual(browsers.map(\.id), ["chrome"])
@@ -82,7 +82,7 @@ final class FirstMinutesTests: XCTestCase {
     }
 
     func testHomesCardIsPerBankAndGoneForGood() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "first-minutes-\(UUID().uuidString)"))
+        let defaults = try XCTUnwrap(TestDefaults.suite("first-minutes"))
         XCTAssertNil(HomeStart.load(bank: "a", defaults: defaults), "nobody from before this build sees it")
         HomeStart.arm(bank: "a", holdsSomething: false, defaults: defaults)
         HomeStart.arm(bank: "b", holdsSomething: true, defaults: defaults)
@@ -90,6 +90,17 @@ final class FirstMinutesTests: XCTestCase {
         XCTAssertEqual(HomeStart.load(bank: "b", defaults: defaults), .ask)
         HomeStart.save(nil, bank: "a", defaults: defaults)
         XCTAssertNil(HomeStart.load(bank: "a", defaults: defaults))
+    }
+
+    func testTheQuestionsAreAboutWhatIsReallyThere() {
+        func section(_ kind: String, _ title: String) -> MemoryImportSection {
+            MemoryImportSection(kind: kind, title: title, page: nil, items: [])
+        }
+        XCTAssertEqual(HomeStart.questions(sections: [section("profile", "Profile"), section("person", "Bob Example"),
+                                                      section("topic", "Tides"), section("project", "Alpha Project"),
+                                                      section("project", "alpha project"), section("topic", "Maps")], nodes: []),
+                       ["What do you know about Alpha Project?", "Who is Bob Example?", "What do you know about Tides?"])
+        XCTAssertEqual(HomeStart.questions(sections: [section("profile", "Profile")], nodes: []), [], "no name, no question")
     }
 
     func testCopyIsShort() {
