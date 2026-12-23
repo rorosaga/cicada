@@ -1889,7 +1889,8 @@ class Reader:
         if not ids:
             return {}
         marks = ",".join("?" * len(ids))
-        rows = self.conn.execute(f"SELECT id, kind, ref, meta, mtime_ns, size FROM docs WHERE id IN ({marks})", list(ids))
+        rows = rows_at_once(self.conn, "id, kind, ref, meta, mtime_ns, size",
+                            f"SELECT id, kind, ref, meta, mtime_ns, size FROM docs WHERE id IN ({marks})", list(ids))
         return {int(i): Doc(int(i), k, r, json.loads(m or "{}"), (mt, sz)) for i, k, r, m, mt, sz in rows}
 
     def unread_episodes(self) -> dict[int, str]:
@@ -1948,11 +1949,12 @@ class Reader:
         if exclude_ref is not None:
             where.append("docs.ref != ?")
             params.append(exclude_ref)
-        sql = (f"SELECT ent.rowid >> {ROW_BITS}, bm25(ent, {WEIGHTS['ent']}) AS r "
+        sql = (f"SELECT ent.rowid >> {ROW_BITS} AS doc, bm25(ent, {WEIGHTS['ent']}) AS r "
                f"FROM ent JOIN docs ON docs.id = (ent.rowid >> {ROW_BITS}) "
                f"WHERE {' AND '.join(where)} AND docs.kind = 'entity' ORDER BY r LIMIT ?")
         params.append(int(limit))
-        return [(int(i), float(r)) for i, r in self.conn.execute(sql, params)]
+        # At once (2026-12-22): up to 400 rows one by one took 15 ms alone and ~1 s beside one busy thread.
+        return [(int(i), float(r)) for i, r in rows_at_once(self.conn, "doc, r", sql, params)]
 
     def claims_of(self, doc_id: int) -> list[tuple[str, dict]]:
         """One page's indexed claims in fence order, ``[(text, payload)]``,
@@ -1973,7 +1975,8 @@ class Reader:
         """Every indexed inbox item, at most a few hundred on a real bank.
         ``meta`` holds the served question, kind, subject and ``remind_after``
         (``_index_inbox``), which is everything ``mcp_tools.nudge_visible`` reads."""
-        rows = self.conn.execute("SELECT id, kind, ref, meta FROM docs WHERE kind = 'inbox'")
+        rows = rows_at_once(self.conn, "id, kind, ref, meta",
+                            "SELECT id, kind, ref, meta FROM docs WHERE kind = 'inbox' ORDER BY id")
         return [Doc(int(i), k, r, json.loads(m or "{}")) for i, k, r, m in rows]
 
     def docs_by_ref(self, kinds: tuple[str, ...], refs: list[str]) -> dict[str, Doc]:

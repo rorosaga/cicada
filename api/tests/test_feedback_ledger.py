@@ -244,8 +244,8 @@ def test_stats_by_connection_excludes_feedback_rows(home):
     telemetry.record(telemetry.UsageEvent(kind="resolution", stage="feedback", bank="memory", invocations=0,
                                           billing="free", refs={"item_id": "inbox-001"}))
     # stats is async: stats(memory_path, *, range_, today) (consumption_stats.py:188); rows are {"connection": name, ...}
-    utc_today = datetime.now(timezone.utc).date()  # the ledger's day: UTC, like the routes
-    out = run(stats(Path("/nonexistent"), range_="month", today=utc_today))
+    today = datetime.now().astimezone().date()  # the person's own day, like the routes
+    out = run(stats(Path("/nonexistent"), range_="month", today=today))
     names = [row["connection"] for row in out["by_connection"]]
     assert names == ["anthropic"]
     assert any(row["stage"] == "feedback" for row in out["by_stage"])

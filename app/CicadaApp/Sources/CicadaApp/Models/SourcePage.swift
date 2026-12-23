@@ -143,7 +143,7 @@ enum SourcePageStatus: Equatable {
         }
     }
 
-    /// #561 review — the backend dates by the UTC day (and caps there), so west of UTC in the evening the newest
+    /// #561 review — a backend from before 2026-12-23 dates by the UTC day, so west of UTC in the evening the newest
     /// item's day is already "tomorrow" on the server. Something that came in is never ahead of the person's own today:
     /// the line clamps to the local day, so it reads "last item today", never "Tomorrow".
     static func cameIn(_ day: ISODay, today: ISODay) -> ISODay { min(day, today) }

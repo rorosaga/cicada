@@ -60,12 +60,13 @@ def test_usage_from_response_dict_and_object():
         _hidden_params = {"response_cost": 0.0021}
 
     got = tm.usage_from_response(_Resp())
-    assert got == {"input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 40, "cache_write_tokens": 0, "cost_usd": 0.0021}
+    assert got == {"input_tokens": 100, "output_tokens": 20, "cache_read_tokens": 40, "cache_write_tokens": 0,
+                   "thinking_tokens": None, "cost_usd": 0.0021}
 
     class _DictResp:
         usage = {"prompt_tokens": 3, "completion_tokens": 4, "cost": 0.5}
 
-    assert tm.usage_from_response(_DictResp()) == {"input_tokens": 3, "output_tokens": 4, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.5}
+    assert tm.usage_from_response(_DictResp()) == {"input_tokens": 3, "output_tokens": 4, "cache_read_tokens": 0, "cache_write_tokens": 0, "thinking_tokens": None, "cost_usd": 0.5}
     assert tm.usage_from_response(object())["input_tokens"] == 0
 
 
@@ -153,6 +154,7 @@ def test_malformed_numeric_counters_are_skipped_not_raised(home):
         {"kind": "llm_call", "ts": "2026-08-18T00:00:00.000Z", "invocations": [1, 2]},
         {"kind": "llm_call", "ts": "2026-08-19T00:00:00.000Z", "cache_read_tokens": {"n": 1}},
         {"kind": "llm_call", "ts": "2026-08-20T00:00:00.000Z", "duration_ms": "slow"},
+        {"kind": "llm_call", "ts": "2026-08-21T00:00:00.000Z", "thinking_tokens": "words"},
     ]
     with open(home / "telemetry" / "events-2026-08.jsonl", "a") as fh:
         for shape in bad_shapes:

@@ -77,7 +77,7 @@ def _message_stream(*, model: str, text: str, usage: dict, stop_reason: str = "e
     events += [{"type": "message_delta",
                 "delta": {"stop_reason": stop_reason, "stop_sequence": None, "stop_details": stop_details},
                 "usage": {"output_tokens": usage["output_tokens"],
-                          **({"server_tool_use": usage["server_tool_use"]} if "server_tool_use" in usage else {})}},
+                          **{k: usage[k] for k in ("server_tool_use", "output_tokens_details") if k in usage}}},
                {"type": "message_stop"}]
     return _sse(events)
 
@@ -99,6 +99,8 @@ class StubAnthropic:
     stop_reason: str = "end_turn"
     stop_details: dict | None = None
     search_blocks: list | None = None
+    #: What the API says went to thinking (``output_tokens_details``, only in the final delta); None = it says nothing.
+    thinking_tokens: int | None = None
     refused_models: set = field(default_factory=set)
     stream_error: dict | None = None
     #: The next answer's text arrives, then the transport raises this (a connection cut inside an open stream).
@@ -172,6 +174,8 @@ class StubAnthropic:
             usage |= {"input_tokens": user_tokens, "cache_read_input_tokens": 0,
                       "cache_creation_input_tokens": sys_tokens,
                       "cache_creation": {"ephemeral_5m_input_tokens": 0, "ephemeral_1h_input_tokens": sys_tokens}}
+        if self.thinking_tokens is not None:
+            usage["output_tokens_details"] = {"thinking_tokens": self.thinking_tokens}
         if self.search_blocks:
             usage["server_tool_use"] = {"web_search_requests": 1}
         if marked:

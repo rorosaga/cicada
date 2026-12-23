@@ -480,7 +480,13 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   model is never asked to guess one, so its relayed ids take this server's zone. An id is never
   renamed, so a hook capture minted before 2026-10-22 between local midnight and the UTC one keeps the UTC day; the readers
   that took the day from the id (`ask_sources.said_day`, `benchmarks/hard_questions`) read the episode's `timestamp` in the
-  person's zone instead, and `ask` dates each line by the local day its turn was said. **One reading rule:**
+  person's zone instead, and `ask` dates each line by the local day its turn was said. **What a person counts is in their day too** (2026-12-22:
+  after 20:00 in Caracas Home said nothing was captured today). `episode_ids.own_today` is the one "today"; Sources rows
+  carry `activityDays` beside `activity` (whose keys stay UTC days, for an app from before the field), Usage and
+  Contributors read the ledger through `telemetry.read_own_days` and commits in the same zone, and a source page's
+  days, the phone's and the 7-day session count follow. `episode_ids.zone_tag` is in those ETags. The ledger's files,
+  the daily read limits and stored keys stay on the UTC day: nobody reads them as a day (`test_own_day.py`).
+  **One reading rule:**
   `episode_ids.local_day` reads any stored stamp (naive legacy = this machine's time, `Z`, `+00:00`, a YAML datetime, a
   bare day) as the day it was said in this machine's zone; `ask_sources.local_day` and `change_timeline` call it, and
   Sleep dates every conversation through it (*Dates in the prompts*, below), as do the day `cicada_sources` and recall print

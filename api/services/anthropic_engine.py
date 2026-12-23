@@ -387,12 +387,20 @@ class _Usage:
     cache_write: int = 0
     cache_write_1h: int = 0
     searches: int = 0
+    #: The output that went to thinking, over every turn; ``None`` once any turn did not say.
+    thinking: int | None = None
+    turns: int = 0
     #: The price against a live call's: ``anthropic_batch.PRICE_SHARE`` for an answer a batch gave.
     price_share: float = 1.0
 
     def add(self, usage) -> None:
+        from api.services import telemetry
+
         self.input_tokens += int(getattr(usage, "input_tokens", 0) or 0)
         self.output_tokens += int(getattr(usage, "output_tokens", 0) or 0)
+        said = telemetry.thinking_of(usage)
+        self.thinking = None if said is None or (self.turns and self.thinking is None) else (self.thinking or 0) + said
+        self.turns += 1
         self.cache_read += int(getattr(usage, "cache_read_input_tokens", 0) or 0)
         self.cache_write += int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
         split = getattr(usage, "cache_creation", None)
@@ -436,6 +444,7 @@ def _shim(*, text: str, stop_reason: str | None, served: str, usage: _Usage, sea
             "cache_read_input_tokens": usage.cache_read,
             "cache_creation_input_tokens": usage.cache_write,
             "prompt_tokens_details": {"cached_tokens": usage.cache_read},
+            "completion_tokens_details": {"reasoning_tokens": usage.thinking},
         },
         "_hidden_params": {"response_cost": cost_usd(served, usage)},
     }
