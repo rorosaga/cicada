@@ -29,7 +29,23 @@ line under one, or alone in answer to an agent that asked for a password, in a c
   that text (a mark alone, when it holds a value or a hit or cannot be checked); not being able to read the bank costs only the
   bank-wide half, since every model call would otherwise stop on one bad file. A cold first look (at launch, off the loop) costs about 22 s on 75 MB of talk
   about logins, 12 ms after. **What it does not cover, on purpose:** an agent the person talks to reads the record as
-  stored until they remove it (recall, `cicada_sources`, the sources Ask cites), on their own ask.
+  stored until they remove it (recall, `cicada_sources`, the sources Ask cites), on their own ask, once Sleep has checked it.
+- **What Sleep has not checked reaches no agent either (`sensitive_hold.for_agent`, ruling 125, 2026-12-22).** Until Sleep reads a
+  conversation nobody has told the person what it holds, so the finished answer of every door to an agent passes one
+  function: the stdio server's own run and primer, the tool door (`POST /tools/call`), the remote connector (MCP and
+  `/v1`), the note beside a message or at a session's start, `GET /handshake`, and the command line in an agent's shell
+  (`AGENT_DOORS`). It holds back, by value as above, the confident hits of unchecked conversations alone: `processed` is not
+  true, or an agent or a parser retired it (`processed_by` other than `sleep`). Text, `data` and segments alike, and a value
+  an excerpt cut at either end. The unasked note keeps its stricter bar (`may_volunteer`).
+  **What an agent can still see:** a password or number in a conversation Sleep has read and flagged, shown as written when
+  the agent asks, until the person chooses Remove (ruling 60); and, read or not, an unsure hit such as a password of letters
+  only. The person's app, phone and own terminal always show their words.
+  **With capture's own check (`typed_login`):** a login handed over to an agent is taken out before it is stored, for good, so
+  there is nothing left to hold; a value its narrower bar leaves in is held here until Sleep has read it, whenever Sleep's
+  detector is sure of it. A bank that cannot be read: the text is read by itself, closed; a note not checked
+  before the hook's client stops waiting (`HOLD_NOTE_BY_S`) is not sent. Whether a token is common is asked of the word index, so no answer waits for
+  the bank to be read. `test_agent_hold` sweeps every tool at each door with an unread and a read conversation, and fails
+  on a new caller of a tool body that is not a named door.
 - **Stage 1's own send** (`sensitive_flags.Guard`, shared with the quick read) records what the read holds and masks the
   same values by offset, so a confident hit reaches the model as `[held back: <kind>]` on the chunk's copy only: `content`,
   its `revision` and every span stay on the stored body. An unsure one is read.

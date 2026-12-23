@@ -199,11 +199,12 @@ work, update both.
   **Slice 3 (ruling 75, owner 2026-11-23):** a newer file of the same meeting (same `YYYY-MM-DD HHMM`) revises its one
   episode; a page, alias, held claim or question only the removed text supported follows (archived undoably, dropped,
   withdrawn), nothing past independent support; a deleted source keeps what it taught, marked; the run says what changed (`revision_cascade`).
-- **What may be sensitive (G235, ruling 60):** found with no model before an engine reads it (`sensitive_text`: offsets and a
+- **What may be sensitive (G235, rulings 60 and 125):** found with no model before an engine reads it (`sensitive_text`: offsets and a
   kind, never a value nor a hash of one); a confident hit is held back as a typed mark, the stored body untouched, an unsure
   one reported; a page never repeats either. **One door:** by value, inside `providers.resolve_llm_fn`, so no engine Cicada
   runs reads it, on any job (`sensitive_hold`); an agent the person talks to reads
-  the record as stored until they remove it. One review, one row per conversation, the person's alone. Remove (`sensitive_purge`)
+  the record as stored until they remove it, but only once Sleep has checked it: before that every agent door holds the
+  same confident values back (`sensitive_hold.for_agent`, `AGENT_DOORS`, 2026-12-22). One review, one row per conversation, the person's alone. Remove (`sensitive_purge`)
   commits the older version first; git history is never rewritten, and the copy says so. **A wrong alarm never rewrites something unrelated:** only a confident, distinctive value rare in the bank
   travels; a token more than three other conversations hold is not masked by value either (`capture-and-sleep.md`).
 - **Entity promotion:** a first mention stays in the index; a page needs 2+ conversations, >3 exchanges with the person's
