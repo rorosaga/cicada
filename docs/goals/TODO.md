@@ -1868,7 +1868,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 57 | Capture for apps without hooks defaults to the tool their model calls as they talk | In force |
 | 58 | Exports are one-time | In force |
 | 59 | One click may open the connector's own port to the internet | In force |
-| 60 | A confident sensitive hit is held back from the engine; an unsure one is reported | In force |
+| 60 | A confident sensitive hit is held back from the engine; an unsure one is reported | In force; amended by 125 |
 | 61 | A chat can change a book's status, and books have covers | In force; amended by 71 |
 | 62 | A save with no reason gets a lean pass: indexed, findable, read once when the person talks about it | Withdrawn by 80 |
 | 63 | A Claude key is served by Anthropic's own SDK, and the next provider's SDK slots in the same way | In force |
@@ -1934,6 +1934,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 | 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
+| 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
 
 ### The rulings
 
@@ -5863,6 +5864,17 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     `why != "plan"`); each is a one-line change, costed in G237. Changed-source reads need no engine at all (`source_refresh`).
     **Not yet proved:** no call has reached the real API; G237 names the one small run that does. **Revisit** if that run
     differs from the plan's own spread on pages, claims or spans, or if the first real 429 does not read as designed.
+125. **A likely secret Sleep has not checked yet reaches no agent (owner, 2026-12-23, via main and the orchestrator; G235;
+    amends ruling 60's "An agent the person talks to reads the record as stored until they remove it").** Shown this change
+    with the recommendation to take it, among the work waiting on him, the owner said yes to all of it: *"make sure to merge
+    everything"*. Ruling 60 rests on the person having been told what a conversation holds, and until Sleep reads it nobody
+    has told them. So until then every door to an agent (`sensitive_hold.AGENT_DOORS`: the MCP server, the tool door, the
+    remote connector, the note beside a message, the handshake, the command line in an agent's shell) holds back that
+    conversation's confident values as `[held back: <kind>]`, as an engine reads them. **Unchanged:** once Sleep has checked
+    it, an agent reads the record as stored until the person chooses Remove; an unsure hit is read, checked or not; the
+    person's own app, phone and terminal show their words; the stored body is never touched. A new door goes through
+    `for_agent` or `test_agent_hold` fails. **Revisit** if an agent is often refused a value the person wanted it to have.
+
 60. **A confident sensitive hit is held back from the engine; an unsure one is reported (owner 2026-11-04, G235).** Asked
     "hold back confident hits and only report unsure ones", the owner: "Yes hold them back." Before any engine read,
     `sensitive_text` finds likely credentials, card and bank numbers and ID numbers with no model. Confident
