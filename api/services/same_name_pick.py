@@ -62,13 +62,26 @@ def bank_lookup(memory_path) -> Lookup:
 
 
 def candidates(fm: dict, lookup: Lookup) -> list[tuple[str, dict]]:
-    """``[(id, frontmatter)]`` — the stored candidates still on disk and not dropped, in the stored order."""
+    """``[(id, frontmatter)]`` — the stored candidates still on disk and not faded (archived, dropped), in the stored order.
+    When archived ones are all that is left, the one the question's yes acts on: a page nobody sees is never one of
+    several answers."""
+    from api.services import which_one
+
     out: list[tuple[str, dict]] = []
     for pid in dict.fromkeys(_stored(fm)):
         page = lookup(pid)
         if page is not None and str(page.get("status") or "") != "dropped":
             out.append((pid, page))
-    return out
+    live = [(pid, page) for pid, page in out if not which_one.faded(page)]
+    if live or not out:
+        return live
+    hint = str((fm or {}).get("merge_target_hint") or "")
+    return [next((row for row in out if row[0] == hint), out[0])]
+
+
+def offered(fm: dict, lookup: Lookup) -> list[str]:
+    """The ids of :func:`candidates`: what every surface that names the pages of a question lists, never the stored list."""
+    return [pid for pid, _page in candidates(fm, lookup)]
 
 
 def _name(fm: dict) -> str:

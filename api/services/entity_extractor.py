@@ -31,7 +31,7 @@ def __getattr__(name: str):
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 from api.config import Settings
-from api.services import (act_object, agent_labels, coined_names, meeting_speakers, note_conversation, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
+from api.services import (training_record, act_object, agent_labels, coined_names, meeting_speakers, note_conversation, authorship, book_marks, contact_identity, turn_signals, correspondents, decay_policy, engine_errors, entity_types, episode_time,
                           episode_revision, evidence, fact_policy, grouped_save_read, participation, phone_numbers, project_birth, promotion, saved_reading, section_provenance,
                           sensitive_flags, source_dates)
 from api.services.json_parse import parse_json_object
@@ -77,7 +77,8 @@ Output valid JSON with this exact structure:
       "fact_class": "evergreen|durable|active|volatile   (always; see FACT CLASS below)",
       "starts": "YYYY-MM-DD   (optional; see STARTS below)",
       "ends": "YYYY-MM-DD   (optional; see ENDS below)",
-      "at": "Organisation Name   (optional; reports to / managed by / manages only; see AT below)"
+      "at": "Organisation Name   (optional; reports to / managed by / manages only; see AT below)",
+      "replaces": "what this took the place of, or null   (always; see REPLACES below)"
     }
   ],
   "values": [
@@ -86,7 +87,8 @@ Output valid JSON with this exact structure:
       "attribute": "what is measured, in a few plain words",
       "value": "the value as stated",
       "evidence_quote": "the exact words from the transcript that state the value (verbatim, at most 240 characters)",
-      "fact_class": "evergreen|durable|active|volatile   (always; see FACT CLASS below)"
+      "fact_class": "evergreen|durable|active|volatile   (always; see FACT CLASS below)",
+      "replaces": "what this took the place of, or null   (always; see REPLACES below)"
     }
   ]
 }
@@ -122,6 +124,9 @@ KEY FACTS (## Key Facts): facts about the thing worth remembering:
 - Write each fact about the thing, not about the conversation: never "the assistant suggested /
   said / recommended / explained …", "was described as …", "was mentioned / discussed in a
   conversation", "the user asked about …".
+- A question or a request is not a fact, whoever makes it and in any wording or language ("asked about", "asked
+  whether", "asked for", "wanted to know", "looked up"): the conversation holds it. Write what it shows when the words
+  say so (what they want, prefer, own, decided, plan or are working on); otherwise write nothing.
 - WHO DID IT. What the user did, decided, has or plans comes only from the user's own lines, or from a
   record the conversation shows (a confirmation, a receipt, an order or booking number). An assistant's
   explanation, suggestion or instruction ("the link is for registering", "register soon") is never
@@ -380,6 +385,14 @@ EXTRACTION GUIDELINES:
   company).
   Omit it when the conversation does not say where. Write the user's own working relationships from the user's
   side, the user as the source: "<user> reports to <manager>", never "<manager> manages <user>".
+- REPLACES (always, on every relationship and every values[] entry; null when it replaced nothing, which is most of them):
+  ask of each fact, do the words say this CHANGED, so that something else played this part before and no longer does?
+  "it keeps its data in X now", "it runs on X these days", "we moved the hosting to X", "X leads it since this week",
+  "they meet at X by now", said in any language and whether or not the old thing is named. Then write what it took the
+  place of in a few words: the old thing when the conversation names it, else the part it plays ("where the data is
+  kept", "who leads the design", "where they meet"). The label stays what is true now, and the evidence quote is the
+  passage that says it changed. Null when the words only add something (also, a second one, another day), and when the
+  change is planned, wondered about, for a while or for one occasion.
 - EVIDENCE QUOTE (required on every relationship): copy the shortest passage of the transcript,
   VERBATIM and at most 240 characters, that states this relationship: the sentence the user or
   assistant actually wrote, not your paraphrase. If the relationship is your own inference across
@@ -635,7 +648,10 @@ def agent_session_note(episode: dict) -> str | None:
     from api.services.episode_title import PRODUCT
 
     name = PRODUCT.get(harness, harness)
-    return (f'[Source: a {name} session. Lines starting "user:" are the person\'s own messages; lines starting '
+    peers = ('Lines starting "peer:" are messages another AI agent typed into this session: that agent\'s words, never '
+             'the person\'s, and its "I" is the agent. ') if isinstance(
+                 authorship.of_episode(episode), evidence.AgentTurns) else ""
+    return (f'[Source: a {name} session. {peers}Lines starting "user:" are the person\'s own messages; lines starting '
             f'"assistant:" are {name}, an AI agent working for the person in their tools. What {name} says it did '
             f"(filled in a form, wrote or sent something, booked) is {name}'s act, never the person's; a step it left "
             "to the person (submit, send, pay, confirm) is not done.]\n\n")
@@ -1053,18 +1069,19 @@ async def _extract_chunk(
             # Stage 1's answer is what this call parses: it states it (the engines force it only for a caller that does)
             shape=stage if stage in engine_schemas.SHAPES else None,
         )
-        response = await llm_fn(
-            messages=[
-                {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT + owner_block(owner)},
-                # Cicada's notes first (the gap, then the date — G194 A1), the conversation last. The model sees
-                # this message only; evidence is verified against the stored body, so offsets never move.
-                {"role": "user", "content": (gap_note or "") + (date_note or "") + (source_note or "")
-                 + ((MEMORY_SOURCE_NOTE + chunk) if source == "claude_memory" else chunk)},
-            ],
-            response_format={"type": "json_object"},
-            extra_body=EXTRACTION_EXTRA_BODY,
-            timeout=EXTRACTION_TIMEOUT_S,
-        )
+        with training_record.about(episodes=[ep_id]):
+            response = await llm_fn(
+                messages=[
+                    {"role": "system", "content": EXTRACTION_SYSTEM_PROMPT + owner_block(owner)},
+                    # Cicada's notes first (the gap, then the date — G194 A1), the conversation last. The model sees
+                    # this message only; evidence is verified against the stored body, so offsets never move.
+                    {"role": "user", "content": (gap_note or "") + (date_note or "") + (source_note or "")
+                     + ((MEMORY_SOURCE_NOTE + chunk) if source == "claude_memory" else chunk)},
+                ],
+                response_format={"type": "json_object"},
+                extra_body=EXTRACTION_EXTRA_BODY,
+                timeout=EXTRACTION_TIMEOUT_S,
+            )
         raw = response.choices[0].message.content
         return _parse_json_lenient(raw)
     except engine_errors.EngineRefused:
@@ -1280,7 +1297,8 @@ async def extract(
                 return grouped_save_read.Outcome(skipped="cancel")
             if stop_check is not None and stop_check():
                 return grouped_save_read.Outcome(skipped="stop")
-            aligned = await _extract_group([text for _i, text in members], settings, owner=owner, stage=stage)
+            with training_record.about(episodes=[str(episodes[i].get("id") or "") for i, _t in members]):
+                aligned = await _extract_group([text for _i, text in members], settings, owner=owner, stage=stage)
         if aligned is None:
             logger.info(f"  grouped read of {len(members)} saves did not line up: reading each alone")
             return grouped_save_read.Outcome()
@@ -1375,8 +1393,15 @@ async def extract(
         # G110 gate B2: blank the episode's own gap range on the WHOLE body, then slice.
         gaps = tuple(episode.get("gaps") or ())
         masked = evidence.mask_gaps(content, gaps)
+        # `who_typed`: a turn another agent typed is shown under its own word, as long as "user", so offsets hold.
+        masked = evidence.relabel_agent_turns(masked, authorship.of_episode(episode))
         if book:
             masked = book_marks.mask_status(masked)   # already records: Stage 1 never restates them
+        if saved_reading.applies(episode):
+            # G245 (2026-12-21): the folder a save sits in is filing, whoever named it (his folders were made by an agent he
+            # asked). A name is no word of the post's and none of his, so the model never sees one; a folder's reason is
+            # his, and is read as his (`saved_why`).
+            masked = evidence.mask_labels(masked)
         # G235: what these windows hold that is likely sensitive, found with no model before any is sent. Ruling 60: the
         # engine reads a typed mark where a confident hit was; the stored body and every offset stay as they are.
         guard = sensitive_flags.Guard.of(episode, spans)
@@ -1604,7 +1629,8 @@ async def extract(
                         aliases = entity.get("aliases") if isinstance(entity.get("aliases"), list) else []
                         names = [entity.get("name"), *aliases]
                         kept = [f for f in facts
-                                if not (isinstance(f, str) and fact_policy.about_the_conversation(f, names))]
+                                if not (isinstance(f, str) and (fact_policy.about_the_conversation(f, names)
+                                                                or fact_policy.only_a_question(f)))]
                         narration += len(facts) - len(kept)
                         entity["key_facts"] = kept
                     entity["mention_exchanges"], entity["named_by_person"] = promotion.measure(entity, units)
@@ -1872,7 +1898,7 @@ def entities_to_claims(
     ``name_to_id``, so a claim lands on the page its edge does. Without it the
     id is ``sanitize_id(name)`` — the pre-PJ-0 key every hermetic caller keeps.
     """
-    from api.services import predicates
+    from api.services import predicates, replaced_relations
     from api.services.claims import Claim, Evidence, clean_reactions
     from api.services.id_utils import sanitize_id
 
@@ -1923,8 +1949,13 @@ def entities_to_claims(
                     # An ending ("left") and a past state ("worked at") alike are history dated the day it ended, when
                     # that day is said (owner 2026-12-03: an imported past job was dated the day of the import).
                     valid_from = ends
-                elif hit is None and (not valid_from or ends >= valid_from):
+                elif not valid_from or ends >= valid_from:
                     expected_end = ends
+                elif not starts:
+                    # Already over when it was said, whatever its verb ("works at Acme, until August 2024" on a CV,
+                    # 2026-12-22): history dated the day it ended, as a past tense is. Stage 3 closes it
+                    # (`claim_reconciler._place_over`). A start after the end is no period: neither day is kept.
+                    valid_from = expected_end = ends
             cid = _emit_claim_id(subject, predicate, obj, valid_from)
             rel_evidence = [
                 Evidence.from_dict(e) for e in (rel.get("evidence") or []) if isinstance(e, dict)
@@ -1939,6 +1970,8 @@ def entities_to_claims(
                     if ev not in first.evidence:
                         first.evidence.append(ev)
                 first.reactions = clean_reactions(first.reactions + list(rel.get("reactions") or []))
+                if hit is None:
+                    setattr(first, "replaces", replaced_relations.replaces(first) or replaced_relations.note_of(rel))
                 if first.observer != observer:
                     if cid in from_saves and extraction.get(SAVED_KEY) and observer.startswith("external:"):
                         # Two authors state one fact (two saved posts, G246): it stays the first author's with both
@@ -1976,6 +2009,8 @@ def entities_to_claims(
             )
             # The pre-normalization label (for the Stage-3 normalization audit).
             setattr(claim, "predicate_raw", raw_label)
+            # G289: the words say this took something's place; carried to `replaced_relations.plan`, never stored.
+            setattr(claim, "replaces", "" if hit is not None else replaced_relations.note_of(rel))
             at = str(rel.get("at", "") or "").strip()
             if at and depends_on(predicate):
                 # W7: the organisation a working relationship belongs to — Stage 3 ties it to that job's claim.
@@ -1989,6 +2024,7 @@ def entities_to_claims(
             if claim is None:
                 continue
             claim.session_ids = list(sessions)
+            setattr(claim, "replaces", replaced_relations.note_of(value))
             if claim.id in by_id:
                 first = by_id[claim.id]
                 for ev in claim.evidence:

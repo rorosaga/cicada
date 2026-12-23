@@ -12,7 +12,22 @@ final class HomeFiguresTests: XCTestCase {
                        activity: ["2026-09-23": n, "2026-09-22": y].filter { $0.value > 0 })
     }
 
-    func testTodaySumsOnlyTodaysUTCBucketAndNamesTheTopThree() {
+    /// 2026-12-22: after 20:00 in Caracas Home said "Nothing captured yet today", because it asked for the UTC day.
+    func testTodayIsThePersonsOwnDayOnBothSidesOfTheUTCMidnight() throws {
+        for (zone, now, day, utcDay) in [("America/Caracas", "2026-12-23T01:00:00Z", "2026-12-22", "2026-12-23"),
+                                         ("Europe/Madrid", "2026-07-14T23:00:00Z", "2026-07-15", "2026-07-14")] {
+            let at = try XCTUnwrap(ISO8601DateFormatter().date(from: now)), tz = try XCTUnwrap(TimeZone(identifier: zone))
+            let body: [String: Any] = ["id": "telegram", "label": "Telegram", "kind": "messaging",
+                                       "activity": [utcDay: 9], "activityDays": [day: 4, utcDay: 7]]
+            let row = try JSONDecoder().decode(SourceOverview.self, from: JSONSerialization.data(withJSONObject: body))
+            XCTAssertEqual(HomeFigures.today([row], today: at, timeZone: tz).captured, 4, zone)
+            let old = SourceOverview(id: "telegram", label: "Telegram", kind: .messaging, activity: [utcDay: 9])
+            XCTAssertEqual(HomeFigures.today([old], today: at, timeZone: tz).captured, 9,
+                           "a backend from before the field still counts by the UTC day")
+        }
+    }
+
+    func testTodaySumsOnlyTodaysBucketAndNamesTheTopThree() {
         let t = HomeFigures.today([
             row("harness:claude-code", "Claude Code", mark: "claude-code", today: 6, yesterday: 40),
             row("chrome-bookmarks", "Chrome", mark: "chrome-bookmark", today: 5),
@@ -75,11 +90,11 @@ final class HomeFiguresTests: XCTestCase {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-10-14T12:00:00Z"))
         XCTAssertEqual(HomeFigures.lastReadLine(try entry("s1", created: 9, updated: 1_024), now: now, locale: en,
                                                 calendar: Self.calendar("UTC")),
-                       "Sep 22 · 9 new · 1,024 updated")
+                       "Sep 22nd · 9 new · 1,024 updated")
         XCTAssertEqual(HomeFigures.lastReadLine(try entry("s2", updated: 3), now: now, locale: en,
-                                                calendar: Self.calendar("UTC")), "Sep 22 · 3 updated")
+                                                calendar: Self.calendar("UTC")), "Sep 22nd · 3 updated")
         XCTAssertEqual(HomeFigures.lastReadLine(try entry("s3"), now: now, locale: en, calendar: Self.calendar("UTC")),
-                       "Sep 22 · nothing changed")
+                       "Sep 22nd · nothing changed")
     }
 
     private static func calendar(_ zone: String) -> Calendar {

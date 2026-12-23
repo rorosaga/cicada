@@ -182,8 +182,8 @@ final class KeepAsPageTests: XCTestCase {
         XCTAssertTrue(line!.contains("4,830 saved posts now show under their lists"), line!)
         XCTAssertTrue(line!.contains("since"), line!)
         XCTAssertTrue(line!.hasSuffix("Open one to keep it as a page."), line!)
-        XCTAssertEqual(Copy.Keep.moved(1, since: "24 Nov", locale: en),
-                       "1 saved post now shows under its list (since 24 Nov). Open it to keep it as a page.")
+        XCTAssertEqual(Copy.Keep.moved(1, since: "Nov 24th", locale: en),
+                       "1 saved post now shows under its list (since Nov 24th). Open it to keep it as a page.")
     }
 
     func testTheLineGoesAfterAMonthOrAtGotItAndEachMemoryKeepsItsOwn() {
@@ -200,7 +200,7 @@ final class KeepAsPageTests: XCTestCase {
     }
 
     func testTheLineNamesNoInternalWordAndNoProvider() {
-        let line = Copy.Keep.moved(4812, since: "24 Nov", locale: en)
+        let line = Copy.Keep.moved(4812, since: "Nov 24th", locale: en)
         for word in ["Sleep", "episode", "stamp", "claim", "G246", "ruling", "node", "graph"] {
             XCTAssertFalse(line.contains(word), "\(line) names \(word)")
         }

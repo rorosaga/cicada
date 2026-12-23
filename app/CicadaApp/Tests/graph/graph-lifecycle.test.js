@@ -5,7 +5,7 @@
 const assert = require("assert");
 const { loadGraph, synthetic, SIZES } = require("./graph-physics-harness");
 
-function setup({ pending = false } = {}) {
+function setup() {
     const env = loadGraph();
     const { sandbox, get, call } = env;
     const frames = [];
@@ -15,7 +15,6 @@ function setup({ pending = false } = {}) {
     sandbox.setTimeout = (fn, ms) => { timers.push({ fn, ms }); return timers.length; };
     sandbox.clearTimeout = () => { timers.length = 0; };
     const graph = synthetic(SIZES.small);
-    if (pending) graph.nodes[0].hasPending = true;
     call("updateGraph", graph);
     const sim = get("simulation");
     sim.stop(); sim.tick(160); sim.alpha(0);
@@ -38,43 +37,12 @@ function check(label, fn) {
     try { fn(); console.log("PASS " + label); } catch (e) { failures++; console.log("FAIL " + label + "\n  " + e.message); }
 }
 
-// ---- A07: settle, pending, off-screen pending ----
+// ---- A07: settle ----
 
-check("a settled graph with no pending item draws once and schedules nothing", () => {
+check("a settled graph draws once and schedules nothing, whatever waits on a page (ruling 120: no ring)", () => {
     const t = setup();
-    t.call("scheduleRedraw");
-    assert.strictEqual(t.drain(), 1);
-    assert.strictEqual(t.frames.length, 0);
-    assert.strictEqual(t.timers.length, 0);
-});
-
-check("an on-screen pending pulse runs on a bounded timer, not every display frame", () => {
-    const t = setup({ pending: true });
+    t.get("visibleNodes")[0].hasPending = true;
     t.centerOn("h0");
-    t.call("scheduleRedraw");
-    assert.strictEqual(t.drain(), 1);
-    assert.strictEqual(t.frames.length, 0, "no back-to-back animation frame for a pulse at alpha 0");
-    assert.strictEqual(t.timers.length, 1, "one pulse timer");
-    assert.ok(t.timers[0].ms >= 1000 / 31, `pulse cadence capped near 30 fps (got ${t.timers[0].ms} ms)`);
-    t.timers.shift().fn();
-    assert.strictEqual(t.drain(), 1, "the timer asks for exactly one frame");
-});
-
-check("the pulse phase follows elapsed time, not the frame count", () => {
-    const t = setup({ pending: true });
-    t.centerOn("h0");
-    t.clock.now = 0;
-    t.call("scheduleRedraw"); t.drain();
-    const p0 = t.get("pulsePhase");
-    t.clock.now = 500;
-    t.timers.shift().fn(); t.drain();
-    const p1 = t.get("pulsePhase");
-    assert.ok(Math.abs((p1 - p0) - 0.48) < 1e-9, `0.5 s advances the ~1 s pulse by ~0.48 (got ${p1 - p0})`);
-});
-
-check("a pending node off screen stops the loop after one frame", () => {
-    const t = setup({ pending: true });
-    t.moveAway();
     t.call("scheduleRedraw");
     assert.strictEqual(t.drain(), 1);
     assert.strictEqual(t.frames.length, 0);
@@ -83,8 +51,8 @@ check("a pending node off screen stops the loop after one frame", () => {
 
 // ---- A07: suspend and resume ----
 
-check("an inactive graph cancels queued frames and pulse timers and draws nothing", () => {
-    const t = setup({ pending: true });
+check("an inactive graph cancels queued frames and draws nothing", () => {
+    const t = setup();
     t.centerOn("h0");
     t.call("scheduleRedraw");
     t.call("setGraphActive", false);
@@ -201,16 +169,6 @@ check("a cancelled drag keeps a node that focus mode froze pinned", () => {
     assert.strictEqual(t.get("draggingNode"), null);
     assert.strictEqual(node.fx, 12);
     assert.strictEqual(node.fy, 34);
-});
-
-check("a pan that brings a pending node on screen restarts the pulse", () => {
-    const t = setup({ pending: true });
-    t.moveAway();
-    t.call("scheduleRedraw"); t.drain();
-    assert.strictEqual(t.timers.length, 0);
-    t.centerOn("h0");
-    t.call("scheduleRedraw"); t.drain();   // what the zoom handler does on every pan
-    assert.strictEqual(t.timers.length, 1);
 });
 
 check("a startSimulation while inactive never leaves the real d3 timer running", () => {

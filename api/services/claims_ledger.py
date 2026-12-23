@@ -20,8 +20,8 @@ first, tracked by git like the page. The split is invisible above ``markdown_par
   leaves every ledger line as it is. Nothing is matched by id: ids come from the fact, so a withdrawn or expired claim
   and its restatement share one, and both are the record. When the fence is over the budget, its oldest lines
   (closed ones first, then a log's — :func:`_spill_order`) move into the ledger until it is under :data:`SPILL_TO`,
-  so a page spills in steps. :func:`remove` (a merged-away page) and :func:`move` (a renamed page) take a ledger
-  away, both after or with its claims.
+  so a page spills in steps. ``page_ledgers.remove`` (a merged-away page) and :func:`move` (a renamed page) take a
+  ledger away, both after or with its claims.
 * The page's frontmatter stamp ``claims_ledger: {claims: N, hash: <12 hex>}`` is rewritten with every ledger write,
   so the page's bytes change whenever its ledger does (every cache keyed on the page's mtime, size or hash sees it),
   and a raw reader — `cicada_recall_detail`, the Source view — can say the ledger is there. It is a pointer, not a
@@ -32,7 +32,7 @@ between the two leaves a claim in both files — the same bytes, which :func:`fo
 its new one — never in neither.
 
 Git: a page and its ledger are one unit. ``git_service`` adds the ledger to every commit and checkout that names its
-page (:func:`with_ledgers`); a dedup merge's footprint names it too.
+page (``page_ledgers``, with its facts ledger); a dedup merge's footprint names it too.
 """
 from __future__ import annotations
 
@@ -188,7 +188,7 @@ def fold(page, frontmatter: dict, body: str) -> str:
     folded = merged(body, ledger)
     if folded is not body:
         stamp = frontmatter.get(STAMP)
-        frontmatter[STAMP] = {**(stamp if isinstance(stamp, dict) else {}), READ: _stamp(ledger)[0]["hash"]}
+        frontmatter[STAMP] = {**(stamp if isinstance(stamp, dict) else {}), READ: stamp_of(ledger)[0]["hash"]}
     return folded
 
 
@@ -235,7 +235,7 @@ def _spill_order(lines: list[str]) -> list[tuple]:
     return keys
 
 
-def _stamp(lines: list[str]) -> tuple[dict, bytes]:
+def stamp_of(lines: list[str]) -> tuple[dict, bytes]:
     data = ("\n".join(lines) + "\n").encode("utf-8")
     return {"claims": len(lines), "hash": hashlib.sha256(data).hexdigest()[:12]}, data
 
@@ -257,7 +257,7 @@ def split(page, frontmatter: dict, body: str) -> tuple[dict, str, bytes | None]:
     old = read_lines(ledger_path) if has_ledger else []
     if fence is None:   # an unreadable fence is written as given; the ledger and its stamp stay as they are
         if old:
-            frontmatter[STAMP] = _stamp(old)[0]
+            frontmatter[STAMP] = stamp_of(old)[0]
         return frontmatter, body, None
     # The ledger lines the body carries back byte for byte stay in the ledger, where they are.
     in_body = Counter(fence)
@@ -280,7 +280,7 @@ def split(page, frontmatter: dict, body: str) -> tuple[dict, str, bytes | None]:
     # ledger changed since — knows nothing of those lines: they stay as they are. Never matched by id: a withdrawn
     # claim and its restatement share one, and both are the record.
     read = (frontmatter.get(STAMP) or {}).get(READ) if isinstance(frontmatter.get(STAMP), dict) else None
-    whole_set = bool(old) and read == _stamp(old)[0]["hash"]
+    whole_set = bool(old) and read == stamp_of(old)[0]["hash"]
     ledger = [line for line, kept in zip(old, carried) if kept] if whole_set else list(old)
     size = sum(len(line) + 1 for line in stay)
     if size > FENCE_MAX_CHARS:
@@ -301,7 +301,7 @@ def split(page, frontmatter: dict, body: str) -> tuple[dict, str, bytes | None]:
     if not ledger:
         frontmatter.pop(STAMP, None)
         return frontmatter, body, None
-    frontmatter[STAMP], data = _stamp(ledger)
+    frontmatter[STAMP], data = stamp_of(ledger)
     new_body = _with_fence(body, match, stay)
     return frontmatter, new_body, (None if ledger == old else data)
 
@@ -324,39 +324,12 @@ def write_plan(page, data: bytes) -> tuple[bytes | None, bytes | None]:
         if added[line] > 0:
             added[line] -= 1
             staging.append(line)
-    return _stamp(staging)[1], data
+    return stamp_of(staging)[1], data
 
 
 def ledger_lines(page) -> list[str]:
     """The ledger's lines as stored (oldest first), for a raw reader that shows them after the page."""
     return read_lines(path_for(page))
-
-
-def with_ledgers(memory_path, rels, *, existing_only: bool = False) -> list[str]:
-    """``rels`` with each page's ledger after it: always when it exists on disk; otherwise only when
-    ``existing_only`` is false (a commit records its removal, a footprint its absence)."""
-    out: list[str] = []
-    for rel in rels:
-        out.append(rel)
-        companion = rel_for(rel)
-        if companion and (not existing_only or (Path(memory_path) / companion).exists()):
-            out.append(companion)
-    return list(dict.fromkeys(out))
-
-
-def remove(page) -> bool:
-    """Delete a page's ledger, after its claims went elsewhere (a merged-away page). ``True`` when one was there. Inside
-    a Sleep settle the removal is reported (`settle_guard`): a settle that fails puts the ledger back with its page."""
-    from api.services import settle_guard
-
-    ledger = path_for(page)
-    settle_guard.writing(ledger)
-    try:
-        os.unlink(ledger)
-    except FileNotFoundError:
-        return False
-    settle_guard.wrote(ledger, None)
-    return True
 
 
 def move(src, dst) -> bool:

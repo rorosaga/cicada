@@ -41,10 +41,11 @@ list is what a reviewer checks:
 |---|---|---|
 | Changed | `make test-changed` | **0 failures** in what it chose; a branch's own selection, so no fixed count (`--explain`) |
 | Crucial tier | `make test-crucial` | **0 failures** — 247 backend tests in ~16 s, 47 Swift tests in ~4 s (+ build), 2026-10-19 |
-| Dev CI | `.github/workflows/dev-ci.yml` (`make test-crucial-backend`, then the whole backend suite in six shards, on `ubuntu-latest`) | **0 failures** — crucial ~2 min; whole suite 16,500+ tests, slowest shard ~9 min with the venv, 2026-11-06. `swift-lint` takes 4-7 min on a PR, so a PR waits ~2 min longer than before |
+| Dev CI | `.github/workflows/dev-ci.yml` (`make test-crucial-backend`, then the whole backend suite in six shards, on `ubuntu-latest`) | **0 failures** — crucial ~2 min; whole suite 16,500+ tests, slowest shard ~9 min with the venv, 2026-11-06. The same whole suite before a merge, off the owner's Mac: push the commit to `full/<name>`, read that run, delete the branch (2026-12-21). A run there is the shards without the crucial jobs, which they hold, and a newer push to the branch cancels it (2026-12-22). `swift-lint` (the Lint tests, then the Swift crucial tier) takes ~8-10 min on a PR, 2026-12-21 |
 | Bench tier | `make test-bench` | 12 tests, ~50 s, 2026-10-19: **1 known failure**, `test_projects_bench.py` (the 2,500-page project list's p95 is ~230 ms against its 80 ms budget; it was an unrun `CICADA_BENCH=1` opt-in until the marker). Run on a quiet machine. Every budget is CPU time with the wall under 4×, timed with the heap frozen out of the collector (`api/tests/_bench.py`: `measure`, `Timer`, `frozen`), so it holds inside the full suite too (2026-10-29) |
 | Backend | `api/.venv/bin/python -m pytest api/tests -q -p no:cacheprovider` | October 5 audit on `4264e297`: 6,016 passed, **1 known G185 failure**, 1 skipped; rerun for the change |
 | App | `cd app/CicadaApp && swift test` | **0 failures** |
+| App, off the owner's Mac | `.github/workflows/swift-suite.yml`: push the commit to `swift/<name>`, only when `app/` changed, read that run, delete the branch | **0 failures** in ~15 min, 2026-12-22. It leaves out the few a hosted runner can't judge (scrolling, pixels, stopwatch budgets, the Mac's own appearance; named in the file): run those on a Mac before a release |
 | Graph (JS) | `node --test app/CicadaApp/Tests/graph/*.test.js` | **0 failures.** Pass the glob, not the directory — a bare directory arg fails with a bare "test failed". |
 
 **A checkout without its own `api/.venv` fails four tests by design (2026-10-22).** A scratch worktree run with the
@@ -138,17 +139,17 @@ Sleep cycle (Claude plan, haiku), the CLI and a second copy of the app (a per-ru
 feature with its recipe. `--checkout <path>` runs another worktree's branch. Use it instead of driving the person's
 app or backend.
 
-**PRs wait on the quick checks only (owner 2026-11-09):** "cut down on useless tests … simple things take so long now". `backend-shard` runs on a push to `dev` only; a PR waits on the crucial tier (which holds the route inventories and the rails) and `swift-lint`. A red `dev` push is fixed by the next PR. **The whole suite on CI (2026-11-06).** A merge of two PRs put an `UnboundLocalError` on `dev` that 27 tests could see, and
+**PRs wait on the quick checks only (owner 2026-11-09):** "cut down on useless tests … simple things take so long now". `backend-shard` runs on a push to `dev` only; a PR waits on the crucial tier (which holds the route inventories and the rails), the graph's script tests (`graph-scripts`, on a push too) and `swift-lint`, which since 2026-12-21 also runs the app's crucial tier (`make test-crucial-swift`, ~30 s on the build the lint tests made; a test the hosted Mac cannot run would be set aside by name and reason, and none needs it). When `dev` is red nothing else merges until one named owner has fixed or reverted it (2026-12-22: one break stayed on `dev` through five merges). **Before every push** `scripts/dev/pre-push` runs the tests that keep a list (writing routes, rulings, provenance writers, ..., and the name guard's read of the area docs): ~10 s for docs, ~20 s for code; `make test-changed` or `make hooks` installs it once for a clone and its worktrees. **The whole suite on CI (2026-11-06).** A merge of two PRs put an `UnboundLocalError` on `dev` that 27 tests could see, and
 no CI job ran any of them. `backend-shard` now runs every backend test file except the `bench` budgets, on every push and PR,
 split by `api/tests/_ci_shard.py`. The shard split is by file size, a cheap guess at time. Selecting tests by what a PR changed
 was tried and dropped: on the last 40 merges it ran a median of ~80 of 830 files and still couldn't see two PRs' interaction;
-`swift-lint`'s 4-7 minutes would have capped what it saved. The Mac stays the only place the Swift suite, the `bench` tier and the tests that need `sips` or
+`swift-lint`'s 4-7 minutes would have capped what it saved. The Mac stays the only place the whole Swift suite, the `bench` tier and the tests that need `sips` or
 the Mac's `openssl` run (skipped on Linux, each with its reason). A test that leaves a process-wide switch off is now undone by `conftest`'s
 `_off_switches_stay_in_their_test`. **CI on `dev` (2026-10-22).** `.github/workflows/dev-ci.yml` runs the backend half of the crucial tier on every push to
 `dev` and every PR into it: `ubuntu-latest`, Python 3.12.11 (the version `api/.venv` runs), `uv sync --frozen` from
 `api/uv.lock`, then `make test-crucial-backend`; actions pinned to commit SHAs (Node 24 releases), checkout without
-persisted credentials, 20-minute timeout; a newer push to a PR cancels its older run, while every commit on `dev` keeps
-its own result. A red check on a background agent's PR means a rail's guard broke on a clean Linux box; read it before
+persisted credentials, 20-minute timeout; a newer push to a PR cancels its older run; on `dev` one run
+finishes and only the newest commit waits behind it (2026-12-22: a run per commit had queued 12 suites). A red check on a background agent's PR means a rail's guard broke on a clean Linux box; read it before
 reviewing the diff. The Swift half needs a Mac and stays a local step. **Cost:** the repo is public, so GitHub-hosted
 standard runners cost nothing; the run is ~1.5 min, most of it the lock's wheels (torch among them, from PyPI each
 time). **Known flaky or machine-bound in the tier:** none on the first runs (258 passed on the runner and on the Mac,

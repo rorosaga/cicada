@@ -122,13 +122,17 @@ PROBE_SITES = {
 }
 
 
-def _sources():
+def _sources(word: str):
+    """Every backend source that holds ``word``, parsed: a file without it cannot name it, and parsing all of them for
+    each of these tests cost seconds before every push (`scripts/dev/pre-push`)."""
     for base in ("api", "mcp"):
         for path in sorted((ROOT / base).rglob("*.py")):
             rel = path.relative_to(ROOT).as_posix()
             if "/tests/" in rel or "/.venv/" in rel or rel.startswith("api/.venv"):
                 continue
-            yield rel, ast.parse(path.read_text(), filename=rel)
+            text = path.read_text(encoding="utf-8")
+            if word in text:
+                yield rel, ast.parse(text, filename=rel)
 
 
 def _attribute_uses(tree, name: str):
@@ -140,14 +144,14 @@ def _attribute_uses(tree, name: str):
 
 
 def test_only_the_admission_reads_the_sleep_predicate():
-    offenders = sorted({rel for rel, tree in _sources()
+    offenders = sorted({rel for rel, tree in _sources("is_writing")
                         if any(_attribute_uses(tree, "is_writing")) and rel not in IS_WRITING_HOMES})
     assert offenders == [], ("a writer must ask through write_admission.admitted()/shared() + holding(), "
                              f"held through its commit (G183): {offenders}")
 
 
 def test_the_stale_probe_is_used_only_where_no_page_rides_on_it():
-    sites = sorted({rel for rel, tree in _sources()
+    sites = sorted({rel for rel, tree in _sources("probe")
                     if any(isinstance(n, ast.Attribute) and n.attr == "probe"
                            and isinstance(n.value, ast.Name) and n.value.id == "write_admission"
                            for n in ast.walk(tree))})
@@ -379,6 +383,9 @@ REMOTE = "remote: runs one remote tool through RemoteRuntime.call, which takes a
 
 ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /ask": (OUTSIDE, None),   # the pages it read are counted in $CICADA_HOME/page-reads (ruling 70)
+    "POST /capture/ask": (OUTSIDE, None),   # ruling 117: the same Ask, and the times this phone asked in $CICADA_HOME
+    "POST /capture/find": (NONE, None),
+    "POST /capture/pages/check": (NONE, None),
     "POST /inbox/{item_id}/resolve": (ADMITTED, "api.services.inbox_service.resolve"),
     "POST /sensitive/remove": (ADMITTED, None),   # G235: the person's Remove, run_admitted in the route itself
     "POST /agent-label-pages/archive": (ADMITTED, None),   # G264: the one-time sweep, run_admitted in the route
@@ -390,6 +397,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /entities/{entity_id}/web-context": (ADMITTED, "api.services.web_context.deeper"),   # ruling 44
     # Ruling 29: the one-time tidy settles each question under its own admission, refused while Sleep holds the pages.
     "POST /inbox/tidy": (ADMITTED, "api.services.inbox_tend._settle_one"),
+    "POST /inbox/silence": (OUTSIDE, None),   # ruling 105 amended: a switch in Cicada's home; the next Sleep settles
     # G272: the person's taps on a reminder from the phone, run_admitted by the route's decorator.
     "POST /reminders/{item_id}/done": (ADMITTED, None),
     "POST /reminders/{item_id}/drop": (ADMITTED, None),
@@ -486,6 +494,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /sources/save-folder-reason": (ADMITTED, None),
     "DELETE /sources/save-folder-reason": (ADMITTED, None),
     "POST /sources/bookmarks/remove": (ADMITTED, None),   # G191 v3: the page archived, the episode tombstoned
+    "POST /sources/saves/remove": (ADMITTED, None),       # G245: the same for many, one admission
+    "POST /sources/saves/restore": (ADMITTED, None),      # G245: its Undo
     "POST /sources/upload": (INTAKE, None),
     "POST /sources/rss": (INTAKE, None),
     "POST /sources/sync-bookmarks": (INTAKE, None),
@@ -516,10 +526,14 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /banks/{name}/export": (OUTSIDE, None),     # ruling 111d: a file in $CICADA_HOME/exports, the bank only read
     "PUT /settings/owner": (ADMITTED, None),
     "PUT /settings/editors": (OUTSIDE, None),         # G198: $CICADA_HOME/editors.json, never the bank
+    "PUT /settings/outbound": (OUTSIDE, None),        # G139: $CICADA_HOME/outbound.json, never the bank
     # Ruling 84 (2026-11-26): $CICADA_HOME/agent_folders.json, never the bank
     "PUT /settings/agent-folders": (OUTSIDE, None),
     "POST /settings/agent-folders": (OUTSIDE, None),
     "POST /settings/agent-folders/remove": (OUTSIDE, None),
+    # G283: a switch file and the sealed store in $CICADA_HOME, never the bank
+    "PUT /settings/training-record": (OUTSIDE, None),
+    "DELETE /settings/training-record": (OUTSIDE, None),
     # G258: Settings → Storage. A snapshot and the app's totals in $CICADA_HOME; Clear empties caches outside the bank
     # and the word index, a derived file never tracked, removed under its own index lock.
     "POST /storage/refresh": (OUTSIDE, None),
@@ -593,7 +607,9 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sources/chat-follow/{key}/chat": (HELD, None),
     "POST /sources/chat-follow/{key}/unmatched": (HELD, None),
     "POST /sources/chat-follow/{key}/stop": (HELD, None),
+    "POST /sources/chat-follow/{key}/earlier": (HELD, None),
     "POST /sources/chat-follow/{key}/extend": (HELD, None),
+    "POST /sources/chat-follow/{key}/live": (HELD, None),
     "PUT /sources/chat-follow/allow-all": (HELD, None),            # a history ask reads in the background (per write)
     # Ruling 47a: the sign-in steps and the log-out write only the session file outside every bank.
     "POST /sources/telegram/qr": (OUTSIDE, None),         # owner 2026-10-29: the QR connect, the same session file
@@ -773,6 +789,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PUT /remote/settings": (OUTSIDE, None),
     "POST /remote/connectors": (OUTSIDE, None),
     "POST /remote/connectors/{connector_id}/rotate": (OUTSIDE, None),
+    "PATCH /remote/connectors/{connector_id}": (OUTSIDE, None),
     "DELETE /remote/connectors/{connector_id}": (OUTSIDE, None),
     "POST /remote/oauth/match": (OUTSIDE, None),
     "POST /remote/oauth/approve": (OUTSIDE, None),
@@ -988,7 +1005,7 @@ def test_every_mcp_tool_is_classified_and_admitted_tools_take_admission():
 
 
 def test_holding_is_asked_only_where_a_hold_is_taken():
-    sites = sorted({rel for rel, tree in _sources()
+    sites = sorted({rel for rel, tree in _sources("holding")
                     if any(isinstance(n, ast.Attribute) and n.attr == "holding"
                            and isinstance(n.value, ast.Name) and n.value.id == "write_admission"
                            for n in ast.walk(tree))})
@@ -1064,6 +1081,7 @@ def test_a_stdio_save_the_backend_refused_is_not_written_directly(tmp_path, monk
 #: A GET whose code names a write (the pattern below) is listed here with its class. A new one fails until classified.
 GET_WRITE_PATTERN = r"commit|markdown_parser\.write|\.save\(|save_|write_|ensure_fresh|record\(|\.write\(|unlink|mkdir"
 GET_ROUTES: dict[str, tuple[str, str]] = {
+    "GET /settings/training-record": (NONE, "G283: counts and sizes of the sealed store in $CICADA_HOME; writes nothing"),
     "GET /agents/harness": (NONE, "G92: names `set_choice` and `_store` in its module only — reads the person's two "
                                   "choices, the catalog and uv's versions; writes nothing"),
     "GET /state": (HELD, "refreshes and commits _state.md (a cursor) inside admission; skipped while Sleep holds "

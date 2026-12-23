@@ -134,7 +134,7 @@ struct ConnectorFlowView: View {
     private func addIt(_ provider: ConnectProvider, address: String) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             HStack(spacing: CicadaTheme.spacingSM) {
-                Text(address)
+                Text(provider.copyText(serverURL: address))
                     .font(CicadaTheme.monoFont)
                     .foregroundStyle(CicadaTheme.Notch.textSecondary)
                     .lineLimit(1)
@@ -158,7 +158,7 @@ struct ConnectorFlowView: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                if provider.addConnectorURL != nil {
+                if provider.openURL(serverURL: address) != nil {
                     primary(Copy.ConnectorOffer.open(provider.name)) { center.openProvider() }
                 }
             }

@@ -44,10 +44,6 @@ final class InboxViewModel {
     /// Sidebar / menu-bar badge — number of pending items.
     var pendingCount: Int { items.count }
 
-    /// The Home icon's badge (owner 2026-12-05, G253): Sleep's questions only, the ones Home draws. An agent's decision,
-    /// request or other top card is listed in the Inbox and on Chats and keeps its own count there, never here.
-    var badgeCount: Int { questions.count }
-
     /// R-DI19 — the page's selection, kept across page switches, reset by a bank switch.
     var columns = InboxColumns()
 
@@ -136,7 +132,7 @@ final class InboxViewModel {
             decisions: items.filter { $0.kind == .decision },
             visible: sections.flatMap(\.items),
             sections: sections,
-            tabs: InboxTabs.tabs(questions),
+            tabs: InboxTabs.tabs(questions, selected: key.filter),
             reviewEntries: ReviewEntries.of(questions),
             byId: Dictionary(questions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }),
             kinds: Set(questions.map(\.kind)))
@@ -255,31 +251,20 @@ final class InboxViewModel {
     /// once; the POST waits for the Undo window (R-DI2). Nothing to await: there is no request yet.
     @discardableResult
     func answer(_ item: InboxItem, _ resolution: QuestionResolution) -> Bool {
-        answerAll([(item, resolution)])
-    }
-
-    /// One answer in several parts (the catch-up, owner 2026-11-05): every question leaves at once, and one Undo
-    /// takes back the lot. The first part names the Undo row.
-    @discardableResult
-    func answerAll(_ parts: [(item: InboxItem, resolution: QuestionResolution)]) -> Bool {
-        guard let (item, resolution) = parts.first else { return false }
         let words = UndoLabel.of(resolution, item: item, names: store.entityNames)
         let held = store.hold(Self.inboxResolve(item, resolution),
-                              also: parts.dropFirst().map { Self.inboxResolve($0.item, $0.resolution) },
                               label: words.full, shortLabel: words.short, question: item.askText,
                               kind: item.kind, channel: item.channel)
         guard held else { return false }   // a bank switch is in flight: the question stays open (G183(d))
         // DR-29 — the next row opens at once (`visible` already leaves the held one out).
-        for part in parts { columns.afterAnswer(part.item.id, remaining: visible) }
+        columns.afterAnswer(item.id, remaining: visible)
         return true
     }
 
     private static func inboxResolve(_ item: InboxItem, _ resolution: QuestionResolution) -> InboxResolve {
         InboxResolve(id: item.id, action: resolution.action, answer: resolution.answer,
                      optionKey: resolution.optionKey, remindDays: resolution.remindDays,
-                     mergeTarget: resolution.mergeTarget, mergeSurvivor: resolution.mergeSurvivor,
-                     quote: resolution.quote, relayedBy: resolution.quote == nil ? nil : CatchupAnswers.relayedBy,
-                     sessionId: resolution.sessionId)
+                     mergeTarget: resolution.mergeTarget, mergeSurvivor: resolution.mergeSurvivor)
     }
 
     /// DR-42 — Undo: the held answer is dropped unsent. Returns the question so the page can reopen

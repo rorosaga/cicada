@@ -136,7 +136,7 @@ extension Copy {
         }
         static func day(_ iso: String) -> String? {
             guard let date = ISO8601DateFormatter().date(from: iso) else { return nil }
-            return date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+            return DayWords.dayAndTime(date)
         }
         static let saved = "Saved"
         static let editFailed = "Your change wasn't saved."
@@ -149,7 +149,7 @@ extension Copy {
         static let replacedNote = "Before an edit"
         static func replacedLine(_ date: Date?) -> String {
             guard let date else { return "What it said before an edit." }
-            return "What it said from \(date.formatted(.dateTime.day().month(.abbreviated).hour().minute())) until an edit."
+            return "What it said from \(DayWords.dayAndTime(date)) until an edit."
         }
 
         // G191 v4 — a bookmark that left the browser: Cicada keeps it and says so.
@@ -171,11 +171,7 @@ extension Copy {
                 text.removeSubrange(dot..<zone)   // fractional seconds, as a sync instant may carry
             }
             guard let date = parser.date(from: text) else { return nil }
-            var style = Date.FormatStyle.dateTime.month(.abbreviated).day()
-            style.locale = locale
-            style.calendar = calendar
-            style.timeZone = calendar.timeZone
-            return date.formatted(style)
+            return DayWords.day(date, locale: locale, timeZone: calendar.timeZone)
         }
         static let keptNote = "Cicada keeps it, with why you saved it. Bookmark it again to link it back."
 

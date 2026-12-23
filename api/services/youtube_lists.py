@@ -36,6 +36,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -229,12 +230,59 @@ def note(memory_path: Path, name: str, outcome: str, *, videos: int = 0, now: da
             data["paused_until"] = (moment + PAUSE).isoformat()
 
 
-def note_folders(memory_path: Path, name: str, names: list[str]) -> None:
-    """The playlists the index listed (``names``, cleaned; empty for an account with none): how many, kept as a count.
-    Nothing else of them is kept here."""
+def note_folders(memory_path: Path, name: str, listed: folder_pass.Named) -> tuple[bool, dict[str, str]]:
+    """The playlists the index listed (none for an account with none): how many, and hashes of their names and ids
+    (:func:`folder_pass.note_listed`, whose answer this is). Never a name."""
     with _locked() as data:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(name, {})
-        entry["folder_count"] = len(names)
+        return folder_pass.note_listed(entry, listed)
+
+
+def note_strange(memory_path: Path, strange: bool) -> None:
+    """The index just read is another account's (it lists none of the playlists held), or the person's own again."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault("playlists", {})
+        if strange:
+            entry["strange"] = True
+            entry.pop("folder_counts", None)
+        else:
+            entry.pop("strange", None)
+
+
+def playlists_gone(memory_path: Path, names) -> list[str]:
+    """Of the playlists Cicada holds videos in that this index left out, those the index before left out too
+    (:func:`folder_pass.missing_twice`)."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault("playlists", {})
+        return folder_pass.missing_twice(entry, list(names), uuid.uuid4().hex[:8])
+
+
+def playlist_read(memory_path: Path, playlist: str, shown: list[str], *, done: bool, now: datetime | None = None) -> dict:
+    """One call of a playlist's own page: its videos join what this read of it has shown, over calls within
+    :data:`PASS_WINDOW`; ``done`` closes that read, so the next call begins one. ``{shown, count, pending, pass}`` for
+    ``folder_pass.leaving``: hashes, ids and numbers."""
+    h, moment = folder_pass.folder_hash(playlist), _now(now)
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault("playlists", {})
+        held = entry.get("reading") if isinstance(entry.get("reading"), dict) else {}
+        at = _parse(held.get("at"))
+        if held.get("h") != h or at is None or moment - at > PASS_WINDOW:
+            held = {"h": h, "id": uuid.uuid4().hex[:8], "shown": []}
+        held["shown"] = list(dict.fromkeys([*held["shown"], *shown]))
+        held["at"] = moment.isoformat()
+        if done:
+            entry.pop("reading", None)
+        else:
+            entry["reading"] = held
+        return {"shown": list(held["shown"]), "pass": held["id"], "count": (entry.get("folder_counts") or {}).get(h),
+                "pending": (entry.get("folder_doubt") or {}).get(h)}
+
+
+def playlist_settled(memory_path: Path, playlist: str, *, held: list[str], shown: int, pass_id: str) -> None:
+    """What a playlist's read to its end left open, for the next one."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault("playlists", {})
+        folder_pass.note_settled(entry, playlist, held=held, shown=shown, pass_id=pass_id)
 
 
 def folder_count(memory_path: Path, name: str) -> int:
@@ -290,9 +338,12 @@ def queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = N
         if name == "playlists":
             lines.append(
                 f"- The person's YouTube {spec['label']}: {spec['url']}: first send the playlists' names as "
-                f"`playlist_names` (an empty list when there are none); the reply names the {FOLDERS_PER_PASS} at most to "
+                f"`playlist_names`, each `{{name, count, id}}`: how many videos it says it holds and the `list=` part of its "
+                f"link (an empty list when there are none); the reply names the {FOLDERS_PER_PASS} at most to "
                 f"open next. Open each playlist's own page and read {what}, scrolling at most "
-                f"{folder_pass.FOLDER_SCREENS} screens of it, and set `playlist` to its name on every row. "
+                f"{folder_pass.FOLDER_SCREENS} screens of it, and set `playlist` to its name on every row, one playlist a call; when "
+                f"the page has shown its last video, add `reached_end=true` (`videos: []` with `playlist` for one that is "
+                f"empty now). "
                 f"{screens_words(memory_path, name)}")
         elif name == "history":
             lines.append(f"- The person's YouTube {spec['label']}: {spec['url']}: read {what} (scroll at most a few "

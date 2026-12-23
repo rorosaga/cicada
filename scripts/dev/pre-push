@@ -1,0 +1,41 @@
+#!/bin/bash
+# Before every push: the tests that keep a list (every writing route classified, every ruling indexed, ...). They cost
+# seconds here and a red run of 20 minutes on GitHub, and they are what a branch forgets (12 red runs, 21-22 Dec 2026).
+# `make hooks` puts a one-line hook in this clone's `.git/hooks`, which every worktree shares; `make test-changed` does it too.
+unset $(git rev-parse --local-env-vars)   # git names its own repository to a hook; a test's git must not write there
+cd "$(git rev-parse --show-toplevel)" || exit 0
+
+pushing=
+while read -r _ sha _ _; do [[ $sha =~ ^0+$ ]] || pushing=1; done
+[ -n "$pushing" ] || exit 0               # only branches taken away
+
+PY=api/.venv/bin/python
+[ -x "$PY" ] || PY="$(cd "$(git rev-parse --git-common-dir)/.." && pwd)/api/.venv/bin/python"
+[ -x "$PY" ] || { echo "pre-push: no api/.venv here, the list tests were not run"; exit 0; }
+
+# Named one by one: these files hold hundreds of other tests, which GitHub runs. A name that is gone fails here.
+LISTS="rulings_index claude_md_size
+  agent_skill::test_the_committed_skill_and_the_plugin_copy_are_what_the_code_renders
+  name_guard::test_natural_queries_and_links_pass_on_a_real_sized_corpus_and_a_name_in_it_is_still_blocked"
+base=$(git merge-base origin/dev HEAD 2>/dev/null)
+if [ -z "$base" ] || git diff --name-only "$base" | grep -qE '\.(py|json|txt)$'; then
+  W=write_admission_sites
+  LISTS="$LISTS section_provenance_writer_inventory replica_routes_inventory event_readers_gate no_em_dash
+    $W::test_only_the_admission_reads_the_sleep_predicate $W::test_the_stale_probe_is_used_only_where_no_page_rides_on_it
+    $W::test_every_writing_route_is_classified $W::test_an_admitted_route_takes_admission_in_its_code
+    $W::test_a_probe_route_says_so_in_its_code $W::test_holding_is_asked_only_where_a_hold_is_taken
+    $W::test_every_mcp_tool_is_classified_and_admitted_tools_take_admission
+    $W::test_every_get_route_that_names_a_write_is_classified $W::test_every_state_refresh_outside_sleep_is_admitted
+    $W::test_every_bank_migration_is_classified
+    demo_capture_routes::test_every_capture_route_is_gated_or_named
+    demo_capture_routes::test_the_gated_routes_carry_the_one_dependency_and_the_others_do_not
+    transcript_turn_stamps::test_the_turns_key_has_one_shape_owner_and_one_reader
+    trace_routes::test_no_agent_door_reads_the_traces_store"
+fi
+tests=()
+for name in $LISTS; do file=${name%%::*}; tests+=("api/tests/test_$file.py${name#"$file"}"); done
+if ! out=$(nice -n 10 "$PY" -m pytest -q -p no:cacheprovider -n 2 --dist worksteal --durations=6 --tb=short "${tests[@]}" 2>&1); then
+  echo "$out" | tail -40
+  echo "pre-push: a list is out of date; nothing was pushed. The lines above say which."
+  exit 1
+fi

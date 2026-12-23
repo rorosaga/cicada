@@ -299,6 +299,11 @@ def _meta_path(bank: str, entity_id: str) -> Path | None:
     return _inside(_root(bank), f"{entity_id}.json")
 
 
+def meta_file(memory_path, entity_id: str) -> Path | None:
+    """The file that says which picture is stored for a page: what a page's change check stats."""
+    return _meta_path(logo_service.bank_name(Path(memory_path)), entity_id)
+
+
 def read_meta(bank: str, entity_id: str) -> dict:
     path = _meta_path(bank, entity_id)
     if path is None:
@@ -511,9 +516,9 @@ def fetch_allowed(*, unattended: bool = False) -> bool:
     if not logo_service.fetch_allowed():
         return False
     if unattended:
-        from api.services.connectors.base import network_allowed
+        from api.services.connectors.base import lookups_allowed
 
-        return network_allowed()
+        return lookups_allowed()
     return True
 
 
@@ -694,17 +699,18 @@ class WarmItem:
     origin: str
     host: str
     kind: str
-    saved_at: str = ""
+    saved: float = 0.0   # `save_dates.When.sort`: bigger is newer
 
 
 def warm_plan(memory_path, *, now: datetime | None = None) -> list[WarmItem]:
     """Every save whose own picture a card would fetch and that has neither a stored copy for its source nor a fresh
     miss: newest saved first, the id breaking ties. Pure reads (no network, nothing created)."""
-    from api.services import bank_index
+    from api.services import bank_index, save_dates
 
     memory_path = Path(memory_path)
     bank = logo_service.bank_name(memory_path)
     out: list[WarmItem] = []
+    dates = save_dates.every(memory_path)
     for f in bank_index.files(memory_path, "entities"):
         fm = f.frontmatter or {}
         if fm.get("type") != "media" or fm.get("status") == "dropped" or fm.get("removed_at"):
@@ -721,11 +727,9 @@ def warm_plan(memory_path, *, now: datetime | None = None) -> list[WarmItem]:
             continue
         if fresh_miss(meta, source.key, now=now):
             continue
-        media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
-        saved = str(fm.get("saved_at") or media.get("saved_at") or fm.get("created") or "")
-        out.append(WarmItem(f.stem, str(fm.get("origin") or ""), host, source.kind, saved))
+        out.append(WarmItem(f.stem, str(fm.get("origin") or ""), host, source.kind, dates[f.stem].sort if f.stem in dates else save_dates.UNDATED))
     out.sort(key=lambda item: item.entity_id)
-    out.sort(key=lambda item: item.saved_at, reverse=True)
+    out.sort(key=lambda item: item.saved, reverse=True)
     return out
 
 

@@ -77,8 +77,9 @@ enum SettingsIndex {
         .sceneryPreview, .sleepRuns, .sleepTime, .sleepInterval, .scenerySource, .sceneryTime, .sceneryWeather, .mascot,
         .devicesList, .tailscale, .memoryHome, .devicesConnection, .backupPlace, .offMacBackup, .memoryShare, .memoryCopy, .relay, .fromAnywhere, .remoteSwitch, .remoteReach, .remoteNew,
         .appLock, .memoryLocation, .banks, .bankExport, .bankDelete, .recentlyDeleted, .searchMeaning, .searchImages, .memoryGroup, .fadePace,
-        .outboundConnectors, .outboundFeeds, .outboundLogos, .telemetry, .credentials, .sealKeys, .remoteAccess, .transcripts,
-        .agentNotes, .agentReadFolders, .permissions,
+        .outboundAll, .outboundLookups, .outboundAgent, .outboundFeeds, .outboundLogos, .outboundPeople, .outboundProfiles,
+        .outboundMaps, .outboundWeather, .outboundUpdates, .outboundSkills, .telemetry, .credentials, .sealKeys, .remoteAccess, .transcripts,
+        .agentNotes, .trainingRecord, .agentReadFolders, .permissions,
         .storageTotal, .storageRecentlyDeleted,
     ]
 
@@ -88,7 +89,7 @@ enum SettingsIndex {
         .sleepEngine: .settings(.sleep, .engineChoice),
         .enginePreview: .settings(.sleep, .engineChoice),
         .engineAsk: .settings(.sleep, .engineChoice),
-        .searchFolders: .page(.sources),
+        .searchFolders: .page(.sources), .outboundConnectors: .settings(.privacy, .outboundLookups),
         .calendarApp: .page(.sources), .contactsApp: .page(.sources), .saveWhy: .page(.sources),
         .readingAgent: .readingInBrowser, .readingExploreSignedIn: .readingInBrowser, .readingNeverExplore: .readingInBrowser,
         .readingMethods: .readingInBrowser, .watchingMethods: .readingInBrowser, .readingSites: .readingInBrowser,
@@ -178,7 +179,8 @@ enum SettingsIndex {
         SettingsEntry(.relay, .devices, Copy.Relay.title,
                       keywords: ["relay", "pair", "join", "code", "six digits", "sync", "other computers", "wss"]),
         SettingsEntry(.fromAnywhere, .devices, Copy.DevicesPage.apps,
-                      keywords: ["remote", "connector", "outside this mac", "apps outside this machine", Copy.fromAnywhere]),
+                      keywords: ["remote", "connector", "outside this mac", "apps outside this machine", "claude", "chatgpt",
+                                 "gemini", "muse", "agents", "enter a code", Copy.fromAnywhere]),
         SettingsEntry(.remoteSwitch, .devices, Copy.RemoteConnect.subtitle,
                       keywords: ["phone", "claude.ai", "chatgpt", "perplexity", "connector", "remote", "mobile", Copy.fromAnywhere],
                       anchor: .fromAnywhere),
@@ -216,16 +218,29 @@ enum SettingsIndex {
         SettingsEntry(.fadePace, .privacy, Copy.fadePaceTitle,
                       keywords: ["fade", "decay", "forget", "archive", "pace", "still tracking", "slower", "faster"],
                       anchor: .searchMeaning),
-        SettingsEntry(.outboundConnectors, .privacy, Copy.outboundConnectorsTitle, keywords: ["network", "internet", "fetch"]),
-        SettingsEntry(.outboundFeeds, .privacy, Copy.outboundFeedsTitle, keywords: ["rss", "calendar", "network"]),
-        SettingsEntry(.outboundLogos, .privacy, Copy.outboundLogosTitle, keywords: ["logos", "icons", "network"]),
-        SettingsEntry(.telemetry, .privacy, Copy.telemetryTitle, keywords: ["telemetry", "analytics", "tracking", "ledger"]),
+        SettingsEntry(.outboundAll, .privacy, Copy.Outbound.header,
+                      keywords: ["network", "internet", "online", "offline", "turn all off", "fetch"]),
+        SettingsEntry(.outboundLookups, .privacy, Copy.Outbound.lookups,
+                      keywords: ["network", "internet", "fetch", "wikidata", "web search", "arxiv", "books", "papers"]),
+        SettingsEntry(.outboundAgent, .privacy, Copy.Outbound.agent, keywords: ["agent", "web search", "open questions"]),
+        SettingsEntry(.outboundFeeds, .privacy, Copy.Outbound.feeds, keywords: ["rss", "calendar", "network"]),
+        SettingsEntry(.outboundLogos, .privacy, Copy.Outbound.logos, keywords: ["logos", "icons", "thumbnails", "network"]),
+        SettingsEntry(.outboundPeople, .privacy, Copy.Outbound.people, keywords: ["photos", "faces", "gravatar", "network"]),
+        SettingsEntry(.outboundProfiles, .privacy, Copy.Outbound.profiles,
+                      keywords: ["photos", "unavatar", "linkedin", "instagram", "network"]),
+        SettingsEntry(.outboundMaps, .privacy, Copy.Outbound.maps, keywords: ["map", "places", "location", "apple"]),
+        SettingsEntry(.outboundWeather, .privacy, Copy.Outbound.weather, keywords: ["open-meteo", "network"]),
+        SettingsEntry(.outboundUpdates, .privacy, Copy.Outbound.updates, keywords: ["github", "network"]),
+        SettingsEntry(.outboundSkills, .privacy, Copy.Outbound.skills, keywords: ["skills", "github", "network"]),
+        SettingsEntry(.telemetry, .privacy, Copy.Outbound.usage, keywords: ["telemetry", "analytics", "tracking", "ledger"]),
         SettingsEntry(.credentials, .privacy, Copy.credentialsTitle, keywords: ["api keys", "secrets", "remove keys"]),
         SettingsEntry(.sealKeys, .privacy, Copy.SealedKeys.title, keywords: ["seal", "encrypt", "secure enclave", "api keys"],
                       anchor: .credentials),
         SettingsEntry(.remoteAccess, .privacy, Copy.remoteAccessTitle, keywords: ["remote", "outside", "from anywhere"]),
         SettingsEntry(.transcripts, .privacy, Copy.transcriptsTitle, keywords: ["transcripts", "conversations", "claude code"]),
         SettingsEntry(.agentNotes, .privacy, Copy.agentNotesTitle, keywords: ["memory notes", "agent notes", "claude code"]),
+        SettingsEntry(.trainingRecord, .privacy, Copy.TrainingRecord.title,
+                      keywords: ["training", "train", "traces", "prompts", "local model", "record"]),
         SettingsEntry(.agentReadFolders, .privacy, Copy.AgentReadFolders.groupHeader,
                       keywords: ["folders", "files", "documents", "notes", "vault", "agent", "read", "look up"]),
         SettingsEntry(.permissions, .privacy, Copy.MacPermissions.settingsTitle,
@@ -247,8 +262,10 @@ enum SettingsIndex {
 
     /// Names and ids only: a connection's account line and any token stay out, so typing in Settings never matches —
     /// or displays — a secret. D6: channels, harnesses, agents and skills left with their pages.
-    static func dynamicEntries(connections: [ConnectionStatus]) -> [SettingsEntry] {
-        connections.map { SettingsEntry(.connection($0.id), .sleep, $0.label,
+    /// Credits (G268) is found only while there is someone to name.
+    static func dynamicEntries(connections: [ConnectionStatus], sponsors: [String] = SponsorCredits.names) -> [SettingsEntry] {
+        (sponsors.isEmpty ? [] : [SettingsEntry(.credits, .general, Copy.creditsTitle, keywords: ["sponsors", "thanks", "about"])])
+            + connections.map { SettingsEntry(.connection($0.id), .sleep, $0.label,
                                         keywords: [$0.planLabel ?? "", "sign in", "key", "plan"].filter { !$0.isEmpty }) }
     }
 

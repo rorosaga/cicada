@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -615,6 +616,10 @@ def test_a_demo_bank_is_not_swept(memory):
 # ------------------------------------------------------------------------------ the dry run, and applying it
 
 
+#: The card's first four digits as a word of their own: inside a stamp's microseconds or a row id they are chance.
+CARD_START = re.compile(r"\b4539\b")
+
+
 def _flagged_bank(memory):
     _episode(memory, processed=True, processed_by="sleep", title=f"my password is {CANARY}")
     _episode(memory, ep="ep_2026-11-01_002", body="user: nothing here", processed=True, processed_by="sleep")
@@ -629,7 +634,7 @@ def test_the_dry_run_lists_kind_source_and_date_and_never_a_word(memory):
     before = _git(memory, "status", "--porcelain")
     script = Path(__file__).resolve().parents[2] / "scripts" / "sensitive_removal.py"
     out = subprocess.run([sys.executable, str(script), "--memory", str(memory)], capture_output=True, text=True, check=True).stdout
-    assert CANARY not in out and UNSURE not in out and "4539" not in out and "Plans" not in out and str(memory) not in out
+    assert CANARY not in out and UNSURE not in out and not CARD_START.search(out) and "Plans" not in out and str(memory) not in out
     assert sf.row_id(EP) in out and "password:1" in out and "2026-11-02" in out and "apple-notes" in out and "waiting" in out
     assert "conversations: 2  read: 1  waiting: 1" in out and "dry run" in out
     assert _git(memory, "status", "--porcelain") == before
@@ -655,7 +660,7 @@ def test_remove_planned_refuses_when_the_plan_moved_and_otherwise_removes_all_of
     assert out == {"removed": 2, "failed": 0, "files": 2, "committed": True, "left": 0, "still_found": 0, "stayed": 0}
     for path in (memory / "episodes").glob("*.md"):
         text = path.read_text()
-        assert CANARY not in text and UNSURE not in text and "4539" not in text
+        assert CANARY not in text and UNSURE not in text and not CARD_START.search(text)
     assert "Cicada-Author: user" in _git(memory, "log", "-1", "--grep=^Sensitive removal", "--format=%B")
     assert CANARY in _git(memory, "log", "-p", "--format=", "--", f"episodes/{EP}.md")   # history stays
 

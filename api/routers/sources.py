@@ -18,6 +18,10 @@ from api.models.schemas import (
     CamelModel,
     BookmarkRemoveRequest,
     BookmarkRemoveResponse,
+    SavesRemoveRequest,
+    SavesRemoveResponse,
+    SavesRestoreRequest,
+    SavesRestoreResponse,
     BookmarkSyncRequest,
     BookmarkSyncResponse,
     BookmarkTreePreview,
@@ -54,7 +58,7 @@ from api.models.schemas import (
     SourceUploadPreview,
     SourceUploadResponse,
 )
-from api.services import private_store
+from api.services import episode_ids, private_store
 from api.services import (
     agent_commits,
     bank_index,
@@ -79,6 +83,7 @@ from api.services import (
     reading_walls,
     reader_catch_up,
     safari_tabs,
+    save_dates,
     saved_at as saved_at_service,
     saved_groups,
     saved_items,
@@ -456,12 +461,10 @@ async def ingest_rss(
     ``feedUrl`` is only honored when ``CICADA_ALLOW_FEED_FETCH=1`` (network fetch
     is off by default; tests never hit it).
     """
-    import os
-
     xml = (request.feed_xml or "").strip()
 
     if not xml and request.feed_url:
-        if os.environ.get("CICADA_ALLOW_FEED_FETCH") != "1":
+        if not feed_registry.fetch_allowed():
             raise HTTPException(
                 status_code=422,
                 detail=channel_registry.FEED_FETCH_OFF,
@@ -1394,6 +1397,69 @@ async def remove_bookmark(request: BookmarkRemoveRequest,
                                   status=result["status"])
 
 
+#: G245 — a removal of many that finds Sleep holding the pages.
+SAVES_REMOVE_BUSY = "Sleep is updating your memory. Nothing was removed. Try again in a moment."
+
+
+@router.post("/sources/saves/remove", response_model=SavesRemoveResponse, dependencies=_DEMO_GATE)
+async def remove_saves(request: SavesRemoveRequest, settings: Settings = Depends(get_settings)) -> SavesRemoveResponse:
+    """G245 (owner 2026-12-21) — remove many saves from Cicada on one confirm: the chosen ``ids``, or every save a
+    ``filter`` keeps (an account's, a folder's; `GET /saved/items`' own filter). Each goes the way one does
+    (`POST /sources/bookmarks/remove`): its page archived, its episode stamped, never deleted, and nothing changed on the
+    site it was saved on. Without ``expect``, or when the count is no longer the one the person confirmed, it writes
+    nothing and answers the count (``needsConfirm``). One admission, committed as the person. 422 for neither or both
+    of ``ids`` and ``filter``, or a filter no narrower than a whole source; 404 for an unknown one; 409 in a demo bank or
+    while Sleep holds the pages."""
+    memory_path = settings.memory_path
+    narrow = request.filter
+    if (request.ids is None) == (narrow is None):
+        raise HTTPException(status_code=422, detail="Send ids or a filter")
+    if narrow is not None and not (narrow.source and any((narrow.stream, narrow.folder, narrow.author, narrow.group,
+                                                          narrow.q))):
+        raise HTTPException(status_code=422, detail="Name a source and a folder, an account, a list or words")
+
+    def work() -> SavesRemoveResponse:
+        ids = request.ids if request.ids is not None else saved_items.ids_of(
+            memory_path, saved_items.SavedFilter(**narrow.model_dump()))
+        out = set(request.except_ids) if narrow is not None else set()
+        ids = [i for i in ids if i not in out]
+        ids = bookmark_forget.held(memory_path, ids)
+        if request.expect != len(ids) or not ids:
+            return SavesRemoveResponse(count=len(ids), needs_confirm=bool(ids))
+        paths = bookmark_forget.forget_many(memory_path, ids)
+        _commit_saves(memory_path, paths)
+        return SavesRemoveResponse(count=len(ids), removed=ids)
+
+    try:
+        return await write_admission.run_admitted(memory_path, lambda: run_in_threadpool(work),
+                                                  refuse=lambda: SleepWriting(SAVES_REMOVE_BUSY))
+    except saved_items.UnknownFilter:
+        raise HTTPException(status_code=404, detail="Unknown source, stream or group")
+
+
+@router.post("/sources/saves/restore", response_model=SavesRestoreResponse, dependencies=_DEMO_GATE)
+async def restore_saves(request: SavesRestoreRequest, settings: Settings = Depends(get_settings)) -> SavesRestoreResponse:
+    """G245 — the Undo of `POST /sources/saves/remove`: the saves named come back as they were. One admission, committed as
+    the person. A page Cicada did not remove is left alone."""
+    memory_path = settings.memory_path
+
+    def work() -> SavesRestoreResponse:
+        paths = bookmark_forget.restore_many(memory_path, request.ids)
+        _commit_saves(memory_path, paths, restored=True)
+        back = {f"entities/{i}.md" for i in request.ids}
+        return SavesRestoreResponse(restored=len(back.intersection(paths)))
+
+    return await write_admission.run_admitted(memory_path, lambda: run_in_threadpool(work),
+                                              refuse=lambda: SleepWriting(SAVES_REMOVE_BUSY))
+
+
+def _commit_saves(memory_path: Path, paths: list[str], *, restored: bool = False) -> None:
+    try:
+        bookmark_forget.commit_many(memory_path, paths, restored=restored)
+    except Exception as e:  # noqa: BLE001 — a non-git bank (tests) keeps the change
+        logger.warning(f"saves {'restore' if restored else 'remove'} commit failed: {type(e).__name__}")
+
+
 @router.post("/sources/sync-safari-tabs", response_model=None, dependencies=_DEMO_GATE)
 async def sync_safari_tabs(
     request: SafariTabsSyncRequest,
@@ -1571,7 +1637,8 @@ def _capture_thumbs(memory_path: Path) -> dict[str, str]:
 #: link's own host, not its registrable domain (owner 2026-11-23); `save-folders-1` added `saveFolders` and
 #: `folderWhy` (G221: the site's folders a save is filed in and the reasons they carry).
 #: `unsaved-1` added `unsavedAt` (ruling 87) and halves an unsaved save's `relevance`.
-SHAPE = "site-key-2+save-folders-1+unsaved-1"
+#: `day-1` (G245, 2026-12-21) added `day`, `posted` and `savedSort` (`save_dates`), and orders by the last.
+SHAPE = "site-key-2+save-folders-1+unsaved-1+day-1"
 
 
 def _device_of(fm: dict) -> str | None:
@@ -1629,6 +1696,7 @@ async def list_sources(
         capture_thumbs = _capture_thumbs(memory_path)
         # G191 v4: the links that left a browser ride the bookmark seen-set (`sources/`, already an input of the ETag).
         left_by_hash = bookmark_seen.left_by_hash(memory_path)
+        dates = save_dates.every(memory_path)
 
         items = []
         for raw_key, entry in idx.items():
@@ -1748,6 +1816,8 @@ async def list_sources(
                 # unless it is a wall an agent can be asked to read, or an agent already read it —
                 # the person can find it, ask for it, or see what the agent brought back.
                 continue
+            when = dates.get(entity_id) or save_dates.When(
+                saved_at_service.sort_instant(entry.get("content_saved_at") or entry.get("saved_at")).timestamp())
             _folders = _save_folders_of(memory_path, episode_fm.get(str(entry.get("episode_id") or "")) or {})
             items.append(
                 MediaSourceItem(
@@ -1762,6 +1832,9 @@ async def list_sources(
                     preview=preview,
                     saved_at=entry.get("saved_at", ""),
                     content_saved_at=entry.get("content_saved_at"),
+                    day=when.day,
+                    posted=when.posted,
+                    saved_sort=when.sort,
                     saved_why=_saved_why_of(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     saved_why_history=_saved_why_history_of(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
                     last_saved_at=saved_why.last_saved(episode_fm.get(str(entry.get("episode_id") or "")) or {}),
@@ -1792,20 +1865,12 @@ async def list_sources(
                 )
             )
 
-        # G99d — recency prefers the recovered true save date, falling back to
-        # the ingest timestamp only when no source date was recoverable. This
-        # deliberately reorders the Feed relative to the old ingest-only sort.
-        # Parsed to a real instant (review finding) rather than compared as raw
-        # strings — a bare content_saved_at date and a full saved_at timestamp
-        # otherwise mix formats and tie-break by string length, not by time. See
-        # `saved_at.sort_instant`'s docstring for the exact same-day rule.
-        def _recency_key(i: MediaSourceItem) -> datetime:
-            return saved_at_service.sort_instant(i.content_saved_at or i.saved_at)
-
+        # G245 (owner 2026-12-21): newest means newest saved. Where no date says when, the save's place in its own list
+        # does, never the moment the list was read (`save_dates`).
         if sort == "relevance":
-            items.sort(key=lambda i: (i.relevance, _recency_key(i)), reverse=True)
+            items.sort(key=lambda i: (i.relevance, i.saved_sort), reverse=True)
         else:
-            items.sort(key=_recency_key, reverse=True)
+            items.sort(key=lambda i: i.saved_sort, reverse=True)
         return SourceListResponse(items=items, total=len(items))
 
     # Speed 2026-11-06 (ROR snappy): the build reads and parses every saved page (~2 s at 4,400 links) and was an
@@ -1924,7 +1989,7 @@ async def sources_overview(
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities", "photos", "siteIcons",
-            extra=(f"{source_overview.SHAPE}|telegram:{settings.telegram_enabled}|connectors:{connector_tag}"
+            extra=(f"{source_overview.SHAPE}|{episode_ids.zone_tag()}|telegram:{settings.telegram_enabled}|connectors:{connector_tag}"
                    f"|feeds:{feed_fetch}" + ("|another-way" if saved_posts.HIDE_POSTS else "")),   # G246 Track 3
         )
         if (early := sync_service.conditional(request, response, etag)) is not None:
@@ -2037,6 +2102,11 @@ async def get_source_streams(request: Request, response: Response, settings: Set
 class StreamsCheck(BaseModel):
     #: The source ids to check; none, or empty, checks every source.
     sources: list[str] | None = Field(None, max_length=200)
+    #: G245 (2026-12-21): read the named sources' saved lists to their end once more, for the account, words and folders
+    #: an earlier read did not keep. Needs ``sources``: never every list at once.
+    whole: bool = False
+    #: With ``whole``: what that read finds is kept and searchable, never queued for Sleep (it costs nothing).
+    keepOnly: bool = False
 
 
 @router.post("/sources/streams/check", dependencies=_DEMO_GATE)
@@ -2047,8 +2117,12 @@ async def check_source_streams(body: StreamsCheck | None = None, settings: Setti
     app reads is reported, never run; a stream read through a sign-in the person gave runs that connector's own sync,
     their click. A demo bank answers 409."""
     ids = list(dict.fromkeys(body.sources)) if body and body.sources else None
+    if body and body.whole and not ids:
+        raise HTTPException(status_code=422, detail="Name the sources to read in full")
     rows, connected, feed_fetch = await run_in_threadpool(_stream_rows, settings)
-    checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected)
+    checked = await source_streams.check(settings.memory_path, ids, channels=rows, connectors_connected=connected,
+                                         whole=bool(body and body.whole),
+                                         keep=bool(body and body.keepOnly))
 
     def build() -> dict:
         with sync_ticker.request_scans(settings.memory_path):
@@ -2142,7 +2216,7 @@ async def list_channel_items(
         # Sources v4 (review of #358): `photos` too — a Messages row carries its chat photo's hash.
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities", "photos",
-            extra=(f"{channel_items.SHAPE}|{channel_id}|{offset}|{limit}|{q or ''}|{collection or ''}"
+            extra=(f"{channel_items.SHAPE}|{episode_ids.zone_tag()}|{channel_id}|{offset}|{limit}|{q or ''}|{collection or ''}"
                    f"|{stream or ''}|{folder or ''}|{mention_asks.stamp(memory_path)}"
                    # G246: a row's `keep` word follows the earned set, which a graph edge can move with no file of these
                    # folders changing; empty (so the digest is what it was) until the posts-as-rows flip.
@@ -2171,12 +2245,13 @@ async def list_saved_items(
     order: str = Query("newest", max_length=20),
     q: str | None = Query(None, max_length=channel_items.Q_MAX),
     group: str | None = Query(None, max_length=80),
+    author: str | None = Query(None, max_length=80),
     offset: int = Query(0, ge=0),
     limit: int = Query(saved_items.LIMIT_DEFAULT, ge=1, le=saved_items.LIMIT_MAX),
     settings: Settings = Depends(get_settings),
 ):
     """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save from every source, one filter
-    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `order` newest|oldest|look, `q`) that Sources › Saved and
+    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `author`, `order` newest|oldest|look, `q`) that Sources › Saved and
     Graph › Grid share. A source's saves are the rows its own page lists, so its "All N" and this grid filtered
     to it agree. The body carries the sources holding saves (the filter's rows), a chosen source's stream and folder
     chips, and one page of rows, each naming its `source`. An unknown source, stream or order answers 404.
@@ -2185,13 +2260,13 @@ async def list_saved_items(
     which rides the items route's components and inputs plus the filter and the page (the find rides only the digest)."""
     memory_path = settings.memory_path
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
-                                  order=order or "newest", q=q or None, group=group or None)
+                                  order=order or "newest", q=q or None, group=group or None, author=author or None)
     # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
     look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order, flt.q)
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities",
-            extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{flt.key()}|{offset}|{limit}"
+            extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{episode_ids.zone_tag()}|{flt.key()}|{offset}|{limit}"
                    f"|{look}"
                    f"|{mention_asks.stamp(memory_path)}|{saved_groups.stamp(memory_path)}"
                    + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),

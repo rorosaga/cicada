@@ -72,6 +72,8 @@ CONFIRM_ABOVE = 100
 #: Origins whose own ``folder`` field is already the site's folder (a Takeout playlist, Watch later included).
 OWN_FOLDER_ORIGINS = frozenset({"youtube-playlist"})
 _LOCK = threading.Lock()
+#: ``processed_by`` of a save no model has read.
+_NO_MODEL_BY = (history_index.INDEXED_BY, history_index.NO_WORDS_BY, history_index.KEPT_BY)
 
 
 # ---- names -----------------------------------------------------------------------------------------------------------
@@ -116,8 +118,21 @@ def clean_names(raw) -> list[str]:
     return out[:MAX_PER_SAVE]
 
 
-def _same(a: str, b: str) -> bool:
+def unique(names) -> list[str]:
+    """``names`` without the empty ones and without repeats (a folder in any case is one)."""
+    out: list[str] = []
+    for name in names:
+        if name and not any(_same(name, seen) for seen in out):
+            out.append(name)
+    return out
+
+
+def same(a: str, b: str) -> bool:
+    """Are these one folder's name (a folder is the same folder in any case)?"""
     return a.casefold() == b.casefold()
+
+
+_same = same
 
 
 def explicit_of(fm: dict | None) -> dict[str, list[str]]:
@@ -263,13 +278,13 @@ def reconcile_fm(fm: dict, table: dict, now: str) -> tuple[bool, bool]:
             return True, False
         # Ruling 80: a save waiting for tonight carries the folder's reason too (the stamp makes the reason the person's
         # words when it is read); only one in the pile is queued by it.
-        if history_index.save_state(fm) not in ("pile", "waiting", "no-words") if history_index.SAVES_READ \
+        if history_index.save_state(fm) not in ("pile", "waiting", "no-words", "kept") if history_index.SAVES_READ \
                 else history_index.kind(fm) not in ("list", "saved"):
             return False, False
-        if fm.get("processed", False) and fm.get("processed_by") not in (history_index.INDEXED_BY, history_index.NO_WORDS_BY):
+        if fm.get("processed", False) and fm.get("processed_by") not in _NO_MODEL_BY:
             return False, False     # a model read it: it keeps what it made
         fm[STAMP_KEY] = {"at": now, "folders": hit}
-        if fm.get("processed_by") in (history_index.INDEXED_BY, history_index.NO_WORDS_BY):
+        if fm.get("processed_by") in _NO_MODEL_BY:
             fm["processed"] = False     # the index's read was of the words alone: queue the real one
             fm.pop("processed_by", None)     # G114 R6: written only beside processed: true
             return True, True
@@ -441,6 +456,68 @@ def file_save(memory_path: Path, episode_id: str, origin: str, *, add=(), remove
     fm = seen.get("fm") or {}
     return {"changed": changed, "folders": [n for o, n in folders_of(fm) if o == origin],
             "reason": reason_state(memory_path, fm), "path": private_store.rel(episode_id) if changed else None}
+
+
+# ---- a site's folders as they are now (owner 2026-12-21) ---------------------------------------------------------------
+
+def held_in(memory_path: Path, origin: str) -> dict[str, list[str]]:
+    """``{folder name: [episode id, ...]}`` for every folder of ``origin`` a save says it is filed in, a folder in any case
+    once. A save the person removed is not in one."""
+    out: dict[str, list[str]] = {}
+    for f in bank_index.files(Path(memory_path), "episodes"):
+        fm = f.frontmatter or {}
+        if fm.get("source_deleted_at"):
+            continue
+        for name in explicit_of(fm).get(origin, []):
+            out.setdefault(_find(out, name) or name, []).append(str(fm.get("id") or f.path.stem))
+    return out
+
+
+def take_out(memory_path: Path, episode_ids, origin: str, name: str, *, now: str | None = None) -> list[str]:
+    """These saves are no longer in ``name`` on their site. Returns the memory-relative files that changed. A save stays a
+    save, in its other folders or in none; a folder's reason it carried only through this one goes with it."""
+    paths = []
+    for episode_id in episode_ids:
+        filed = file_save(memory_path, episode_id, origin, remove=[name], now=now)
+        if filed["path"]:
+            paths.append(filed["path"])
+    return paths
+
+
+def rename(memory_path: Path, origin: str, names: dict[str, str], *, now: str | None = None) -> list[str]:
+    """The site's folders have new names (``{old: new}``, all at once, so two that swapped names do not merge): every save
+    filed in one is filed under its new name, and the person's reason for the folder, which is about the folder and not its
+    name, moves with it. Returns the memory-relative files that changed."""
+    memory_path = Path(memory_path)
+    now = now or episode_ids.utc_now_seconds()
+
+    def new_of(name: str) -> str:
+        return next((new for old, new in names.items() if _same(old, name)), name)
+
+    paths: list[str] = []
+    with _LOCK:
+        table = copy.deepcopy(load(memory_path))
+        bucket = table.get(origin) or {}
+        moved: dict[str, dict] = {}
+        for name, record in sorted(bucket.items(), key=lambda kv: new_of(kv[0]) != kv[0]):   # a name that stays keeps its own
+            moved.setdefault(new_of(name), record)
+        if moved != bucket:
+            table[origin] = moved
+            _write(memory_path, table)
+            paths.append(STORE)
+    held = [i for name, ids in held_in(memory_path, origin).items() if new_of(name) != name for i in ids]
+
+    def edit(fm: dict) -> bool:
+        mapping = explicit_of(fm)
+        mapping[origin] = clean_names([new_of(n) for n in mapping.get(origin, [])])
+        fm[FOLDERS_KEY] = mapping
+        reconcile_fm(fm, table, now)
+        return True
+
+    for episode_id in dict.fromkeys(held):
+        if episode_staging.amend_frontmatter(private_store.path(memory_path, episode_id), edit):
+            paths.append(private_store.rel(episode_id))
+    return paths
 
 
 # ---- listing a site's folders ----------------------------------------------------------------------------------------

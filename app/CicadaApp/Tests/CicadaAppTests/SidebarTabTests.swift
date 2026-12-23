@@ -24,12 +24,12 @@ final class SidebarTabTests: XCTestCase {
     func testMapANothingButTheFeedsCellMoves() {
         XCTAssertEqual(AppTab.allCases.map { RailItem.shortcut(for: $0) },
                        ["⌘1", "⌘2", "⌘3", "", "⌘5", "", "⌘7", "⌘8", "⌘9", "", "", ""],
-                       "Traces, the tenth page (2026-10-26), has no digit: ⌘0 is Actual Size; the Inbox left the rail "
-                       + "and ⌘6 stays unused (ruling 48 (2)); the Skills page went (2026-12-14) and ⌘4 stays unused")
+                       "Traces, the tenth page (2026-10-26), has no digit: ⌘0 is Actual Size; *Not sure yet* has no "
+                       + "cell, so ⌘6 stays unused (ruling 120); the Skills page went (2026-12-14) and ⌘4 stays unused")
         XCTAssertEqual(RailItem.shortcut(for: .skills), "", "skills are a Clusters tab now; no digit moved into ⌘4")
         XCTAssertEqual(AppTab.skills.landing(tracesPage: true), .clusters)
         XCTAssertEqual(RailItem.shortcut(for: .sleep), "⌘5")
-        XCTAssertEqual(RailItem.shortcut(for: .inbox), "", "ruling 48 (2): ⌘6 is left unused, nothing moved into it")
+        XCTAssertEqual(RailItem.shortcut(for: .inbox), "", "ruling 120: off the sidebar, and no digit moved into ⌘6")
         XCTAssertEqual(RailItem.shortcut(for: .agents), "⌘9", "Agents took the free ninth cell (ruling 36 D6)")
     }
 
@@ -186,7 +186,8 @@ final class SidebarTabTests: XCTestCase {
             XCTAssertTrue(index < 9 || tab == .traces || tab == .chats || tab == .recentlyDeleted, "\(tab.rawValue) has no ⌘ slot")
             XCTAssertFalse(tab.icon.isEmpty, tab.rawValue)
             XCTAssertFalse(tab.icon.hasSuffix(".fill"), "DR-53: outline glyphs")
-            XCTAssertEqual(tab.title, tab.rawValue, "the label and the identity must agree")
+            // Ruling 120: the Inbox reads Not sure yet; its stored identity never moves.
+            XCTAssertEqual(tab.title, tab == .inbox ? "Not sure yet" : tab.rawValue, "the label and the identity must agree")
         }
     }
 

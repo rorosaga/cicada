@@ -156,7 +156,7 @@ struct ChatRowView: View {
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: CicadaTheme.spacingXS) {
-                        Text(row.title).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
+                        Text(DayWords.inText(row.title)).font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
                         Spacer(minLength: CicadaTheme.spacingSM)
                         if let when = ChatRowView.when(row.lastDate) {
                             Text(when).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary)
@@ -178,16 +178,12 @@ struct ChatRowView: View {
     }
 
     /// "14:32" today, else "Mon", else "3 Nov".
-    static func when(_ date: Date?, now: Date = .now, calendar: Calendar = .current) -> String? {
+    static func when(_ date: Date?, now: Date = DayWords.today, calendar: Calendar = .current) -> String? {
         guard let date else { return nil }
-        let f = DateFormatter()
-        if calendar.isDate(date, inSameDayAs: now) {
-            f.timeStyle = .short; f.dateStyle = .none
-        } else if let w = calendar.date(byAdding: .day, value: -6, to: now), date > w {
-            f.setLocalizedDateFormatFromTemplate("EEE")
-        } else {
-            f.setLocalizedDateFormatFromTemplate("d MMM")
+        if calendar.isDate(date, inSameDayAs: now) { return DayWords.time(date, timeZone: calendar.timeZone) }
+        if let w = calendar.date(byAdding: .day, value: -6, to: now), date > w {
+            return DayWords.string(date, template: "EEE", timeZone: calendar.timeZone)
         }
-        return f.string(from: date)
+        return DayWords.day(date, now: now, timeZone: calendar.timeZone)
     }
 }

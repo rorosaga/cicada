@@ -143,12 +143,12 @@ struct InboxFocusCard: View {
         }
     }
 
-    // MARK: Header — the kind glyph, the entity, Close × (and "‹ N questions" when the list hides)
+    // MARK: Header — the kind glyph, the entity, Close × (and "‹ Not sure yet" when the list hides)
 
     private var header: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
-            if let n = hiddenListCount {
-                TextButton(title: Copy.Inbox.questions(n), help: Copy.Inbox.showQuestions, action: onShowList)
+            if hiddenListCount != nil {
+                TextButton(title: Copy.Inbox.backToList, help: Copy.Inbox.showQuestions, action: onShowList)
                     .padding(.leading, -CicadaTheme.scaled(10))
             }
             KindGlyph(kind: item.kind)

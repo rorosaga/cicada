@@ -15,7 +15,7 @@ struct ChatFollowRow: Decodable, Equatable, Identifiable, Sendable {
     var label = ""
     var page = ""
     var name: String?
-    /// The page's title and aliases, for the app's own match: filled for an approved or unmatched request.
+    /// The page's title and aliases, for the app's own match: filled while the app still has its chat to find.
     var names: [String] = []
     /// `asked`, `approved`, `following`, `declined`, `never`, `stopped`, `no_chat`.
     var state = "asked"
@@ -110,28 +110,36 @@ struct ChatFollowAnswer: Decodable, Equatable, Sendable {
     /// Per source (`whatsapp`, `imessage`): the switch that reads without asking.
     var allowAll: [String: Bool] = [:]
     var follows: [ChatFollowRow] = []
+    /// What a conversation only named: the app looks whether each chat is live before anything is asked.
+    var noticed: [ChatFollowRow] = []
 
-    enum CodingKeys: String, CodingKey { case allowAll, follows }
+    enum CodingKeys: String, CodingKey { case allowAll, follows, noticed }
 
-    init(allowAll: [String: Bool] = [:], follows: [ChatFollowRow] = []) {
+    init(allowAll: [String: Bool] = [:], follows: [ChatFollowRow] = [], noticed: [ChatFollowRow] = []) {
         self.allowAll = allowAll
         self.follows = follows
+        self.noticed = noticed
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         allowAll = c.lenient(.allowAll, [:])
         follows = c.lenient(.follows, [])
+        noticed = c.lenient(.noticed, [])
     }
 }
 
-/// The five routes under `/sources/chat-follow`.
+/// The routes under `/sources/chat-follow`.
 protocol ChatFollowAPI: Sendable {
     func fetchChatFollow() async throws -> ChatFollowAnswer
     /// The one chat found (or picked) for a request: the backend ticks it and reads back two weeks.
     func followChat(key: String, id: String, name: String?) async throws -> ChatFollowAnswer
     /// No chat, or several, matched.
     func followUnmatched(key: String) async throws -> ChatFollowAnswer
+    /// Whether that person's chat had a message in the last two weeks: a live one is offered, a quiet one dropped.
+    func followLive(key: String, live: Bool) async throws -> ChatFollowAnswer
+    /// The person's ask: a followed chat's earlier messages, back to its first.
+    func followEarlier(key: String) async throws -> ChatFollowAnswer
     func stopFollow(key: String) async throws -> ChatFollowAnswer
     func setFollowAllowAll(source: String, on: Bool) async throws -> ChatFollowAnswer
     /// `POST /sources/chat-follow/{key}/extend` — a new end for a follow, by the question's own lengths; `until` is the
@@ -209,6 +217,14 @@ enum ChatFollowMatcher {
         return hits.count > 1 ? hits : chats.filter(\.isPerson)
     }
 
+    /// Whether the chat of these names had a message since `cutoff` (owner 2026-12-21: only a chat going on is offered;
+    /// a sentence about something said once, long ago, asks nothing). When it can't be told, it is not live: no such
+    /// chat, one with no date, or several the names fit of which some are quiet (which one was meant is unknown).
+    static func isLive(names: [String], among chats: [ChatFollowCandidate], since cutoff: Date) -> Bool {
+        let hits = matches(names: names, among: chats)
+        return !hits.isEmpty && hits.allSatisfy { ($0.lastActivity ?? .distantPast) >= cutoff }
+    }
+
     /// The cursor to write when a followed chat's read-back starts, or nil to leave it alone. A chat the person had
     /// ticked keeps its own, whatever it is — never moved. Another starts at the read-back's first row, or at an
     /// older cursor a past tick left (reading more is safe: the backend drops what is older than the window, and a
@@ -249,12 +265,12 @@ enum ChatFollowText {
     }
 
     /// "Following · 5 days left", "Following · until Dec 24" (a date the person picked), "Following · always".
-    static func following(_ row: ChatFollowRow, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func following(_ row: ChatFollowRow, now: Date = DayWords.today, calendar: Calendar = .current) -> String {
         guard row.length != "always", let end = date(row.until) else {
             return row.length == "always" ? Copy.ChatFollow.followingAlways : Copy.ChatFollow.stateFollowing
         }
         if row.length == "until" {
-            return Copy.ChatFollow.followingUntil(end.formatted(.dateTime.month(.abbreviated).day()))
+            return Copy.ChatFollow.followingUntil(DayWords.day(end, now: now, timeZone: calendar.timeZone))
         }
         let left = end.timeIntervalSince(now)
         if left <= 0 || left < 86_400 { return Copy.ChatFollow.followingEndsToday }
@@ -290,13 +306,14 @@ enum ChatFollowText {
     }
 
     /// "Since Nov 30 · 42 messages read · newest Dec 2": what the follow has done. A request not yet following has
-    /// nothing to say here.
-    static func detail(_ row: ChatFollowRow, now: Date = .now, calendar: Calendar = .current) -> String? {
+    /// nothing to say here. `explained`: the line under it says why nothing was read, so this one does not repeat it.
+    static func detail(_ row: ChatFollowRow, explained: Bool = false, now: Date = .now,
+                       calendar: Calendar = .current) -> String? {
         var parts: [String] = []
         if let since = day(row.since, now: now, calendar: calendar) { parts.append(Copy.ChatFollow.since(since)) }
         switch row.state {
         case "following":
-            if let n = row.messages { parts.append(n == 0 ? Copy.ChatFollow.nothingRead : Copy.ChatFollow.messagesRead(n)) }
+            if let n = row.messages, n > 0 || !explained { parts.append(n == 0 ? Copy.ChatFollow.nothingRead : Copy.ChatFollow.messagesRead(n)) }
             if let newest = day(row.lastMessageAt, now: now, calendar: calendar) {
                 parts.append(Copy.ChatFollow.newest(newest))
             }
@@ -320,5 +337,30 @@ enum ChatFollowText {
         let mine = rows.filter { $0.source == source && $0.state != "never" }
         let live = ["following", "approved", "no_chat", "asked"]
         return mine.filter { live.contains($0.state) } + mine.filter { !live.contains($0.state) }
+    }
+}
+
+/// A line under a chat that explains its silence; `attention` when something is wrong, not merely quiet.
+struct ChatReadNote: Equatable {
+    let text: String
+    let attention: Bool
+    /// The chat has messages from before the window: the note offers to read them.
+    var earlier = false
+}
+
+enum ChatReadText {
+    static func note(_ read: ChatRead, app: String, readsFrom: Date?, messages: Int, now: Date = .now,
+                     calendar: Calendar = .current) -> ChatReadNote? {
+        switch read {
+        case .failed(let words): return ChatReadNote(text: words, attention: true)
+        case .notFound: return ChatReadNote(text: Copy.ChatFollow.chatNotFound(app), attention: true)
+        case .read(let newest):
+            // Only a window with nothing in it is explained; messages on their way need no line.
+            guard messages == 0, let readsFrom, newest.map({ $0 < readsFrom }) ?? true,
+                  let from = MessagesRowText.lastActivity(readsFrom, now: now, calendar: calendar) else { return nil }
+            let last = MessagesRowText.lastActivity(newest, now: now, calendar: calendar)
+            return ChatReadNote(text: Copy.ChatFollow.nothingSince(from, newest: last, app: app), attention: false,
+                                earlier: last != nil)
+        }
     }
 }

@@ -145,6 +145,45 @@ def agent_words(kind: str) -> str:
     return "assistant" if kind == "user" else kind
 
 
+class AgentTurns(str):
+    """The ``override`` of a captured session in which another agent typed some of the ``user:`` turns (`who_typed`,
+    from the episode's own record through ``authorship.of``). Unlike :data:`AGENT_KIND` it says *which*: ``starts`` are
+    the offsets of those lines, whose words are ``assistant``; every other turn keeps what its marker says."""
+
+    starts: frozenset[int]
+
+    def __new__(cls, starts):
+        made = super().__new__(cls, "agent-turns")
+        made.starts = frozenset(starts)
+        return made
+
+    def __reduce__(self):
+        return (AgentTurns, (sorted(self.starts),))
+
+    @classmethod
+    def of(cls, starts) -> "AgentTurns | None":
+        """From a stored list, or ``None`` when it names no turn."""
+        kept = [v for v in starts or () if isinstance(v, int) and not isinstance(v, bool) and v >= 0]
+        return cls(kept) if kept else None
+
+
+def _typed_by_agent(kind: str, marker: str | None, start: int, override) -> bool:
+    return kind == "user" and marker is not None and isinstance(override, AgentTurns) and start in override.starts
+
+
+def relabel_agent_turns(text: str, override, word: str = "peer") -> str:
+    """``text`` with each turn another agent typed opened by ``word`` instead of ``user``, for a reader that sees only the
+    text (a model, a private session's copy). The default is as long as ``user``, so every offset stays."""
+    if not isinstance(override, AgentTurns):
+        return text
+    out, at = [], 0
+    for start in sorted(override.starts):
+        if start >= at and text.startswith("user:", start) and (start == 0 or text[start - 1] == "\n"):
+            out += [text[at:start], word]
+            at = start + len("user")
+    return "".join([*out, text[at:]])
+
+
 #: ...plus a repeat save's ``## Note`` (``media_ingestor.write_note_episode``): the person's note as written, or an
 #: agent's behind its own ``assistant:`` marker, which still wins. Not a PERSON_SECTION for ``history_index``: an
 #: agent's note there must never make a list save the person's to read.
@@ -523,12 +562,60 @@ def media_time(text: str, start: int, override: str | None = None) -> int | None
     return _seconds(found[3])
 
 
+def kind_now(kind: str, text: str, start: int, override, gaps: Gaps = ()) -> str:
+    """The kind of a STORED span as its conversation's record says it today. A ``user`` label is from the night the claim
+    was written; since then the turn may have been found to be another agent's (`who_typed`), or the conversation to be an
+    agent's saved note or a saved page (``authorship.of``). It is judged by the same rule a new span is
+    (:func:`_episode_kind`). Any other stored kind stands; nothing is written."""
+    if kind != "user":
+        return kind
+    now = _episode_kind(text, start, override, gaps)
+    return kind if now == GAP_KIND else now   # a line of Cicada's own is no speaker: the label stands
+
+
+def whose_now(memory_path: Path | None, ev: Evidence) -> str:
+    """:func:`kind_now` for one stored span, its conversation found by id: what a rule that acts on "the person's own words"
+    asks, so an old label settles nothing. Judged on read, never written: the ledger keeps what it said. The label stands
+    when nothing can be read against it: no bank, a conversation that is gone, or a span whose text moved (it is never
+    re-anchored), unless the whole conversation is one agent's note. Text the person pasted is :data:`PASTED`."""
+    from api.services import authorship, bank_index
+
+    if ev.kind != "user" or not ev.is_span() or memory_path is None or not is_episode_id(ev.episode):
+        return ev.kind
+    held = bank_index.file(Path(memory_path), "episodes", f"{ev.episode}.md")
+    text = held.body() if held is not None else None
+    if not text:
+        return ev.kind
+    override = authorship.of(held.frontmatter)
+    if override != AGENT_KIND and span_status(text, end=ev.end, hash=ev.hash) == SPAN_STALE:
+        return ev.kind
+    gaps = gap_ranges(held.frontmatter, text)
+    kind = kind_now(ev.kind, text, ev.start, override, gaps)
+    return PASTED if kind == "user" and in_paste(text, ev.start, gaps) else kind
+
+
+#: What :func:`whose_now` answers for words the person pasted into their own message: someone else's, or another agent's,
+#: until they say otherwise. That they pasted it stays on record (the stored kind, the Reader); no rule settles on it.
+PASTED = "pasted"
+
+
+def in_paste(text: str, start: int, gaps: Gaps = ()) -> bool:
+    """Does ``start`` stand inside a ``<pasted_content>`` block of its own turn? One left open runs to the turn's end."""
+    from api.services import who_typed
+
+    turn = next((t for t in reversed(turns(text, gaps=gaps)) if t.start <= start), None)
+    return turn is not None and any(m.start() <= start - turn.start < m.end()
+                                    for m in who_typed._PASTE.finditer(text[turn.start:turn.end]))
+
+
 def kind_for(doc_id: str, text: str, start: int, override: str | None = None, gaps: Gaps = ()) -> str:
     """The one evidence-kind decision (R-LS7): ``page`` for an entity document;
     for an episode, its declared ``evidence_kind`` when it is one of
     :data:`OVERRIDE_KINDS`, else the turn marker at ``start``."""
-    if not is_episode_id(doc_id):
-        return "page"
+    return _episode_kind(text, start, override, gaps) if is_episode_id(doc_id) else "page"
+
+
+def _episode_kind(text: str, start: int, override: str | None, gaps: Gaps) -> str:
     if in_label(text, start):
         return "page"                   # a filing label is never anyone's words (owner 2026-10-29)
     kind = speaker_kind(text, start, gaps, saved=override == SAVE_KIND)
@@ -536,6 +623,11 @@ def kind_for(doc_id: str, text: str, start: int, override: str | None = None, ga
         return kind                     # gate B2: no declared authorship covers Cicada's own line
     if override == AGENT_KIND:
         return agent_words(kind)        # ruling 50: an agent's saved note is never the person's words
+    if kind == "user" and isinstance(override, AgentTurns):
+        line_end = text.find("\n", max(int(start), 0))
+        opened = [ln for ln in _marker_lines(text if line_end == -1 else text[:line_end], gaps) if ln[2] is not None
+                  and ln[1] != GAP_KIND]
+        return "assistant" if opened and opened[-1][0] in override.starts else kind
     return override if override in OVERRIDE_KINDS else kind
 
 
@@ -641,7 +733,8 @@ def turns(text: str, *, page: bool = False, stamps: dict[int, dict] | None = Non
     saved item, ``authorship.of``) splits it at its ``## `` sections: ``page``
     blocks, and one ``user`` block per section of the person's own.
     :data:`AGENT_KIND` (an agent's saved note, ruling 50) keeps its markers but
-    every turn that would be the person's is ``assistant``.
+    every turn that would be the person's is ``assistant``. :class:`AgentTurns` (a captured session another agent typed
+    into, `who_typed`): the turns it names are ``assistant``, the rest as marked.
     """
     text = text or ""
     if not text:
@@ -656,6 +749,7 @@ def turns(text: str, *, page: bool = False, stamps: dict[int, dict] | None = Non
         blocks.insert(0, (0, "page" if saved else "user", None, 0, None))
     out: list[TurnSpan] = []
     previous_stamp = {}
+    by_agent = False
     for i, (start, kind, marker, content_start, raw_t) in enumerate(blocks):
         nxt = blocks[i + 1][0] if i + 1 < len(blocks) else len(text)
         end = start + len(text[start:nxt].rstrip("\r\n"))
@@ -666,7 +760,10 @@ def turns(text: str, *, page: bool = False, stamps: dict[int, dict] | None = Non
                 stamp = previous_stamp
             else:
                 previous_stamp = stamp
-        role = kind if kind == GAP_KIND else (forced or (agent_words(kind) if override == AGENT_KIND else kind))
+        if marker is not None and kind != GAP_KIND:
+            by_agent = _typed_by_agent(kind, marker, start, override)   # a fragment after a gap keeps its turn's answer
+        role = kind if kind == GAP_KIND else (forced or (
+            agent_words(kind) if override == AGENT_KIND or by_agent else kind))
         out.append(TurnSpan(
             index=i + 1, start=start, content_start=min(content_start, end), end=end,
             role=role, marker=marker, ts=stamp.get("ts"), speaker=stamp.get("speaker"),

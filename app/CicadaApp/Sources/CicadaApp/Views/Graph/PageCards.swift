@@ -131,7 +131,7 @@ struct ReferenceCard: View {
         var edited = AttributedString(row.edited.map { " · \($0)" } ?? "")   // G244: the same quiet place
         edited.foregroundColor = CicadaTheme.textTertiary
         guard let title = row.title else { return who + gone + edited }
-        var rest = AttributedString(" · \(title)")
+        var rest = AttributedString(" · \(DayWords.inText(title))")
         rest.foregroundColor = CicadaTheme.textPrimary
         return who + rest + gone + edited
     }
@@ -169,6 +169,7 @@ struct SourceMarkTile: View {
     var body: some View {
         if PageSourceMark.isDrawn(key) {
             let inner = (size * 0.74).rounded()
+            let radius = max(CicadaTheme.scaled(4), size * 0.26)
             ZStack {
                 switch key {
                 case "web":
@@ -178,11 +179,15 @@ struct SourceMarkTile: View {
                     Image(systemName: "doc.text").font(CicadaTheme.font(size: size * 0.6, weight: .medium))
                         .foregroundStyle(CicadaTheme.textSecondary)
                 default:
-                    OriginMark(origin: key, size: inner)
+                    if let picture = MarkPicture.origin(key, tile: size) {
+                        MarkOnTile(picture: picture, tile: size, radius: radius, mark: inner)
+                    } else {
+                        OriginMark(origin: key, size: inner)
+                    }
                 }
             }
             .frame(width: size, height: size)
-            .background(CicadaTheme.shape(max(CicadaTheme.scaled(4), size * 0.26)).fill(CicadaTheme.bgBadge))
+            .background(CicadaTheme.shape(radius).fill(CicadaTheme.bgBadge))
             .accessibilityHidden(true)
         } else {
             Color.clear.frame(width: size, height: size)

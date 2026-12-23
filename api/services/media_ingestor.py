@@ -228,6 +228,27 @@ _UNWRITABLE = re.compile(r'''[^\x21-\x7e]|["<>`{}]''')
 _SPELLED = re.compile(r'''[%\s"<>`{}]''')
 
 
+#: A run of escapes that may hold non-ASCII text.
+_ESCAPED_TEXT = re.compile(r"(?:%[89A-F][0-9A-F])+")
+
+
+def _composed(escaped: str) -> str:
+    """An escaped path with its non-ASCII text composed (NFC), so an accent written as its own character and the letter
+    that holds it are one link. The letter before a combining accent is ASCII and unescaped, so the whole text is read
+    back, composed and escaped again; escapes that are no UTF-8 text stay as they are."""
+    if not _ESCAPED_TEXT.search(escaped):
+        return escaped
+
+    def read(found) -> str:
+        try:
+            return bytes.fromhex(found[0].replace("%", "")).decode("utf-8")
+        except UnicodeDecodeError:
+            return found[0]
+
+    text = unicodedata.normalize("NFC", _ESCAPED_TEXT.sub(read, escaped))
+    return "".join(c if c.isascii() else "".join(f"%{b:02X}" for b in c.encode("utf-8")) for c in text)
+
+
 def _one_path(path: str) -> str:
     """One spelling of a path (RFC 3986 §6.2.2): an escape's hex in capitals, a needless escape read back, and what
     cannot be written raw escaped as UTF-8, so a page's ``/café`` and a stored ``/caf%c3%a9`` are one link."""
@@ -237,6 +258,11 @@ def _one_path(path: str) -> str:
 
     return _UNWRITABLE.sub(lambda c: "".join(f"%{b:02X}" for b in c[0].encode("utf-8", "surrogatepass")),
                            _ESCAPE.sub(escape, path))
+
+
+def _spelled(url: str) -> bool:
+    """Whether this link has, or may take, a second spelling."""
+    return not url.isascii() or bool(_SPELLED.search(url))
 
 
 def _one_host(host: str) -> str:
@@ -250,11 +276,13 @@ def _one_host(host: str) -> str:
                     for label in unicodedata.normalize("NFC", host).split("."))
 
 
-def normalize_url(url: str, *, as_written: bool = False) -> str:
+def normalize_url(url: str, *, as_written: bool = False, composed: bool = True) -> str:
     """Lowercase scheme+host, strip fragment + tracking params, collapse trailing slash, and give the host and path
-    their one spelling (:func:`_one_host`, :func:`_one_path`; the query is decoded already). This is a link's identity:
-    what "already saved" and "still on the list" both compare. ``as_written`` skips the spelling step — the identity
-    before 2026-12-08, only for matching a hash stored then (:func:`legacy_url_hash`).
+    their one spelling (:func:`_one_host`, :func:`_one_path`; the query is decoded already), composed and decomposed
+    Unicode being one (:func:`_composed`). This is a link's identity, decided here and nowhere else: what "already saved",
+    "still on the list" and "remove it" all compare. ``as_written`` skips the spelling step (the identity before
+    2026-12-08) and ``composed=False`` the last one (before 2026-12-21), only for matching a hash stored then
+    (:func:`earlier_hashes`).
 
     YouTube links canonicalize to ``https://www.youtube.com/watch?v=<id>`` so
     ``youtu.be/<id>``, ``/shorts/<id>`` and ``&t=``/``&list=`` variants dedup
@@ -289,6 +317,8 @@ def normalize_url(url: str, *, as_written: bool = False) -> str:
     path = parsed.path.rstrip("/") or ""
     if not as_written:
         host, path = _one_host(host), _one_path(path)
+        if composed:
+            path, query = _composed(path), unicodedata.normalize("NFC", query)
     scheme = (parsed.scheme or "https").lower()
     out = f"{scheme}://{host}{path}"
     if query:
@@ -303,6 +333,13 @@ def url_hash(url: str) -> str:
 def legacy_url_hash(url: str) -> str:
     """:func:`url_hash` as it was for the link's own spelling, for a hash a file stored before there was one identity."""
     return hashlib.sha256(normalize_url(url, as_written=True).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+
+
+def earlier_hashes(url: str) -> set[str]:
+    """The hashes this link's own spelling was filed under before today's identity, today's left out: for a set of hashes
+    stored then (a browser's seen-set), which holds no link to read again."""
+    before = hashlib.sha256(normalize_url(url, composed=False).encode("utf-8", "surrogatepass")).hexdigest()[:12]
+    return {legacy_url_hash(url), before} - {url_hash(url)}
 
 
 def _classify(url: str, from_bookmark_file: bool = False) -> str:
@@ -2161,7 +2198,7 @@ def compute_relevance(fm: dict, *, now: datetime | None = None) -> float:
 def _episode_body(
     meta: MediaMeta,
     url: str,
-    saved_date: str,
+    saved_date: str | None,
     note: str | None,
     folder: str | None = None,
     reason: str | None = None,
@@ -2180,7 +2217,8 @@ def _episode_body(
         lines.append(f"**Channel:** {meta.channel}")
     if folder:
         lines.append(f"**Folder:** {folder}")
-    lines.append(f"**Saved:** {saved_date}")
+    if saved_date:
+        lines.append(f"**Saved:** {saved_date}")
     # G99d — the source export's own recovered save date, when it differs
     # from the ingest date above. Never shown when equal/absent so the common
     # case (saved and imported the same day) doesn't grow a redundant line.
@@ -2256,6 +2294,8 @@ def _saved_day(day: str | None, instant: str | None, moment: datetime | None) ->
 #: the door that holds the batch (:func:`bulk_door`), read by :func:`write_media_episode`; asyncio and ``to_thread``
 #: copy it into the tasks they start.
 _BULK: "contextvars.ContextVar[bool]" = contextvars.ContextVar("media_bulk", default=False)
+#: G245: is the save being written kept with its words and never queued (``history_index.KEPT_BY``)?
+_KEEP: "contextvars.ContextVar[bool]" = contextvars.ContextVar("media_keep", default=False)
 
 
 @contextmanager
@@ -2325,16 +2365,18 @@ def write_media_episode(
             ep_date = min(episode_ids.id_day(published_moment), datetime.now().strftime("%Y-%m-%d"))
         else:
             published = None
+    from api.services import episode_staging, save_dates
+
     episode_id = episode_ids.next_episode_id(episodes_dir, ep_date)
 
     body = episode_scrub.scrub_body(_episode_body(
-        meta, item.url, saved_date, item.note, folder=item.folder, reason=item.reason,
+        # G245 (2026-12-21): a post read off a list with no date of its own says no day: today is when the list was read.
+        meta, item.url, saved_date if saved_moment or not save_dates.listed(item.origin or "") else None, item.note,
+        folder=item.folder, reason=item.reason,
         content_saved_at=validated_added,
         # G140 Q-R10 — a save carrying a session id came from an agent.
         note_by_agent=bool((item.session_id or "").strip()),
     ), writer="media", bank=episodes_dir.parent.name)
-    from api.services import episode_staging
-
     content_hash = episode_staging.content_hash(normalize_url(item.url))
 
     frontmatter = {
@@ -2360,7 +2402,7 @@ def write_media_episode(
         frontmatter["added_at"] = validated_instant
     if published:
         frontmatter[episode_time.PUBLISHED_KEY] = published
-    if posted := saved_at.posted_day(item.posted):
+    if posted := saved_at.posted_day(item.posted) or save_dates.posted_day(item.url):
         frontmatter["posted"] = posted
     if item.origin:
         frontmatter["origin"] = item.origin
@@ -2387,7 +2429,7 @@ def write_media_episode(
         stamp = history_index.entry_stamp(
             frontmatter, has_words=bool((meta.description or "").strip()),
             walled=link_enrichment._excluded_media(item.url, meta.media_type),
-            bulk=_BULK.get(), late=_received_late(saved_moment))
+            bulk=_BULK.get(), late=_received_late(saved_moment), keep=_KEEP.get())
         if stamp is not None:
             frontmatter["processed"] = True
             frontmatter["processed_by"] = stamp
@@ -2579,13 +2621,28 @@ def _file_by_identity(idx: dict) -> None:
     added: dict[str, dict] = {}
     for key, entry in idx.items():
         url = entry.get("url") if isinstance(entry, dict) else None
-        if not isinstance(url, str) or (url.isascii() and not _SPELLED.search(url)):
+        if not isinstance(url, str) or not _spelled(url):
             continue
         h = url_hash(url)
         if h not in idx:
             added.setdefault(h, {"media_entity_id": entry.get("media_entity_id", ""), "url": url,
                                  "alias_of": entry.get("alias_of") or key})
     idx.update(added)
+
+
+def copies(idx: dict, url: str) -> list[dict]:
+    """Every page row that is this link: the one a lookup finds, then any other filed under an older spelling. A link saved
+    again before its two spellings were one identity has two pages; they stay two, a save finds the newest and makes no
+    third, and what the person does to the link (remove it, save it again) reaches each of them."""
+    h = url_hash(url)
+    found = _primary(idx, h) if h in idx else None
+    out = [found] if found else []
+    if _spelled(url):
+        for key, entry in idx.items():
+            link = entry.get("url") if isinstance(entry, dict) and not entry.get("alias_of") else None
+            if key not in out and isinstance(link, str) and _spelled(link) and url_hash(link) == h:
+                out.append(key)
+    return [idx[key] for key in out if isinstance(idx.get(key), dict)]
 
 
 def index_entry(idx: dict, h: str) -> dict | None:
@@ -2836,6 +2893,15 @@ def add_collection(memory_path: Path, entity_id: str, folder: str | None) -> boo
     return True
 
 
+def channel_of(memory_path: Path, entity_id: str | None) -> str | None:
+    """Who a saved page says posted it, read from the page itself (a write of this call included)."""
+    page = Path(memory_path) / "entities" / f"{entity_id}.md"
+    if not entity_id or not page.is_file():
+        return None
+    media = (markdown_parser.parse(page).frontmatter or {}).get("media")
+    return str((media if isinstance(media, dict) else {}).get("channel") or "").strip() or None
+
+
 def give_channel(memory_path: Path, entity_id: str, channel: str | None) -> bool:
     """A link already saved whose page names no author gains the one its list showed, in place and once
     (``media.channel``, the field a video's channel and a feed's publication already use, which the words index
@@ -2914,10 +2980,11 @@ async def append_collections(memory_path: Path, items: list[RawItem], idx: dict,
 
 
 def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, append_list: bool = False,
-                   bulk: bool = False) -> IngestResult:
+                   bulk: bool = False, keep: bool = False) -> IngestResult:
     """The file half of :func:`ingest_one`: no network. ``idx`` is checked again — a link saved since it was
     prepared is a duplicate (and one dropped since gets the offline metadata). ``bulk``: this save is one of a bulk (a
-    list pass over more than a few new rows, :func:`is_bulk`), which waits its turn in the pile (ruling 80)."""
+    list pass over more than a few new rows, :func:`is_bulk`), which waits its turn in the pile (ruling 80). ``keep``:
+    kept with its words and never queued (``history_index.KEPT_BY``)."""
     item, from_bookmark_file = prepared.item, prepared.from_bookmark_file
     h = url_hash(item.url)
     found = existing_hash(item, idx)
@@ -2949,13 +3016,14 @@ def write_prepared(prepared: PreparedItem, memory_path: Path, idx: dict, *, appe
 
     pageless = is_pageless(item)
     entity_id = "" if pageless else _media_entity_id(meta, item, memory_path / "entities")
-    token = _BULK.set(_BULK.get() or bulk)
+    token, kept = _BULK.set(_BULK.get() or bulk), _KEEP.set(keep)
     try:
         episode_id = write_media_episode(
             private_store.folder(memory_path), item, meta, entity_id
         )
     finally:
         _BULK.reset(token)
+        _KEEP.reset(kept)
     if not pageless:
         write_media_entity(memory_path / "entities", entity_id, item, meta, episode_id)
 

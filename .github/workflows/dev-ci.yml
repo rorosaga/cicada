@@ -1,13 +1,15 @@
 # The backend's crucial tier (docs/goals/working-method.md, "Test tiers") on every PR into dev and every push to it, on
 # Linux and Windows; the whole suite in six shards on a push to dev only, `slow` tests included, on both too. The
 # crucial job is the same command as `make test-crucial-backend`: `api/tests/crucial.txt` names the tests that guard CLAUDE.md's rails, and it
-# answers first. On a PR, the app's Swift lint tests run too, on a hosted macOS runner (`swift-lint`); the rest of the Swift tier needs the owner's Mac.
+# answers first. On a PR, the app's Swift lint tests and its crucial tier run too, on a hosted macOS runner (`swift-lint`); the rest of the Swift suite needs the owner's Mac.
 # Cost: the repo is public, so standard GitHub-hosted runners, macOS included, are free.
 name: Dev CI
 
 on:
   push:
-    branches: ["dev"]
+    # `full/**`: the whole suite on a branch before it merges, without loading the owner's Mac (push the same commit
+    # there, read the run, delete the branch).
+    branches: ["dev", "full/**"]
   pull_request:
     branches: ["dev"]
 
@@ -15,13 +17,20 @@ permissions:
   contents: read
 
 concurrency:
-  # A newer push to a PR supersedes its older run. A push to dev groups by commit, so no dev commit's run is cancelled
-  # or dropped as a superseded pending run: each keeps its own result.
-  group: dev-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to a PR or to a `full/` branch supersedes its older run. On dev one run goes to its end and only the
+  # newest commit waits behind it: GitHub drops the ones in between, whose changes the newest holds. A run per commit
+  # (until 2026-12-22) queued 12 whole suites after an afternoon of merges, and every open PR waited hours behind them.
+  # A red run names its commit; `git log <last green>..<red>` is where to look.
+  group: dev-ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/full/') }}
 
 jobs:
   crucial-backend:
+    # Not on a `full/` branch: the six shards there run every test of this tier.
+    # The `name` expression: GitHub leaves a skipped job's expression unevaluated, so the skipped check on that commit
+    # is never named like the required one, which a PR of the same commit could otherwise read as passed.
+    name: ${{ github.event_name && 'crucial-backend' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/full/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -43,6 +52,9 @@ jobs:
   # there: the first step runs the tier without them and must pass; the second runs them apart and fails when one the
   # tier runs whole has no failing test left, so its line leaves the list and the list only shrinks.
   crucial-windows:
+    # As `crucial-backend`.
+    name: ${{ github.event_name && 'crucial-windows' }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/full/') }}
     runs-on: windows-latest
     timeout-minutes: 30
     env:
@@ -120,6 +132,26 @@ jobs:
           path: web-ui-shots/
           retention-days: 14
 
+  # The graph's script tests (`app/CicadaApp/Tests/graph/`): the real graph.js under the bundled d3, headless, nothing to
+  # install. The Swift jobs never run them, so a failing one sat on dev for weeks (#718 to 2026-12-22). About 2 minutes.
+  graph-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: The graph's script tests
+        run: |
+          failed=
+          for f in app/CicadaApp/Tests/graph/*.test.js; do
+            echo "::group::$f"
+            node "$f" || failed="$failed $f"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+
   # Cicada's tailnet node (ruling 51g, `tailnet/`): its Go tests on Tailscale's in-memory control server, a scratch
   # tailnet. Built without cgo, as the release builds it.
   tailnet-node:
@@ -177,11 +209,12 @@ jobs:
   # The whole suite on Windows (G187), in the same six shards, on a push to dev only, as `backend-shard`. Each shard
   # runs its files without the ones `windows-pending.txt` names and must pass (a file that failed passes when run again
   # alone), then those apart: a pending file with no failing test left fails the shard, so its line leaves the list.
-  # A shard takes 11 to 19 minutes at -n 4.
+  # A shard takes about 20 minutes at -n 4, up to 34 on a slow runner (270 shards, 21-22 Dec), and a file run again
+  # adds a few: the job's limit is above that. What catches a hang is each test's own 300 s.
   backend-windows:
     if: github.event_name == 'push'
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     env:
       PYTHONUTF8: "1"
     strategy:
@@ -229,11 +262,14 @@ jobs:
           "$PY" -m pytest -m "not bench and windows_pending" -q -p no:cacheprovider -n 4 --timeout=300 --tb=no --junitxml=pending.xml $("$PY" api/tests/_ci_shard.py ${{ matrix.shard }}/6 | tr -d '\r') || true
           if [ -f pending.xml ]; then "$PY" api/tests/_windows_pending.py pending.xml; fi
 
-  # The app's lint tier: static checks over the Swift sources (design rules, motion, copy, provenance ids), which #517
-  # merged past when only the backend ran here. `swift test --filter Lint` builds the package and runs only the
-  # `*Lint*` test classes: no signing, no app bundle, no window. The macOS 26 image is the one the release build uses
+  # The app's two quick tiers. Lint: static checks over the Swift sources (design rules, motion, copy, provenance ids),
+  # which #517 merged past when only the backend ran here; `swift test --filter Lint` builds the package and runs only the
+  # `*Lint*` test classes. Crucial: the tests that guard CLAUDE.md's rails in the app (`make test-crucial-swift`). No
+  # signing, no app bundle. The job keeps its name: dev's ruleset requires `swift-lint`. The macOS 26 image is the one the release build uses
   # (the app needs its SDK). SwiftPM's `.build` is cached on the package's sources, so a PR rebuilds only what moved.
   swift-lint:
+    # Named by an expression, as `crucial-backend`: skipped on a push, it is not the required check of that name.
+    name: ${{ github.event_name && 'swift-lint' }}
     if: github.event_name == 'pull_request'
     runs-on: macos-26
     timeout-minutes: 20
@@ -251,3 +287,7 @@ jobs:
 
       - name: The lint tests
         run: cd app/CicadaApp && swift test --filter Lint
+
+      # The app's crucial tier (`app/CicadaApp/Tests/crucial-tests.txt`), on the build the step above made.
+      - name: The app's crucial tests
+        run: make test-crucial-swift

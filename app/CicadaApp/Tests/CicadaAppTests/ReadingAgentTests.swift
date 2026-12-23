@@ -5,7 +5,7 @@ import XCTest
 /// G166 — the app half of reading with the person's own agent: the `read` block decodes leniently, the `reading`
 /// sync component refreshes the Feed, the Read section's words and controls are pure functions of the block, and the
 /// Settings model turns the switch on only with an acknowledgement.
-final class ReadingAgentTests: XCTestCase {
+final class ReadingAgentTests: DatedTestCase {
     private func decode(_ json: String) throws -> MediaFeedItem {
         try JSONDecoder().decode(MediaFeedItem.self, from: Data(json.utf8))
     }
@@ -61,8 +61,8 @@ final class ReadingAgentTests: XCTestCase {
 
     func testTheLineSaysOnlyTheKnownFacts() {
         XCTAssertEqual(ReadWords.line(MediaReadState(status: "waiting"), day: nil), "Waiting for your agent")
-        XCTAssertEqual(ReadWords.line(MediaReadState(status: "ok", by: "agent", harness: "claude-code"), day: "Sep 29"),
-                       "Read by Claude Code · Sep 29")
+        XCTAssertEqual(ReadWords.line(MediaReadState(status: "ok", by: "agent", harness: "claude-code"), day: "Sep 29th"),
+                       "Read by Claude Code · Sep 29th")
         XCTAssertEqual(ReadWords.line(MediaReadState(status: "ok", by: "agent"), day: nil), "Read by an unknown agent")
         XCTAssertEqual(ReadWords.line(MediaReadState(status: "needs_login", host: "LinkedIn"), day: nil),
                        "Needs you to sign in to LinkedIn")
@@ -74,7 +74,7 @@ final class ReadingAgentTests: XCTestCase {
     func testNoLineSaysInYourBrowserOrPromisesWhatAnAgentDoes() {
         // Cicada cannot know an agent used a browser: the status lines never say so (spec §7.5).
         for status in ["waiting", "ok", "needs_login", "blocked", "not_found", "failed", "none"] {
-            let line = ReadWords.line(MediaReadState(status: status, by: "agent", host: "example.com"), day: "Sep 29")
+            let line = ReadWords.line(MediaReadState(status: status, by: "agent", host: "example.com"), day: "Sep 29th")
             XCTAssertFalse(line.lowercased().contains("browser"), line)
         }
         let all = [Copy.Reading.switchDetail, Copy.Reading.sheetHow, Copy.Reading.sheetOnlyAsks, Copy.Reading.sheetTerms,
@@ -127,7 +127,7 @@ final class ReadingAgentTests: XCTestCase {
         let utc = TimeZone(identifier: "UTC")!
         let us = Locale(identifier: "en_US")
         let line = FeedRowText.detail(wall, locale: us, timeZone: utc)
-        XCTAssertTrue(line.hasSuffix("Needs sign-in · saved Sep 13"), line)
+        XCTAssertTrue(line.hasSuffix("Needs sign-in · saved Sep 13th"), line)
         XCTAssertFalse(FeedRowText.detail(done, locale: us, timeZone: utc).contains("Needs sign-in"))
     }
 
@@ -168,8 +168,8 @@ final class ReadingAgentTests: XCTestCase {
     func testDayFormatsAStampAndABareDate() {
         let utc = TimeZone(identifier: "UTC")!
         let locale = Locale(identifier: "en_US")
-        XCTAssertEqual(ReadWords.day("2026-09-29T12:01:00Z", locale: locale, timeZone: utc), "Sep 29")
-        XCTAssertEqual(ReadWords.day("2026-09-29", locale: locale, timeZone: utc), "Sep 29")
+        XCTAssertEqual(ReadWords.day("2026-09-29T12:01:00Z", locale: locale, timeZone: utc), "Sep 29th")
+        XCTAssertEqual(ReadWords.day("2026-09-29", locale: locale, timeZone: utc), "Sep 29th")
         XCTAssertNil(ReadWords.day(nil))
         XCTAssertNil(ReadWords.day("garbage"))
     }

@@ -97,6 +97,8 @@ cannot see a one-in-ten defect; both cost cents and need only `ANTHROPIC_API_KEY
 
 - `same_name_battery.py`: 71 labelled single judge inputs (46 one person, 25 two), each replayed N times through the real
   `same_name_people.plan`. Scored as a false split (one person cut in two) or a missed split (two kept as one).
+  `--cases one_pet_cases.json --pets`: pets whose kind the reader guessed ("a cat", then "a dog"), beside a friend's animal and a
+  person of the same name; `--pets` is `sleep_fewer_name_questions` on.
 - `dropped_battery.py` (with `dropped_cases.json`, 28 invented conversations plus the benchmark's own book conversation):
   a fact the person says in passing inside a conversation about something else (a book finished, a film, a trip, a course,
   a purchase, a race, a doctor's visit, a decision; English, Spanish, French; and counter-cases that must not become the
@@ -114,7 +116,44 @@ cannot see a one-in-ten defect; both cost cents and need only `ANTHROPIC_API_KEY
   descriptions, the store, the tail, git), about $0.20 a run. The stories above are a simulated bank and twice hid a
   defect only the real path has; run this before landing a change to who a mention belongs to. Its fixture
   (`same_name_e2e_join.json`) is a doubt a later conversation links, beside a pair nothing links and one person whose
-  life moves on; `expect` names the first names that must end as one page and as two.
+  life moves on; `expect` names the first names that must end as one page and as two. `same_name_e2e_relatives.json` (G209) holds
+  the people a surname confuses: brother and sister, a couple, a father and son of one name, siblings and a cousin with two
+  surnames, an initial, a shop with a family's name; no page may hold facts of two (`expect.apart`). `two_people_cases.json` is
+  the names alone: pairs no model may be asked about, and pairs that must still reach the judge. Both are plain lists: add to
+  them first. 2026-12-22, Sonnet 5.5 with Haiku as judge: brother and
+  sister mixed in 3 of 3 before the names were read first, 0 of 9 after; the other five pairs 0 of 9.
+
+## One fact replaces another (G289)
+
+- `replaced_e2e.py` (`replaced_e2e.json`): the whole Sleep, two nights: what was true, then what changed, said in everyday words
+  in English, Spanish, French and German, beside eight pairs that are both true (a second job, a trip, a lead of another part, a
+  stand-in for one night, a move only wondered about, a change only the assistant spoke of). It reads claims held under a name
+  too, and refuses to count a Sleep that did not finish.
+- `replaced_battery.py` (`replaced_cases.json`): the answers alone, 18 changes and 30 pairs that are both true, each of
+  those handed over with a wrong mark from Stage 1, a wider fact beside a changed detail among them (same company, new role;
+  same school, new degree; same city, new address). Exit 1 when a true fact closes; a case the judge is never shown fails.
+
+2026-12-22, on the Claude plan, whole Sleeps on Sonnet 5.5 with the small judge on Haiku:
+
+| | Before (1 run) | After (3 runs) |
+| --- | --- | --- |
+| The review's five changes, old fact closed | 0 of 5 | 15 of 15 |
+| Five more changes | 0 of 5 (2 partly) | 11 of 15 (1 partly) |
+| Pairs that are both true, closed by this rule | 0 of 8 | 0 of 24 |
+| Small-judge calls, at list price | 19, $0.066 | 87 to 100, $0.079 to $0.106 |
+
+**The scorer shows "a second job" wrongly closed in 2 of the 3**, and this rule did not do it: the name judge joined the owner
+and his sister, who share a surname, and her job title then ended his as a newer value. Nine short Sleeps with only those two
+people joined them 6 times without this change and 5 times with it; there this rule closed the right line 9 of 9 times.
+
+Three of the four misses are the coach: "Pavel Orsini has been coaching me since the start of the month" never says the first
+coach stopped. The added cost is about $0.03 on a night that is nearly all changes; a night where Stage 1 marks nothing as
+changed makes no extra call, only a slightly longer Stage 1 prompt (about 350 tokens a call).
+
+**Three everyday Sleeps** (`run.py`, two people) closed nothing by this rule and kept 41 of 42 updates right. An earlier wording
+closed two there, one plainly wrong: a promotion ended "works at" the same company. The question that reads the old fact alone
+came from that. The answers alone on Haiku, five repeats: 86 of 90 changes closed (the four misses are a vet's name after a
+practice's), 0 of 150 true pairs.
 
 ## The saves battery (G245, ruling 80's plan, Track M)
 

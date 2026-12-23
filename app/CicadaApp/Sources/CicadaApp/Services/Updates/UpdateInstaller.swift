@@ -179,8 +179,8 @@ enum BackendSilence {
 
 /// G182 phase 5 — gets a release ready and hands the swap to a helper that outlives the app.
 ///
-/// **Stage** (in the background, while the person keeps working): download the zip into a temporary folder as
-/// `Cicada.zip`, verify it (`UpdateVerifier`), unzip it with `ditto`, check that what came out is this app — the same
+/// **Stage** (in the background, while the person keeps working): download the zip to `UpdatePartial`'s file, going on
+/// from what an earlier try left there, verify the whole of it (`UpdateVerifier`), unzip it with `ditto`, check that what came out is this app — the same
 /// bundle id, a release build, the version the manifest promised, a signature `codesign --verify --strict --deep`
 /// accepts, and the same Apple team as the running app (`AppleTeam`) — then copy it to a hidden sibling of the installed app, with the manifest in a sidecar beside it so a
 /// deferred install survives a relaunch (`recoverStaged`). Nothing the person runs has changed yet.
@@ -192,7 +192,8 @@ enum BackendSilence {
 /// asked. Any failure puts the old copy back and leaves `update-failed.json`. The new app rewrites `~/.cicada/bin`'s
 /// launchers itself when it opens (`LauncherInstaller`), so the helper never touches them.
 struct UpdateInstaller: Sendable {
-    typealias Download = @Sendable (URLRequest, URL, @escaping @Sendable (Double) -> Void) async throws -> Void
+    /// Fills the partial's file; true when it holds bytes from an earlier try.
+    typealias Download = @Sendable (UpdateManifest, UpdatePartial, @escaping @Sendable (Double) -> Void) async throws -> Bool
     typealias Spawn = @Sendable ([String]) throws -> Void
     /// Whether the app at this path carries a Developer ID signature of this team.
     typealias SignedByTeam = @Sendable (URL, String) -> Bool
@@ -211,6 +212,12 @@ struct UpdateInstaller: Sendable {
     enum Failure: Error, Equatable {
         case folderNotWritable(String)
         case download(String)
+        /// It may pass by itself: what was downloaded is kept, and the next try goes on from there.
+        case network(UpdateNetworkProblem, retryAfter: Duration?)
+        case http(Int)
+        case insecureRedirect
+        case diskFull(needed: Int64)
+        case cannotWrite
         case verify(UpdateVerifier.Failure)
         case unzip
         case noApp
@@ -228,6 +235,11 @@ struct UpdateInstaller: Sendable {
             switch self {
             case .folderNotWritable(let folder): Copy.Updates.reasonFolderNotWritable(folder)
             case .download(let why): why
+            case .network(let problem, _): problem.message
+            case .http(let code): Copy.Updates.reasonHTTP(code)
+            case .insecureRedirect: Copy.Updates.reasonInsecure
+            case .diskFull(let needed): Copy.Updates.reasonDiskFull(needed)
+            case .cannotWrite: Copy.Updates.reasonCannotWrite
             case .verify(let f): f.message
             case .unzip: Copy.Updates.reasonUnzip
             case .noApp: Copy.Updates.reasonNoApp
@@ -258,6 +270,7 @@ struct UpdateInstaller: Sendable {
     let spawn: Spawn
     let signer: AppleTeam.Signer
     let signedByTeam: SignedByTeam
+    let freeSpace: @Sendable (URL) -> Int64?
 
     init(installedApp: URL, bundleIdentifier: String?, publicKeyBase64: String?, cicadaHome: URL,
          port: Int = CicadaRuntime.defaultPort,
@@ -265,11 +278,12 @@ struct UpdateInstaller: Sendable {
          launchAgentPlist: URL = BackendAgentPolicy.plistURL(),
          trashDir: URL = UpdateInstaller.defaultTrashDir,
          workRoot: URL = FileManager.default.temporaryDirectory.appendingPathComponent("CicadaUpdate"),
-         download: @escaping Download = UpdateDownloader.download,
+         download: @escaping Download = UpdateDownloader.download(),
          runner: AgentProcessRunning = LiveAgentProcessRunner(),
          spawn: @escaping Spawn = DetachedSpawn.run,
          signer: AppleTeam.Signer = AppleTeam.running(),
-         signedByTeam: @escaping SignedByTeam = { AppleTeam.signed($0, by: $1) }) {
+         signedByTeam: @escaping SignedByTeam = { AppleTeam.signed($0, by: $1) },
+         freeSpace: @escaping @Sendable (URL) -> Int64? = UpdateDisk.freeSpace) {
         self.installedApp = installedApp.standardizedFileURL
         self.bundleIdentifier = bundleIdentifier
         self.publicKeyBase64 = publicKeyBase64
@@ -285,6 +299,7 @@ struct UpdateInstaller: Sendable {
         self.spawn = spawn
         self.signer = signer
         self.signedByTeam = signedByTeam
+        self.freeSpace = freeSpace
     }
 
     // MARK: Paths
@@ -304,12 +319,13 @@ struct UpdateInstaller: Sendable {
 
     var logFile: URL { cicadaHome.appendingPathComponent("logs/update.log") }
     var helperPIDFile: URL { cicadaHome.appendingPathComponent("update-helper.pid") }
+    var partial: UpdatePartial { UpdatePartial(home: cicadaHome) }
     var tokenFile: URL { cicadaHome.appendingPathComponent("api_token") }
 
     // MARK: Stage
 
-    /// Download, verify, unzip, validate, copy beside the installed app. Throws `Failure` in plain words; the
-    /// temporary folder is removed on every path.
+    /// Download, verify, unzip, validate, copy beside the installed app. Throws `Failure` in plain words. The temporary
+    /// folder is removed on every path; the download is kept only when the connection, or the disk, cut it short.
     func stage(_ manifest: UpdateManifest, progress: @escaping @Sendable (Double) -> Void) async throws -> StagedUpdate {
         let fm = FileManager.default
         let folder = installedApp.deletingLastPathComponent()
@@ -322,24 +338,20 @@ struct UpdateInstaller: Sendable {
         try? fm.createDirectory(at: work, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: work) }
 
-        let zip = work.appendingPathComponent(Self.downloadName)
-        do {
-            try await download(UpdateChecker.request(manifest.url, version: nil), zip, progress)
-        } catch {
-            throw Failure.download(UpdateChecker.Failure.from(error).message)
-        }
-        do {
-            try UpdateVerifier.verify(file: zip, manifest: manifest, publicKeyBase64: publicKeyBase64)
-        } catch let f as UpdateVerifier.Failure {
-            throw Failure.verify(f)
-        }
+        try await fetchVerified(manifest, progress: progress)
+        let zip = partial.file
 
         let extracted = work.appendingPathComponent("extracted")
         try? fm.createDirectory(at: extracted, withIntermediateDirectories: true)
         let unzip = await runner.run(["/usr/bin/ditto", "-x", "-k", zip.path, extracted.path],
                                      environment: Self.toolEnvironment, timeout: Self.unzipTimeout)
-        guard unzip.status == 0 else { throw Failure.unzip }
-        try? fm.removeItem(at: zip)   // ~150 MB the copy below doesn't need
+        guard unzip.status == 0 else {
+            // With no room to unzip, the checked download waits for some; one that won't open is no use.
+            let full = isOutOfRoom(manifest)
+            if !full { partial.discard() }
+            throw full ? Failure.diskFull(needed: Self.unpackedRoom(manifest)) : Failure.unzip
+        }
+        partial.discard()   // ~230 MB the copy below doesn't need
 
         let apps = ((try? fm.contentsOfDirectory(at: extracted, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "app" }
@@ -357,12 +369,52 @@ struct UpdateInstaller: Sendable {
         let copy = await runner.run(["/usr/bin/ditto", app.path, staged.path],
                                     environment: Self.toolEnvironment, timeout: Self.unzipTimeout)
         guard copy.status == 0, fm.fileExists(atPath: staged.appendingPathComponent("Contents/Info.plist").path) else {
+            let full = isOutOfRoom(manifest)
             try? fm.removeItem(at: staged)
-            throw Failure.stage
+            throw full ? Failure.diskFull(needed: Self.unpackedRoom(manifest)) : Failure.stage
         }
         // Without the sidecar the copy still installs this session; it just isn't adopted after a relaunch.
         if let data = try? JSONEncoder().encode(manifest) { try? data.write(to: sidecar, options: .atomic) }
         return StagedUpdate(manifest: manifest, stagedApp: staged, installedApp: installedApp)
+    }
+
+    /// The whole file, checked from its first byte however many tries it took. One that fails after going on from an
+    /// earlier try is deleted and fetched once more from zero; one that came in a single piece, or fails that second
+    /// go, is deleted and reported.
+    private func fetchVerified(_ manifest: UpdateManifest, progress: @escaping @Sendable (Double) -> Void) async throws {
+        var partial = partial
+        while true {
+            do { try partial.prepare() } catch {
+                throw UpdateDisk.isFull(error) ? Failure.diskFull(needed: manifest.size) : Failure.cannotWrite
+            }
+            let missing = manifest.size - partial.bytes(of: manifest)
+            if let free = freeSpace(partial.folder), free < missing { throw Failure.diskFull(needed: missing - free) }
+            let joined: Bool
+            do {
+                joined = try await download(manifest, partial, progress)
+            } catch let f as Failure {
+                if case .verify = f { partial.discard() }
+                throw f
+            } catch {
+                throw Failure.download(error.localizedDescription)
+            }
+            do {
+                return try UpdateVerifier.verify(file: partial.file, manifest: manifest, publicKeyBase64: publicKeyBase64)
+            } catch let f as UpdateVerifier.Failure {
+                let last = !joined || partial.note?.again == true
+                partial.discard()
+                if last { throw Failure.verify(f) }
+                partial.again = true
+                progress(0)
+            }
+        }
+    }
+
+    /// Unzipped, a release is about three times its zip.
+    private static func unpackedRoom(_ manifest: UpdateManifest) -> Int64 { manifest.size * 3 }
+
+    private func isOutOfRoom(_ manifest: UpdateManifest) -> Bool {
+        freeSpace(partial.folder).map { $0 < Self.unpackedRoom(manifest) } ?? false
     }
 
     static func info(of app: URL) -> [String: Any]? {
@@ -720,73 +772,5 @@ enum DetachedSpawn {
         var pid: pid_t = 0
         let rc = posix_spawn(&pid, argv[0], &actions, &attr, cArgs, cEnv)
         guard rc == 0 else { throw Failed(code: rc) }
-    }
-}
-
-/// G182 — the zip's download, with progress, straight to a file (a 150 MB body never sits in memory). An ephemeral
-/// session: no cookies, nothing cached. Only `UpdateInstaller` calls it, after the person's switch or click.
-final class UpdateDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    private let destination: URL
-    private let progress: @Sendable (Double) -> Void
-    private var continuation: CheckedContinuation<Void, Error>?
-    private var moveError: Error?
-    private let lock = NSLock()
-
-    private init(destination: URL, progress: @escaping @Sendable (Double) -> Void) {
-        self.destination = destination
-        self.progress = progress
-    }
-
-    static let download: UpdateInstaller.Download = { request, destination, progress in
-        let delegate = UpdateDownloader(destination: destination, progress: progress)
-        let config = URLSessionConfiguration.ephemeral
-        config.httpShouldSetCookies = false
-        config.httpCookieAcceptPolicy = .never
-        config.timeoutIntervalForRequest = 60
-        let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-        defer { session.finishTasksAndInvalidate() }
-        let task = session.downloadTask(with: request)
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-                delegate.lock.lock()
-                delegate.continuation = c
-                delegate.lock.unlock()
-                task.resume()
-            }
-        } onCancel: {
-            task.cancel()
-        }
-    }
-
-    private func finish(_ error: Error?) {
-        lock.lock()
-        let c = continuation
-        continuation = nil
-        lock.unlock()
-        if let error { c?.resume(throwing: error) } else { c?.resume() }
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
-                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        progress(min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
-    }
-
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        // The file at `location` is gone when this returns, so it moves now.
-        if let http = downloadTask.response as? HTTPURLResponse, http.statusCode != 200 {
-            moveError = UpdateChecker.Failure.http(http.statusCode)
-            return
-        }
-        do {
-            try? FileManager.default.removeItem(at: destination)
-            try FileManager.default.moveItem(at: location, to: destination)
-        } catch {
-            moveError = error
-        }
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        finish(error ?? moveError)
     }
 }

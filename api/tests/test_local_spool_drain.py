@@ -4,7 +4,7 @@ The stuck state, measured on a second computer: four entries of ``/capture/trans
 own loopback address, a path and a few fields each) kept while the backend was down; their hooks never fired again, so
 ``capture._flush_local`` never ran, and the machine reported ``unsent: 4`` for weeks. Three transcripts still existed,
 one was an empty file. Here: the same entries, a backend that starts (``local_spool.start``, what the lifespan does),
-no hook firing — they leave, the empty one counted as rejected; on a copy they reach the home's queue the way a session
+no hook firing — they leave, the empty one not counted as a loss; on a copy they reach the home's queue the way a session
 that ends today does. Synthetic names; nothing leaves the process."""
 from __future__ import annotations
 
@@ -88,10 +88,11 @@ def test_a_backend_that_starts_sends_the_sessions_its_hooks_kept_with_no_hook_fi
     assert spool.counts(home)["waiting"] == 4                  # what the home would read as "unsent": 4
 
     assert local_spool.start(first_pass_s=0.05, interval_s=0.2)    # the backend came up; nothing else happens
+    # The empty one leaves with the rest and is no loss: nothing is counted.
     assert _wait(lambda: spool.pending(home) == 0), spool.counts(home)
+    assert spool.counts(home) == {"waiting": 0, "held": 0, "rejected": 0}
 
     assert len(_episodes(env)) == 3                            # one episode per session, the empty one writes none
-    assert spool.counts(home) == {"waiting": 0, "held": 0, "rejected": 1}    # the empty one counted, as a refusal is
     for sid in sids[:3]:
         assert any(sid in p.read_text() for p in _episodes(env))
 
@@ -251,7 +252,7 @@ def test_on_a_copy_the_stuck_entries_reach_the_follower_queue_and_the_unsent_cou
     assert copy                                                     # the follower was woken to send and say what is left
     routes = sorted((spool.read(p)["route"], spool.read(p)["body"]["session_id"]) for p in spool.entries(home))
     assert routes == sorted(("/capture/session", sid) for sid in sids[:3])     # the local entries are gone, the home's wait
-    assert replica._unsent() == {"waiting": 3, "held": 0, "rejected": 1}
+    assert replica._unsent() == {"waiting": 3, "held": 0, "rejected": 0}
 
     sent: list = []
 
@@ -263,7 +264,7 @@ def test_on_a_copy_the_stuck_entries_reach_the_follower_queue_and_the_unsent_cou
     monkeypatch.setattr(replica._STATE, "bank_id", "bank-1")
     replica._flush_hook_spool()
     assert sorted(s[2] for s in sent) == sorted(sids[:3]) and {s[1] for s in sent} == {"/capture/session"}
-    assert replica._unsent() == {"waiting": 0, "held": 0, "rejected": 1}      # the chip's light clears by itself
+    assert replica._unsent() == {"waiting": 0, "held": 0, "rejected": 0}      # the chip's light clears by itself
 
 
 def test_on_a_copy_an_entry_for_another_port_is_not_taken(env, copy):
@@ -277,7 +278,19 @@ def test_on_a_copy_an_empty_transcript_is_finished_not_queued_for_the_home(env, 
     home = runtime_layout.cicada_home()
     _keep(home, env, _sid(1), empty=True)
     assert local_spool.drain_once() == {"done": 0, "finished": 1, "waiting": 0}
-    assert spool.pending(home) == 0 and _rejected(home) == 1
+    assert spool.pending(home) == 0 and _rejected(home) == 0
+
+
+def test_an_empty_session_is_no_loss_at_either_door(env):
+    """The hook's own flush is answered 200 ``empty``; the backend's pass must count the same session the same way."""
+    home = runtime_layout.cicada_home()
+    _keep(home, env, _sid(1), empty=True)
+    hook_client.flush_waiting(home, {"CICADA_API_BASE": OWN, "CICADA_API_TOKEN": "t"}, budget=10,
+                              post=lambda *a: (200, json.dumps({"status": "empty"})))
+    assert spool.pending(home) == 0 and _rejected(home) == 0
+    _keep(home, env, _sid(2), empty=True)
+    local_spool.drain_once()
+    assert spool.pending(home) == 0 and _rejected(home) == 0
 
 
 def test_the_pass_runs_off_the_event_loop_in_its_own_thread(env, monkeypatch):
@@ -289,3 +302,53 @@ def test_the_pass_runs_off_the_event_loop_in_its_own_thread(env, monkeypatch):
     local_spool.start(first_pass_s=0.01, interval_s=0.1)
     assert _wait(lambda: seen)
     assert seen[0] == "cicada-local-spool"
+
+
+# --- an entry is never gone uncounted, and never deleted for one bad read ----------------------------------------------
+
+def test_an_entry_that_finishes_is_counted_before_it_goes(env, monkeypatch):
+    """Removed first and counted second, a backend restarted in between (or a refused write) lost the number for good,
+    and a reader saw nothing waiting and nothing rejected (a Windows shard, 2026-12-22)."""
+    home = runtime_layout.cicada_home()
+    _keep(home, env, _sid(1), gone=True)
+    waiting_when_counted: list[int] = []
+    real = spool._count
+
+    def count(*a, **kw):
+        waiting_when_counted.append(spool.pending(home))
+        return real(*a, **kw)
+
+    monkeypatch.setattr(spool, "_count", count)
+    local_spool.drain_once()
+    assert waiting_when_counted == [1] and spool.pending(home) == 0 and _rejected(home) == 1
+
+
+def test_a_count_that_cannot_be_written_keeps_the_entry(env, monkeypatch):
+    home = runtime_layout.cicada_home()
+    _keep(home, env, _sid(1), gone=True)
+    with monkeypatch.context() as refused:
+        refused.setattr(spool, "_atomic", lambda *a: False)
+        local_spool.drain_once()
+        assert spool.pending(home) == 1 and _rejected(home) == 0
+    local_spool.drain_once()
+    assert spool.pending(home) == 0 and _rejected(home) == 1
+
+
+def test_an_entry_that_could_not_be_read_this_time_is_not_deleted(env, monkeypatch):
+    home = runtime_layout.cicada_home()
+    path = _keep(home, env, _sid(1))
+    door = spool.door()
+    real = door.read_text
+
+    def held(p, *a, **kw):
+        if Path(p) == path:
+            raise PermissionError("held by another process")
+        return real(p, *a, **kw)
+
+    monkeypatch.setattr(door, "read_text", held)
+    local_spool.drain_once()
+    spool.flush(home, lambda route, body: 200, deadline=time.monotonic() + 5, keep=hook_client.keep,
+                size_of=lambda p, n: n)
+    assert path.exists() and not _episodes(env)
+    monkeypatch.setattr(door, "read_text", real)
+    assert local_spool.drain_once()["done"] == 1 and len(_episodes(env)) == 1

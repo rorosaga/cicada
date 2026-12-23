@@ -28,8 +28,9 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import page_ledgers
 from api.services import (
-    claim_reconciler as reconciler, claims_ledger, git_service, inbox_generator, inbox_questions, markdown_parser, page_lock,
+    claim_reconciler as reconciler, git_service, inbox_generator, inbox_questions, markdown_parser, page_lock,
     value_alignment as va, write_admission,
 )
 from api.services.claims import parse_claims, write_claims
@@ -172,7 +173,7 @@ def said_in(line: va.Line) -> tuple[str, str]:
     return days[0] if days else ("", "")
 
 
-def refusal(older: va.Line, newer: va.Line, asked: set[str]) -> str | None:
+def refusal(older: va.Line, newer: va.Line, asked: set[str], bank: Path) -> str | None:
     """Why a pair may not be joined whatever the judge says: the live path's rails, in code."""
     from api.services.inbox_tend import may_close
 
@@ -196,7 +197,7 @@ def refusal(older: va.Line, newer: va.Line, asked: set[str]) -> str | None:
         return "an open inbox question names one of them"
     if _object(older) == _object(newer):
         return "both say the same thing"
-    if not may_close(b, [a]):
+    if not may_close(b, [a], bank):
         return "the person's own words would be closed in favour of a machine claim"
     if reconciler.trust_decision(b, a) != "SUPERSEDE":
         return "the trust rules would not let the newer close the older"
@@ -279,7 +280,7 @@ def plan_page(read: Read, bank: Path, judge: Callable[[str], dict], meter: Meter
     why: dict[tuple[int, int], str] = {}
     for new, other in pairs:
         older, newer = sorted((new, other), key=lambda ln: (_said(ln), ln.predicate))
-        bad = refusal(older, newer, asked)
+        bad = refusal(older, newer, asked, bank)
         if bad is not None:
             row["refused"].append({"older": _member(older), "newer": _member(newer), "stage": bad})
             continue
@@ -305,7 +306,7 @@ def plan_page(read: Read, bank: Path, judge: Callable[[str], dict], meter: Meter
     for group in va.groups(kept):
         ordered = sorted(group, key=lambda ln: (_said(ln), ln.predicate))
         # Each step of the chain must pass the rails too (a chain may join two lines the judge never paired).
-        stage = next((refusal(a, b, asked) for a, b in zip(ordered, ordered[1:]) if refusal(a, b, asked)), None)
+        stage = next((refusal(a, b, asked, bank) for a, b in zip(ordered, ordered[1:]) if refusal(a, b, asked, bank)), None)
         members = [_member(ln) for ln in ordered]
         if stage is not None:
             row["refused"].append({"older": members[0], "newer": members[-1], "stage": stage})
@@ -411,7 +412,7 @@ class Undo:
 
     def remember(self, path) -> None:
         path = Path(path)
-        for p in (path, claims_ledger.path_for(path)) if path.suffix == ".md" else (path,):
+        for p in (path, *page_ledgers.paths(path)) if path.suffix == ".md" else (path,):
             if p not in self.saved:
                 self.saved[p] = p.read_bytes() if p.is_file() else None
 
@@ -463,7 +464,7 @@ def apply_page(path: Path, row: dict, groups: list[dict], bank: Path, result: Re
         if any(ln is None for ln in lines):
             result.skip("no_longer_open")
             continue
-        bad = next((refusal(a, b, asked) for a, b in zip(lines, lines[1:]) if refusal(a, b, asked)), None)
+        bad = next((refusal(a, b, asked, bank) for a, b in zip(lines, lines[1:]) if refusal(a, b, asked, bank)), None)
         if bad is not None:
             result.skip("rails_now_refuse")
             continue

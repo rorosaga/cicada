@@ -23,7 +23,7 @@
       "facts": [
         {
           "claimId": "clm_website_0",
-          "text": "alpha-co website https://alpha-co.example/",
+          "text": "Alpha Co website https://alpha-co.example/",
           "predicate": "website",
           "context": "general"
         }
@@ -50,25 +50,25 @@
       "facts": [
         {
           "claimId": "clm_employs_4",
-          "text": "alpha-co employs person-4",
+          "text": "Alpha Co employs person-4",
           "predicate": "employs",
           "context": "general"
         },
         {
           "claimId": "clm_employs_3",
-          "text": "alpha-co employs person-3",
+          "text": "Alpha Co employs person-3",
           "predicate": "employs",
           "context": "general"
         },
         {
           "claimId": "clm_employs_2",
-          "text": "alpha-co employs person-2",
+          "text": "Alpha Co employs person-2",
           "predicate": "employs",
           "context": "general"
         },
         {
           "claimId": "clm_employs_1",
-          "text": "alpha-co employs person-1",
+          "text": "Alpha Co employs person-1",
           "predicate": "employs",
           "context": "general"
         }

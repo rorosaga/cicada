@@ -5,7 +5,8 @@ import CicadaUI
 /// drag area, the traffic lights and double-click-to-zoom in every gap (R-DS16): the sidebar
 /// toggle after the traffic lights, the command bar centred, the page's `?` at the right.
 struct ShellToolbar: ToolbarContent {
-    @Binding var labelled: Bool
+    let labelled: Bool
+    let toggleSidebar: () -> Void
     /// Which popover the page's `?` opens (R-DS18) — `HelpContent.page(selectedTab)`.
     let help: HelpContent
     let chrome: ShellChrome
@@ -17,7 +18,7 @@ struct ShellToolbar: ToolbarContent {
             IconButton(systemName: "sidebar.left",
                        help: (labelled ? Copy.showIconRail : Copy.showLabelledSidebar) + " (⌃⌘S)",
                        accessibilityLabel: labelled ? Copy.showIconRail : Copy.showLabelledSidebar,
-                       size: .titlebar) { labelled.toggle() }
+                       size: .titlebar, action: toggleSidebar)
                 .shellChrome(chrome)
         }
         ChromeToolbarItem(placement: .principal) {

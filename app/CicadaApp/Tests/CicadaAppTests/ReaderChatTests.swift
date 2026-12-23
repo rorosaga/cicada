@@ -200,7 +200,7 @@ final class ReaderChatTests: XCTestCase {
         // A conversation with no stored turn times shows its own day once.
         let plain = Self.conversation([Line(marker: "user", text: "hi"), Line(marker: "assistant", text: "hello")],
                                       timestamp: "2026-10-12T08:00:00+00:00", harness: "claude-code")
-        XCTAssertEqual(days(rows(plain).rows), ["Mon, Oct 12"])
+        XCTAssertEqual(days(rows(plain).rows), ["Mon, Oct 12th"])
     }
 
     func testARunShowsItsFaceNameAndTimeOnceAndTheNameOnlyWhenItChanges() {
@@ -246,6 +246,46 @@ final class ReaderChatTests: XCTestCase {
     }
 
     // MARK: Relayed conversations (ruling 32)
+
+    // MARK: A message another agent sent (G253)
+
+    /// Written `user:`, but never on the person's side; named by who sent it, never by the app that received it.
+    func testAnotherAgentsMessageLeavesThePersonsSideAndNamesItsSender() {
+        func doc(sender: String?) -> EpisodeText {
+            let doc = Self.conversation([
+                Line(marker: "user", text: "Second opinion wanted: is Tool A a harness?", ts: "2026-10-19T09:00:00+00:00"),
+                Line(marker: "assistant", text: "It is a harness.", ts: "2026-10-19T09:01:00+00:00"),
+                Line(marker: "user", text: "Thanks. I prefer Tool A.", ts: "2026-10-19T09:02:00+00:00"),
+            ], harness: "cursor", origin: "cursor", captureKind: "transcript")
+            let turns = doc.turns.map { t in
+                t.index > 1 ? t : EpisodeTurn(index: t.index, start: t.start, contentStart: t.contentStart, end: t.end,
+                                              role: "assistant", marker: "user", ts: t.ts, typedByAgent: true, sender: sender)
+            }
+            return EpisodeText(episode: doc.episode, text: doc.text, title: doc.title, timestamp: doc.timestamp,
+                               harness: doc.harness, origin: doc.origin, captureKind: doc.captureKind, turns: turns)
+        }
+        let known = messages(rows(doc(sender: "claude-code")).rows)
+        XCTAssertEqual(known.map(\.side), [.other, .other, .person])
+        XCTAssertEqual(known[0].header?.name, "From Claude Code")
+        XCTAssertEqual(known[0].header?.avatar, .mark("claude-code"))
+        XCTAssertEqual(known[1].header?.name, "Cursor", "the receiving agent's own reply says so after another agent spoke")
+        XCTAssertEqual(known[1].header?.avatar, .mark("cursor"))
+        XCTAssertEqual(known[2].speaker, Copy.you)
+
+        let unknown = messages(rows(doc(sender: nil)).rows)
+        XCTAssertEqual(unknown.map(\.side), [.other, .other, .person])
+        XCTAssertEqual(unknown[0].header?.name, "From another agent")
+        XCTAssertEqual(unknown[0].header?.avatar, ReaderChat.Avatar.none, "never the receiving agent's mark")
+    }
+
+    func testATurnsSenderDecodesAndAnOlderBackendSendsNone() throws {
+        let new = try JSONDecoder().decode(EpisodeTurn.self, from: Data(#"{"index":1,"role":"assistant","marker":"user","typedByAgent":true,"sender":"codex"}"#.utf8))
+        XCTAssertTrue(new.typedByAgent)
+        XCTAssertEqual(new.sender, "codex")
+        let old = try JSONDecoder().decode(EpisodeTurn.self, from: Data(#"{"index":1,"role":"user"}"#.utf8))
+        XCTAssertFalse(old.typedByAgent)
+        XCTAssertNil(old.sender)
+    }
 
     /// Ruling 58 — a chat that went on after its import: the imported part is "You", a later turn says who relayed it.
     func testAChatThatWentOnAfterItsImportNamesTheRelayTurnByTurn() {
@@ -385,8 +425,8 @@ final class ReaderChatTests: XCTestCase {
         XCTAssertEqual(day("2026-10-19T01:00:00Z"), "Today")
         XCTAssertEqual(day("2026-10-18T23:00:00Z"), "Yesterday")
         XCTAssertEqual(day("2026-10-15T12:00:00Z"), "Thursday")
-        XCTAssertEqual(day("2026-09-03T12:00:00Z"), "Thu, Sep 3")
-        XCTAssertEqual(day("2025-03-02T12:00:00Z"), "Mar 2, 2025")
+        XCTAssertEqual(day("2026-09-03T12:00:00Z"), "Thu, Sep 3rd")
+        XCTAssertEqual(day("2025-03-02T12:00:00Z"), "Mar 2nd, 2025")
     }
 
     func testKeysMoveFromTheRowAtTheTop() {
@@ -413,7 +453,7 @@ final class ReaderChatTests: XCTestCase {
         XCTAssertEqual(ReaderHeader.title(Self.claudeCodeSession()), "Index switch")
         let note = EpisodeText(episode: "ep_2026-10-18_002", text: "A note.", title: "Notes · 2026-10-18",
                                turns: [EpisodeTurn(index: 1, start: 0, contentStart: 0, end: 7)])
-        XCTAssertEqual(ReaderHeader.title(note), "Notes · 2026-10-18", "a document keeps its title")
+        XCTAssertEqual(ReaderHeader.title(note), DayWords.inText("Notes · 2026-10-18"), "a document keeps its day, in words")
     }
 
     func testAChatMetaDropsTheDayAndTheCountAndNamesTheVendorOnce() {
@@ -425,7 +465,7 @@ final class ReaderChatTests: XCTestCase {
         // The document view is unchanged.
         let note = EpisodeText(episode: "ep_2026-10-18_002", text: "A note.", timestamp: "2026-10-18T10:00:00+00:00",
                                turns: [EpisodeTurn(index: 1, start: 0, contentStart: 0, end: 7)])
-        XCTAssertEqual(ReaderHeader.meta(note, locale: us, timeZone: utc), "Oct 18, 2026 · 1 turn")
+        XCTAssertEqual(ReaderHeader.meta(note, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!, locale: us, timeZone: utc), "Oct 18th · 1 turn")
     }
 
     // MARK: What never folds

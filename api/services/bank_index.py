@@ -259,7 +259,7 @@ def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
     out: dict[str, tuple[int, int]] = {}
     ledgers: dict[str, tuple[int, int]] = {}
     try:
-        for name, stamp in private_store.listing(directory, (".md", LEDGER_SUFFIX)).items():
+        for name, stamp in private_store.listing(directory, (".md", *LEDGER_SUFFIXES)).items():
             (out if name.endswith(".md") else ledgers)[name] = stamp
     except OSError:
         # Missing, a plain file, unreadable: an empty listing, never a raise into
@@ -272,8 +272,8 @@ def _scan_uncached(directory: Path) -> dict[str, tuple[int, int]]:
     return out
 
 
-#: ``claims_ledger.SUFFIX``: a page's claims past 64k characters (`entities/<id>.claims.jsonl`).
-LEDGER_SUFFIX = ".claims.jsonl"
+#: ``page_ledgers.SUFFIXES``: a page's claims past 64k characters and its older facts, beside it.
+LEDGER_SUFFIXES = (".claims.jsonl", ".facts.jsonl")
 #: directory -> the last few (listing, {ledger file: (mtime_ns, size)}) the scan saw together. The same scan stats both,
 #: so a listing shared under :func:`shared_scans` — or seeded from the SSE tick's walk — has its ledgers for free.
 _LEDGERS: dict[str, list[tuple[dict, dict[str, tuple[int, int]]]]] = {}
@@ -281,7 +281,7 @@ _LEDGERS_KEPT = 4
 
 
 def ledger_fingerprint(directory: Path) -> str:
-    """The folder's claims ledgers as a change stamp (``""`` for none), seen by the same scan as its pages.
+    """The folder's page ledgers as a change stamp (``""`` for none), seen by the same scan as its pages.
 
     A page write moves the page first and shrinks its ledger just after (``markdown_parser.write``: lines the ledger
     loses go after the page, so a crash never loses a claim). A read between the two folds a line the page now holds,
@@ -350,9 +350,14 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
             known.pop(name)
         if gone:
             _bump(key)
+        # What this call answers with, by name: the cache is shared, and another caller may forget it (or some of it)
+        # while the parses below run, so the answer is never read back from the cache alone (2026-12-22: 156 of 4,262
+        # saves missing from one listing).
+        mine_held: dict[str, IndexedFile] = {}
         for name, (mtime_ns, size) in current.items():
             hit = known.get(name)
             if hit is not None and hit.mtime_ns == mtime_ns and hit.size == size:
+                mine_held[name] = hit
                 continue
             to_parse.append((name, mtime_ns, size))
         # `exact`: the cache will match this listing exactly once the parses below are stored — false when one is not
@@ -369,8 +374,13 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
         if len(to_parse) > _PARSE_GUARD_MIN:
             with _lock:
                 known = _cache.get(key, {})
-                to_parse = [t for t in to_parse
-                            if not ((h := known.get(t[0])) is not None and h.mtime_ns == t[1] and h.size == t[2])]
+                left = []
+                for t in to_parse:
+                    if (h := known.get(t[0])) is not None and h.mtime_ns == t[1] and h.size == t[2]:
+                        mine_held[t[0]] = h
+                    else:
+                        left.append(t)
+                to_parse = left
         for name, mtime_ns, size in to_parse:
             path = directory / name
             try:
@@ -397,10 +407,12 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
                     stamp_now = (st.st_mtime_ns, st.st_size)
                 except FileNotFoundError:
                     stamp_now = None
+                entry = IndexedFile(path=path, mtime_ns=mtime_ns, size=size, frontmatter=fm, has_turns=has_turns)
+                if stamp_now is not None:
+                    mine_held[name] = entry   # rewritten since: still a file of this folder, read again next time
                 if stamp_now == (mtime_ns, size):
                     parse_count += 1
-                    store[name] = IndexedFile(path=path, mtime_ns=mtime_ns, size=size, frontmatter=fm,
-                                              has_turns=has_turns)
+                    store[name] = entry
                     exact = exact and _GEN[key] == mine
                     _bump(key)
                     mine = _GEN[key]
@@ -409,6 +421,11 @@ def _files(memory_path: Path, subdir: str) -> tuple[list[IndexedFile], int]:
 
     with _lock:
         gen = _GEN[key]
+        known = _cache.get(key, {})
+        if any(name not in known for name in mine_held):
+            # The cache lost files this call holds: the whole answer, kept nowhere, and the next call parses what is missing.
+            whole = {**mine_held, **known}
+            return [whole[n] for n in sorted(whole)], gen
         held = _SORTED.get(key)
         if held is not None and held[0] == gen:
             entries = held[1]   # every change to the cache moves the generation: still its entries, sorted
@@ -566,9 +583,20 @@ _TURNS_MAX = 64
 
 
 def dir_stamp(memory_path: Path, subdir: str) -> tuple[int, int]:
-    """(file count, max mtime_ns) — a cheap change stamp, no parsing."""
-    current = _scan(Path(memory_path) / subdir)
-    return len(current), max((m for m, _ in current.values()), default=0)
+    """(file count, max mtime_ns) — a cheap change stamp, no parsing. Worked out once per listing: a caller that asks
+    per page inside one :func:`shared_scans` block pays for one walk and one pass over it, not one of each per page."""
+    directory = Path(memory_path) / subdir
+    current = _scan(directory)
+    hit = _DIR_STAMPS.get(str(directory))
+    if hit is not None and hit[0] is current:
+        return hit[1]
+    stamp = (len(current), max((m for m, _ in current.values()), default=0))
+    _DIR_STAMPS[str(directory)] = (current, stamp)
+    return stamp
+
+
+#: directory -> (the listing last stamped, its stamp), as :data:`_FINGERPRINTS`: a listing is never mutated once made.
+_DIR_STAMPS: dict[str, tuple[dict, tuple[int, int]]] = {}
 
 
 def fingerprint(entries) -> str:

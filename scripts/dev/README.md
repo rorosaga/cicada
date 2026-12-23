@@ -118,7 +118,8 @@ backend fix must not wait behind them. The installed stamp stays, so the app ins
 side has done is kept in `logs/.auto-update-backend` (the commit it was done for) so a waiting app does not restart the
 backend every tick. When the app has waited 2 hours, each tick logs one `WARNING: the app update has waited N minutes`
 line (the first deferral's time is `logs/.auto-update-app-deferred`, cleared when the app installs). A lock whose holder
-is gone is cleared. Without that folder, or for a change that builds no app, nothing changes.
+is gone is cleared. A `priority` file in that folder names the job whose turn is next (`heavy` yields to it): the app
+gives way to it too, until it has waited 2 hours itself. Without that folder, or for a change that builds no app, nothing changes.
 
 ## The auto-updater builds the tailnet node (G132, ruling 51g)
 

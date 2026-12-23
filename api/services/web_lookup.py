@@ -53,7 +53,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from api.services import entity_relations, web_settle
+from api.services import entity_relations, page_ledgers, web_settle
 
 STAGE = "web_check"
 DEFAULT_PER_RUN = 8
@@ -717,7 +717,7 @@ async def _read_changed(fn, memory_path: Path, report: Report, *, by: str, skip:
 
     def write(d, obs) -> None:
         with page_lock.page_lock(memory_path):
-            _snapshot(memory_path, report, [f"entities/{d.entity_id}.md", f"entities/{d.entity_id}.claims.jsonl"])
+            _snapshot(memory_path, report, page_ledgers.files(d.entity_id))
             applied = source_refresh.apply(memory_path, entity_id=d.entity_id, ref=d.ref, predicate=d.predicate, obs=obs,
                                            checker_kind=source_refresh.AGENT, label=by, author=by,
                                            trigger="sleep/web-check", today=today)
@@ -739,7 +739,7 @@ async def _run_tail(
     """Look up and settle this run's public-thing questions. Never raises; the caller commits ``report.paths``.
     ``llm_fn``/``engine`` are test seams (a fake search tool); production resolves both here, lazily — no engine is
     resolved, and no registry touched, when there is nothing to look up."""
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
     report = report if report is not None else Report()
     memory_path = Path(memory_path)
@@ -748,7 +748,7 @@ async def _run_tail(
     if cap <= 0:
         report.reason = "off"
         return report
-    if not network_allowed():
+    if not lookups_allowed():
         report.reason = "gate"
         return report
     facts = await asyncio.to_thread(web_settle.bank_facts, memory_path)
@@ -787,9 +787,9 @@ async def _run_tail(
                                     by_kind="sleep", reason=a.reason, engine=label)
             continue
         _snapshot(memory_path, report, [
-            f"entities/{c.entity_id}.md", f"entities/{c.entity_id}.claims.jsonl", pending_store.PENDING_STORE_FILE,
+            *page_ledgers.files(c.entity_id), pending_store.PENDING_STORE_FILE,
             f"inbox/{c.item_id}.md", f"inbox/{web_settle.SETTLED_DIR}/{c.item_id}.md",
-            *([f"entities/{c.other_id}.md", f"entities/{c.other_id}.claims.jsonl"] if c.other_id else [])])
+            *(page_ledgers.files(c.other_id) if c.other_id else [])])
         try:
             done = await asyncio.to_thread(settle_answer, memory_path, c, a, by=by, label=label, facts=facts)
         except web_settle.NotSettleable:
@@ -862,11 +862,11 @@ async def dry_run(memory_path: Path, settings, *, limit: int, include_recent: bo
     as a click is never gated; the gate's state is reported. ``include_recent`` re-measures questions a run already
     looked up in the last 30 days (the memo is read, never written)."""
     from api.services import name_guard
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
     memory_path = Path(memory_path)
     today = today or date.today()
-    out: dict[str, Any] = {"gate": "on" if network_allowed() else "off", "eligible": 0, "looked_up": 0,
+    out: dict[str, Any] = {"gate": "on" if lookups_allowed() else "off", "eligible": 0, "looked_up": 0,
                            "would_settle": 0, "with_mentions": 0, "with_description": 0, "bare_name_queries": 0,
                            "by_kind": {}}
     facts = await asyncio.to_thread(web_settle.bank_facts, memory_path)
@@ -990,14 +990,14 @@ async def sweep(memory_path: Path, settings, *, dry_run: bool = True, limit: int
     ``--trace``) is told each looked-up question, its context and its answer; ``raw_sink`` (``--trace-raw``) each raw
     engine response. Never raises."""
     from api.services import agent_engine, sleep_cycle
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
     memory_path = Path(memory_path)
     today = today or date.today()
     if dry_run and limit is None:
         limit = SWEEP_DRY_RUN_LIMIT
     facts = await asyncio.to_thread(web_settle.bank_facts, memory_path)
-    out: dict[str, Any] = {"dry_run": dry_run, "gate": "on" if network_allowed() else "off", "eligible": 0,
+    out: dict[str, Any] = {"dry_run": dry_run, "gate": "on" if lookups_allowed() else "off", "eligible": 0,
                            "looked_up": 0, "settled": 0, "would_settle": 0, "by_kind": {},
                            "census": await asyncio.to_thread(web_settle.census, memory_path, facts)}
     if not dry_run:

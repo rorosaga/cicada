@@ -3,8 +3,8 @@ import Foundation
 /// The shell's words (DS-1; DESIGN_RULES §5.1). Plain, sentence case, no jargon.
 extension Copy {
     public static let pages = "Pages"
-    public static let showIconRail = "Show icon rail"
-    public static let showLabelledSidebar = "Show labelled sidebar"
+    public static let showIconRail = "Collapse sidebar to icons"
+    public static let showLabelledSidebar = "Expand sidebar"
     public static let switchToLight = "Switch to light appearance"
     public static let switchToDark = "Switch to dark appearance"
     public static let settingsHelp = "Settings (⌘,)"

@@ -60,6 +60,7 @@ from api.services import (
     watch_history,
     youtube_lists,
 )
+from api.services.channel_registry import FEED_FETCH_OFF
 
 SHAPE = "streams-1"
 
@@ -629,11 +630,11 @@ def _build_episodes(entries) -> Episodes:
             if fm.get("source") == "video-watch":
                 agent_watched.add(media_ingestor.url_hash(str(fm["url"])))
         if (page := str(fm.get("media_entity_id") or "")) and fm.get("processed") \
-                and fm.get("processed_by") not in (history_index.INDEXED_BY, history_index.NO_WORDS_BY) \
+                and fm.get("processed_by") not in (history_index.INDEXED_BY, history_index.NO_WORDS_BY, history_index.KEPT_BY) \
                 and fm.get("source") not in history_index.NOT_A_SAVE:
             read_pages.add(page)
         elif (page := str(fm.get("media_entity_id") or "")) and (st := history_index.save_state(fm)) in (
-                "waiting", "pile", "no-words", "record"):
+                "waiting", "pile", "no-words", "kept", "record"):
             unread_state.setdefault(page, st)
         if day := saved_at.posted_day(fm.get("posted")):
             posted_of[stem] = day
@@ -806,7 +807,7 @@ def _folder_count(spec: Spec, mem: Members, eps: Episodes, origins: frozenset[st
 
 _NO_VIEW = {"present": False, "connected": False, "last": None, "error": None, "signin": False, "count": None,
             "parts": {}, "why": None}
-_FEEDS_OFF = "Feeds and calendar links aren't being checked: turn on Keep memory working in Settings → General."
+_FEEDS_OFF = FEED_FETCH_OFF
 
 
 def _stream(spec: Spec, memory_path: Path, rows, connected, mem, eps, origins, now, feed_fetch: bool) -> dict:
@@ -942,10 +943,12 @@ RESULTS = ("requested", "signed_out", "paused", "app", "read", "failed", "off", 
 
 async def check(memory_path: Path, source_ids: list[str] | None, *, channels: list[dict],
                 connectors_connected: dict[str, bool] | None, sync: Callable | None = None,
-                now: datetime | None = None) -> list[dict]:
+                now: datetime | None = None, whole: bool = False, keep: bool = False) -> list[dict]:
     """The backend's half of a check, for the streams of ``source_ids`` (all when none): ``[{stream, result}]``. Browser
     lists are stamped for the lists' ``due`` logic; an app's streams are reported, never run; a connector's own sync runs
-    once for the sign-in the person gave, however many streams ride on it. ``sync`` replaces that call in tests."""
+    once for the sign-in the person gave, however many streams ride on it. ``sync`` replaces that call in tests.
+    ``whole`` (G245, 2026-12-21): a saved list is asked for to its end once more (``saved_lists.ask_whole``);
+    ``keep``: what that read finds is kept and searchable, never queued for Sleep."""
     memory_path = Path(memory_path)
     rows = {c["id"]: c for c in channels}
     connected = connectors_connected or {}
@@ -957,11 +960,12 @@ async def check(memory_path: Path, source_ids: list[str] | None, *, channels: li
         if wanted and group.id not in wanted:
             continue
         for spec in group.specs:
-            results.append({"stream": spec.id, "result": await _check_one(spec, memory_path, connected, ran, sync, now)})
+            results.append({"stream": spec.id, "result": await _check_one(spec, memory_path, connected, ran, sync, now, whole, keep)})
     return results
 
 
-async def _check_one(spec: Spec, memory_path: Path, connected, ran: dict, sync, now) -> str:
+async def _check_one(spec: Spec, memory_path: Path, connected, ran: dict, sync, now, whole: bool = False,
+                     keep: bool = False) -> str:
     if spec.connector and connected.get(spec.connector):
         if spec.connector not in ran:
             ran[spec.connector] = await _run_connector(spec.connector, memory_path, sync)
@@ -972,6 +976,8 @@ async def _check_one(spec: Spec, memory_path: Path, connected, ran: dict, sync, 
             return "off"
         if _family_paused(spec, memory_path, now) is not None:
             return "paused" if _pause_health(spec, memory_path) == "paused" else _pause_health(spec, memory_path)
+        if whole and store is saved_lists and store.ask_whole(memory_path, spec.key, now, keep=keep):
+            return "requested"
         return "requested" if store.request_check(memory_path, spec.key, now) else "off"
     if spec.connector:
         return "not_connected"

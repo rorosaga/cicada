@@ -174,6 +174,15 @@ final class SourcesRootTests: XCTestCase {
         XCTAssertEqual(card.line?.text(locale: Locale(identifier: "en_US")), "Meetings 12")
     }
 
+    /// Nor does a line repeat the name above it (owner 2026-12-21): "Contacts" under Contacts.
+    func testALineThatIsTheSourcesOwnNameIsNotDrawn() throws {
+        let row = try XCTUnwrap(rows().first { $0.id == ContactsReader.channel })
+        let said = SourceStreamsResponse(sources: [SourceStreamsSource(id: ContactsReader.channel, streams: [
+            SourceStream(id: "contacts.all", label: row.entry.title, state: .off)])])
+        let resolved = SourceStreamOverlay.resolve(said, app: StreamAppState(), entries: [], now: now)
+        XCTAssertNil(try XCTUnwrap(SourcesRoot.cards(rows: rows(), streams: resolved).first { $0.id == ContactsReader.channel }).line)
+    }
+
     func testAnUnavailableStreamIsNeverPromised() throws {
         let resolved = try streams()
         let messages = try XCTUnwrap(SourcesRoot.cards(rows: rows(), streams: resolved).first { $0.id == "imessage" })

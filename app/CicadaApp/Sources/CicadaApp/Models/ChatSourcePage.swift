@@ -59,37 +59,37 @@ enum ChatSourcePage {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         calendar.locale = locale
-        func style(_ s: Date.FormatStyle) -> Date.FormatStyle {
-            var s = s
-            s.locale = locale
-            s.timeZone = timeZone
-            s.calendar = calendar
-            return s
+        func words(_ template: String) -> String {
+            DayWords.string(at, template: template, locale: locale, timeZone: timeZone)
         }
-        let help = at.formatted(style(.dateTime.weekday(.wide).day().month(.wide).year().hour().minute()))
+        let help = words("EEEEyMMMMdjmm")
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: at),
                                            to: calendar.startOfDay(for: now)).day ?? 0
         let text: String
         if days <= 0 {
-            text = item.lastAt == nil ? Copy.ChatPage.today : at.formatted(style(.dateTime.hour().minute()))
+            text = item.lastAt == nil ? Copy.ChatPage.today : words("jmm")
         } else if days == 1 {
             text = Copy.ChatPage.yesterday
         } else if days < 7 {
-            text = at.formatted(style(.dateTime.weekday(.wide)))
-        } else if calendar.component(.year, from: at) == calendar.component(.year, from: now) {
-            text = at.formatted(style(.dateTime.day().month(.abbreviated)))
+            text = words("EEEE")
         } else {
-            text = at.formatted(style(.dateTime.day().month(.abbreviated).year()))
+            text = DayWords.day(at, now: now, locale: locale, timeZone: timeZone)
         }
         return (text, help)
     }
 
     /// The row's second line: a ticked chat is synced (the green dot) and says when Cicada last stored its words or,
     /// for a reader on this Mac, last checked it (`check`), whichever is later; any other chat Cicada holds is not
-    /// syncing (a grey dot) — it was unticked, and its stored words stay in memory.
-    static func syncLine(_ item: ChannelItem, check: Date?, now: Date,
+    /// syncing (a grey dot) — it was unticked, and its stored words stay in memory. A ticked chat the last pass could not
+    /// read, or did not find, says so instead of looking synced (21 Dec 2026).
+    static func syncLine(_ item: ChannelItem, check: Date?, read: ChatRead? = nil, now: Date,
                          locale: Locale = .autoupdatingCurrent) -> (text: String, synced: Bool) {
         guard item.ticked == true else { return (Copy.ChatPage.notSyncing, false) }
+        switch read {
+        case .failed: return (Copy.ChatPage.couldntRead, false)
+        case .notFound: return (Copy.ChatPage.notFound, false)
+        case .read, nil: break
+        }
         let at = [instant(item.syncedAt), check].compactMap { $0 }.max()
         guard let at else { return (Copy.ChatPage.synced, true) }
         return (Copy.ChatPage.lastSynced(SourceCatalog.ago(min(at, now), now: now, locale: locale)), true)

@@ -15,7 +15,6 @@ struct ShellCommands: Commands {
     let router: AppRouter
     /// G182 phase 5 — Check for Updates…, a release build's alone.
     let updates: UpdateService
-    @AppStorage(ShellMetrics.labelledKey) private var labelled = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
@@ -57,7 +56,7 @@ struct ShellCommands: Commands {
             }
         }
         CommandGroup(before: .sidebar) {
-            Button(labelled ? Copy.showIconRail : Copy.showLabelledSidebar) { labelled.toggle() }
+            Button(SidebarFold.shared.labelled ? Copy.showIconRail : Copy.showLabelledSidebar) { SidebarFold.shared.toggle() }
                 .keyboardShortcut("s", modifiers: [.control, .command])
         }
     }

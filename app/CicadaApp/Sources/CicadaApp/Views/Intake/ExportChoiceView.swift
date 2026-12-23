@@ -103,8 +103,8 @@ struct ExportChoiceView: View {
             if t.deselected {
                 Text(Copy.exportChoiceLeftOutBefore).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary)
             }
-            if let date = t.date {
-                Text(date).font(CicadaTheme.captionFont)
+            if let day = DayWords.day(iso: t.date) {
+                Text(day).font(CicadaTheme.captionFont)
                     .foregroundStyle(beforeStart ? CicadaTheme.textTertiary.opacity(0.6) : CicadaTheme.textTertiary)
             }
         }

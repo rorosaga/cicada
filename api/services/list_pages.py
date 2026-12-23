@@ -63,7 +63,7 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import (bank_index, decay_policy, demo_guard, git_service, id_utils, markdown_parser, page_lock,
-                          replica_guard, saved_at, saved_posts, write_admission)
+                          replica_guard, save_dates, saved_posts, write_admission)
 from api.services.id_utils import sanitize_id
 
 #: **The switch** (owner 2026-11-25: "build the whole thing, and then we also do the page per thing"): list pages are written
@@ -345,16 +345,6 @@ class Groups:
 _NO_GROUPS = Groups()
 
 
-def _when(fm: dict):
-    media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
-    for value in (media.get("saved_at"), fm.get("saved_at"), fm.get("created")):
-        if value:
-            got = saved_at.sort_instant(str(value))
-            if got.year > 1:
-                return got
-    return saved_at.sort_instant(None)
-
-
 def _book_doors(fm: dict) -> set[str]:
     book = fm.get("book") if isinstance(fm.get("book"), dict) else {}
     doors = {str(d) for d in (book.get("doors") or []) if d}
@@ -370,7 +360,7 @@ class _Membership:
     kinds: dict             # stream -> Kind
     held: dict              # (stream, folded folder) -> set of page ids
     folder_names: dict      # (stream, folded folder) -> the folder's name as shown
-    when: dict              # page id -> sort instant
+    when: dict              # page id -> when it was saved (``save_dates.When``)
     pages: set              # live list page ids
 
 
@@ -381,7 +371,9 @@ def _build_membership(memory_path: Path, entities, episodes) -> _Membership:
     mem = source_streams.members(memory_path).members
     held: dict[tuple, set] = {}
     names: dict[tuple, str] = {}
-    when: dict[str, object] = {}
+    when: dict[str, save_dates.When] = {}
+    dates = save_dates.every(memory_path)
+    unknown = save_dates.When(save_dates.UNDATED)
     pages: set[str] = set()
     by_origin: dict[str, list] = {}
     for k in table.values():
@@ -413,7 +405,7 @@ def _build_membership(memory_path: Path, entities, episodes) -> _Membership:
         if source_overview.is_hidden(fm):
             continue
         pid = entry.stem
-        when[pid] = _when(fm)
+        when[pid] = dates.get(pid, unknown)
         origin = str(fm.get("origin") or "").strip()
         for k in member_of.get(pid, ()):
             if k.folders == "playlists":
@@ -464,8 +456,7 @@ _GROUPS_LOCK = threading.Lock()
 
 
 def _order(ids, when) -> tuple:
-    floor = saved_at.sort_instant(None)
-    return tuple(sorted(ids, key=lambda p: (-(when.get(p, floor) - floor).total_seconds(), p)))
+    return tuple(sorted(ids, key=lambda p: (-(when[p].sort if p in when else save_dates.UNDATED), p)))
 
 
 def groups(memory_path: Path) -> Groups:
@@ -505,7 +496,7 @@ def _groups_of(m: _Membership, earned: frozenset) -> Groups:
         folder = m.folder_names.get((stream, folded)) if folded else None
         key = page_id(stream, folded)
         members = _order(ids, m.when)
-        newest = next((m.when[p].date().isoformat() for p in members if m.when.get(p) and m.when[p].year > 1), None)
+        newest = max((m.when[p].day for p in members if p in m.when and m.when[p].day), default=None)
         lists[key] = ListInfo(
             key=key, stream=stream, folder=folder, parent=page_id(stream) if folded else None, site=k.site,
             site_name=k.site_name, label=k.label, name=_name(k.site_name, k.label, folder), mark=k.mark,
@@ -595,9 +586,10 @@ def _page_row(memory_path: Path, entity_id: str) -> dict | None:
         return None
     media = fm.get("media") if isinstance(fm.get("media"), dict) else {}
     out = {"title": str(fm.get("name") or entity_id)}
-    when = _when(fm)
-    if when.year > 1:
-        out["saved"] = when.date().isoformat()
+    when = save_dates.of(memory_path, entity_id)
+    for key, day in (("saved", when.day), ("posted", when.posted)):
+        if day:
+            out[key] = day
     if media.get("site"):
         out["host"] = str(media["site"])
     return out
@@ -614,7 +606,8 @@ def block(memory_path: Path, entity_id: str, fm: dict | None) -> dict | None:
         k = kind_of_stream(info["stream"])
         if k is None or k.how == "members":
             read = _read(memory_path, info["stream"], info["folder"], limit=RECENT) or {}
-            count, newest = int(read.get("all") or 0), read.get("latest")
+            count = int(read.get("all") or 0)
+            newest = next((r["day"] for r in read.get("items") or [] if r.get("day")), None)
             recent = [_row(item) for item in (read.get("items") or [])[:RECENT]]
         else:
             li = groups(memory_path).lists.get(entity_id)

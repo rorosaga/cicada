@@ -3,8 +3,8 @@ import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
 
-/// DR-22 — navigation is an icon rail: one cell per page in ⌘ order, state by brightness and one
-/// neutral fill, a neutral numeral, no wordmark; a labelled sidebar one toggle away.
+/// DR-22 — navigation is a sidebar with words, collapsed to an icon rail by one toggle (ruling 116 (3)): one cell per
+/// page, state by brightness and one neutral fill, a neutral numeral, no wordmark.
 @MainActor
 final class NavRailTests: XCTestCase {
     override func tearDown() { CicadaTheme.uiScale = 1.0; super.tearDown() }
@@ -19,12 +19,12 @@ final class NavRailTests: XCTestCase {
         return try String(contentsOf: file, encoding: .utf8)
     }
 
-    /// The rail's order IS its ⌘ order, so a new page joins at the end and no shortcut moves — save ⌘ map A (owner,
+    /// The digits are `AppTab.allCases`' order, whatever row a page sits on, so a new page joins at the end and no shortcut moves — save ⌘ map A (owner,
     /// 2026-10-16): the retired Feed's cell went to Skills, so ⌘4 opens Skills and nothing else moved.
     func testTheRailIsAppTabInItsCommandOrder() {
         XCTAssertEqual(AppTab.allCases.map(RailItem.digit(for:)), Array(1...AppTab.allCases.count))
         XCTAssertEqual(RailItem.shortcut(for: .home), "⌘1")
-        XCTAssertEqual(RailItem.shortcut(for: .inbox), "", "ruling 48 (2): the Inbox left the rail; ⌘6 is unused")
+        XCTAssertEqual(RailItem.shortcut(for: .inbox), "", "ruling 120: no cell, so no digit; ⌘6 stays free")
         XCTAssertEqual(RailItem.shortcut(for: .sources), "⌘7")
         XCTAssertEqual(RailItem.shortcut(for: .projects), "⌘8", "the eighth page, after Sources — no shortcut moved")
         XCTAssertEqual(RailItem.key(for: .graph), KeyEquivalent("2"))
@@ -37,22 +37,20 @@ final class NavRailTests: XCTestCase {
     }
 
     func testTooltipsAndLabelsSayWhatTheCellIsDoing() {
-        XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Inbox")
+        XCTAssertEqual(RailItem.tooltipTitle(.inbox, busy: false), "Not sure yet")
         XCTAssertEqual(RailItem.tooltipTitle(.sleep, busy: true), "Sleep · reading")
-        XCTAssertEqual(RailItem.accessibilityLabel(.home, count: 6, busy: false), "Home, 6 pending",
-                       "ruling 48 (2): the pending count moved to Home")
-        XCTAssertEqual(RailItem.accessibilityLabel(.sleep, count: 0, busy: true), "Sleep, reading")
-        XCTAssertEqual(RailItem.accessibilityLabel(.graph, count: 0, busy: false), "Graph")
+        XCTAssertEqual(RailItem.accessibilityLabel(.sleep, busy: true), "Sleep, reading")
+        XCTAssertEqual(RailItem.accessibilityLabel(.graph, busy: false), "Graph")
     }
 
-    /// Ruling 48 (2) — the Inbox is Home's sub-view: no cell of its own, Home's cell reads as selected while it shows.
-    func testTheInboxIsHomesSubViewOnTheRail() {
-        XCTAssertFalse(PageSwitches.inboxOnRail, "DR-73's flag for this screen exists and is off")
+    /// Ruling 120 (owner 2026-12-22), which replaces 116 (3): what is open is a page of Sleep's, with no cell and no count.
+    func testNotSureYetHasNoCellAndReadsAsSleeps() {
+        XCTAssertFalse(PageSwitches.inboxOnRail)
         XCTAssertFalse(AppTab.inbox.onRail)
-        XCTAssertEqual(AppTab.inbox.railCell, .home)
+        XCTAssertEqual(AppTab.inbox.rawValue, "Inbox", "the stored selection still restores")
+        XCTAssertEqual(AppTab.inbox.railCell, .sleep)
         XCTAssertEqual(AppTab.sources.railCell, .sources)
         XCTAssertFalse(AppTab.shown(tracesPage: true).contains(.inbox))
-        XCTAssertNil(RailItem.key(for: .inbox))
         XCTAssertEqual(AppTab.inbox.landing(tracesPage: false), .inbox, "⌘K, the menu bar and Home still land on it")
     }
 
@@ -71,10 +69,10 @@ final class NavRailTests: XCTestCase {
     func testWidthsScaleWithUiScale() {
         CicadaTheme.uiScale = 1.0
         XCTAssertEqual(ShellMetrics.navWidth(labelled: false), 56)
-        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 208)
+        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 224)
         CicadaTheme.uiScale = 1.4
         XCTAssertEqual(ShellMetrics.navWidth(labelled: false), 78.4, accuracy: 0.05)
-        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 291.2, accuracy: 0.05)
+        XCTAssertEqual(ShellMetrics.navWidth(labelled: true), 313.6, accuracy: 0.05)
         XCTAssertEqual(ShellMetrics.labelledKey, "cicada.shell.labelledSidebar")
     }
 

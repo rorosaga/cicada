@@ -25,8 +25,8 @@ struct RemindersSection: View {
     }
 }
 
-/// One reminder: Done leads (a circle, as a checklist reads), its words, when it is due in the secondary ink, and on
-/// hover In an hour and Drop.
+/// One reminder: Done leads (a circle, as a checklist reads), its words, what they were about (the first to give way),
+/// when it is due in the secondary ink, and on hover In an hour and Drop.
 struct ReminderHomeRow: View {
     let row: HomeReminders.Row
     let act: (CicadaReminderTap) -> Void
@@ -42,12 +42,21 @@ struct ReminderHomeRow: View {
                 .foregroundStyle(CicadaTheme.textPrimary)
                 .lineLimit(1)
                 .truncationMode(.tail)
+                .layoutPriority(1)
+            if let context = row.context {
+                Text(context)
+                    .font(CicadaTheme.bodyFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .help(context)
+            }
             Text(ReminderWhen.words(row, now: Date()))
                 .font(CicadaTheme.bodyFont)
                 .monospacedDigit()
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .lineLimit(1)
-                .layoutPriority(1)
+                .layoutPriority(2)
             Spacer(minLength: CicadaTheme.spacingSM)
             IconButton(systemName: "clock", help: Copy.HomeReminders.later) {
                 act(.later(Date().addingTimeInterval(HomeReminders.later)))
@@ -70,19 +79,19 @@ struct ReminderHomeRow: View {
 enum ReminderWhen {
     static func words(_ row: HomeReminders.Row, now: Date, calendar: Calendar = .current,
                       locale: Locale = .current) -> String {
-        let time = row.due.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+        let time = DayWords.time(row.due, locale: locale, timeZone: calendar.timeZone)
         let when: String
         if calendar.isDate(row.due, inSameDayAs: now) {
             when = time
         } else if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(row.due, inSameDayAs: next) {
             when = Copy.HomeReminders.tomorrow(time)
         } else {
-            let day = row.due.formatted(Date.FormatStyle(locale: locale).weekday(.abbreviated).day().month(.abbreviated))
+            let day = DayWords.day(row.due, .weekday, now: now, locale: locale, timeZone: calendar.timeZone)
             when = "\(day) \(time)"
         }
         var out = row.overdue ? Copy.HomeReminders.overdueAt(when) : when
         if let on = row.on {
-            out += " · " + Copy.HomeReminders.before(on.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated)))
+            out += " · " + Copy.HomeReminders.before(DayWords.day(on, now: now, locale: locale, timeZone: calendar.timeZone))
         }
         if let by = row.deliveredBy { out += " · " + Copy.HomeReminders.deliveredBy(by) }
         return out

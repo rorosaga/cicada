@@ -4,7 +4,7 @@ import XCTest
 
 /// F-12 (plan R-PE17 … R-PE19) — the person card's body, pure: the signed line, the order of beliefs, the map and what
 /// is happening.
-final class PersonCardTests: XCTestCase {
+final class PersonCardTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
 
     private func claim(_ id: String, author: String, kind: String?, model: String? = nil, effort: String? = nil,
@@ -24,12 +24,12 @@ final class PersonCardTests: XCTestCase {
     func testTheSignedLineNamesWhoWroteIt() throws {
         XCTAssertEqual(SignedLine.text(try claim("a", author: "claude-code", kind: "harness", model: "claude-opus-5-5",
                                                  effort: "high", recordedAt: "2026-09-24T10:42:00Z"), locale: us),
-                       "Written by Claude Code · Opus 5.5 · high effort · Sep 24")
+                       "Written by Claude Code · Opus 5.5 · high effort · Sep 24th")
         XCTAssertEqual(SignedLine.text(try claim("b", author: "claude-sonnet-5", kind: "model", provider: "anthropic",
                                                  validFrom: "2026-09-17"), locale: us),
-                       "Written by Sleep · Sonnet 5 · Sep 17")
+                       "Written by Sleep · Sonnet 5 · Sep 17th")
         XCTAssertEqual(SignedLine.text(try claim("c", author: "user", kind: "user"), locale: us),
-                       "Written by you · Sep 24")
+                       "Written by you · Sep 24th")
         let desktop = try XCTUnwrap(SignedLine.text(try claim("d", author: "claude-desktop", kind: "harness"), locale: us))
         XCTAssertTrue(desktop.contains(Copy.Provenance.modelNotShared), desktop)
         XCTAssertNil(SignedLine.text(try claim("e", author: "unknown", kind: "unknown"), locale: us), "no author, no line")

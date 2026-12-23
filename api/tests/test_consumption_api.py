@@ -104,7 +104,7 @@ def _local_date_differs_from_utc(tz: str) -> bool:
 # local date that differs from UTC's, so this pair pins the bug whatever time
 # the suite runs at.
 @pytest.mark.parametrize("tz", ["Pacific/Kiritimati", "Pacific/Midway"])
-def test_day_windows_are_bounded_by_the_utc_day_not_the_machine_day(client, monkeypatch, tz):
+def test_day_windows_are_bounded_by_the_persons_own_day(client, monkeypatch, tz):
     """Every ledger event is stamped in UTC and bucketed by `ts[:10]`, so
     bounding the query with the machine's local day shifted (and, west of UTC,
     dropped) the most recent day of usage."""
@@ -130,16 +130,16 @@ def test_day_windows_are_bounded_by_the_utc_day_not_the_machine_day(client, monk
                 "series": [], "hour_histogram": [0] * 24, "favorite_model": None,
                 "lifetime_tokens": 0, "range": range_}
 
-    real_read_events = tm.read_events
+    real_read_own_days = tm.read_own_days
 
-    def spy_read_events(start=None, end=None):
+    def spy_read_own_days(start=None, end=None):
         captured["connections_end"] = end
-        return real_read_events(start=start, end=end)
+        return real_read_own_days(start, end)
 
     monkeypatch.setattr(consumption_stats, "summary", fake_summary)
     monkeypatch.setattr(consumption_stats, "calendar", fake_calendar)
     monkeypatch.setattr(consumption_stats, "stats", fake_stats)
-    monkeypatch.setattr(tm, "read_events", spy_read_events)
+    monkeypatch.setattr(tm, "read_own_days", spy_read_own_days)
 
     old_tz = os.environ.get("TZ")
     os.environ["TZ"] = tz
@@ -148,7 +148,7 @@ def test_day_windows_are_bounded_by_the_utc_day_not_the_machine_day(client, monk
         for path in ("/consumption/summary?range=30d", "/consumption/calendar?weeks=4",
                      "/consumption/stats?range=all", "/consumption/connections"):
             assert client.get(path).status_code == 200, path
-        utc_today = datetime.now(timezone.utc).date()
+        own_today = datetime.now().astimezone().date()
     finally:
         if old_tz is None:
             os.environ.pop("TZ", None)
@@ -156,10 +156,10 @@ def test_day_windows_are_bounded_by_the_utc_day_not_the_machine_day(client, monk
             os.environ["TZ"] = old_tz
         _time.tzset()
 
-    assert captured["summary"] == utc_today
-    assert captured["calendar"] == utc_today
-    assert captured["stats"] == utc_today
-    assert captured["connections_end"] == utc_today
+    assert captured["summary"] == own_today
+    assert captured["calendar"] == own_today
+    assert captured["stats"] == own_today
+    assert captured["connections_end"] == own_today
 
 
 def test_at_least_one_of_the_two_probe_zones_really_differs_from_utc():
@@ -169,8 +169,8 @@ def test_at_least_one_of_the_two_probe_zones_really_differs_from_utc():
 
 
 def test_daily_dashboards_stop_being_cached_across_utc_midnight(client, monkeypatch):
-    """Rolling ranges, streaks and calendars all move at UTC midnight with no
-    new ledger event to bump the `telemetry` component — so the current UTC
+    """Rolling ranges, streaks and calendars all move at midnight with no
+    new ledger event to bump the `telemetry` component — so the current
     date is part of the ETag."""
     from datetime import date as _date
 
@@ -182,7 +182,7 @@ def test_daily_dashboards_stop_being_cached_across_utc_midnight(client, monkeypa
         tags[path] = client.get(path).headers["etag"]
         assert client.get(path, headers={"If-None-Match": tags[path]}).status_code == 304
 
-    monkeypatch.setattr(consumption, "_utc_today", lambda: _date(2099, 1, 1))
+    monkeypatch.setattr(consumption, "_own_today", lambda: _date(2099, 1, 1))
     for path, etag in tags.items():
         resp = client.get(path, headers={"If-None-Match": etag})
         assert resp.status_code == 200, f"{path} 304'd into yesterday's numbers"

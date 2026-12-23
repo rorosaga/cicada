@@ -36,6 +36,11 @@ extension Copy {
     public static let runSetupDetail = "Walk through the first steps for this memory again."
     // G182 — the app's own version; the backend's beside it only when the two differ.
     public static let versionTitle = "Version"
+    /// G268 — sponsors who agreed to be named, under the version.
+    public static let creditsTitle = "Credits"
+    public static func credits(_ names: [String]) -> String {
+        "Credits: thanks to \(names.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))) for supporting Cicada."
+    }
     public static func versionMismatch(backend: String) -> String {
         "Your memory service is still on version \(backend). Quit Cicada and open it again to bring them in line."
     }
@@ -116,7 +121,6 @@ extension Copy {
     /// The Plans & keys group's refresh on Engines (Hyrum audit B1): the tooltip, and what VoiceOver names.
     public static let checkAgain = "Check again"
     public static let checkPlansAndKeysAgain = "Check plans and keys again"
-    public static let settingsFromAnywhere = "\(settings) → \(Devices.sidebar) → \(DevicesPage.apps)"
     public static let agentsOnThisMacGroup = "Agents on this Mac"
     public static let agentsCloudTitle = "claude.ai, ChatGPT and your phone"
     public static let agentsCloudDetail = "Cloud apps can't start a program on your Mac, so they reach Cicada through a link. You can also bring web chats in with the + on the Sleep page."
@@ -291,16 +295,6 @@ extension Copy {
         "\u{201C}\(name)\u{201D} moves to the .trash folder inside your memory folder. Nothing is erased yet. You can move it back by hand."
     }
     public static func bankDeleteTypeToConfirm(_ name: String) -> String { "Type \(name) to confirm" }
-    public static let telemetryTitle = "Usage ledger"
-    public static let telemetryOn = "On: ids and counts only, never your words."
-    public static let telemetryOff = "Off."
-    public static let reachingTheInternet = "Reaching the internet"
-    public static let outboundConnectorsTitle = "Nightly connector check"
-    public static let outboundConnectorsDetail = "Checks your connected apps for new saves while Sleep runs."
-    public static let outboundFeedsTitle = "Feeds and calendars"
-    public static let outboundFeedsDetail = "Checks your RSS feeds and calendar links."
-    public static let outboundLogosTitle = "Logos"
-    public static let outboundLogosDetail = "Fetches a logo for a page that names a website."
     public static let credentialsTitle = "API keys"
     /// In words, never the file's path (settings defaults, owner 2026-10-22; Hyrum B-paths: a fixed `~/.cicada` was
     /// wrong whenever `CICADA_HOME` pointed elsewhere).
@@ -472,6 +466,6 @@ extension Copy {
         public static let engineFixed = URL(string: page + "#the-engine-is-fixed")!
         public static let serverFixed = URL(string: page + "#where-your-memory-lives-is-fixed")!
         public static let usageLedger = URL(string: page + "#the-usage-ledger")!
-        public static func usageLedgerLink(off: Bool) -> String { off ? "How to turn it on" : "How to turn it off" }
+        public static let onlineFixed = URL(string: page + "#what-cicada-asks-for-online")!
     }
 }

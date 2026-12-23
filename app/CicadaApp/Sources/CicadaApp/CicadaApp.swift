@@ -124,6 +124,7 @@ struct CicadaApp: App {
     /// Owner 2026-12-02 — the connection a chat app's offer runs from the notch (claude.ai, ChatGPT, Gemini in the US).
     @State private var connectorFlow = ConnectorFlowCenter()
     @State private var connectorFlowPanel = ConnectorFlowPanelController()
+    @State private var signInPromptPanel = SignInPromptPanelController()
     @State private var connectorPresence = ConnectorPresence()
     /// G191 v3 — Chrome's bookmark bubble, seen from the window list (no permission), opens the question at once.
     @State private var bookmarkBubbles = BookmarkBubbleWatcher()
@@ -635,10 +636,13 @@ struct CicadaApp: App {
                 return .openedPage
             }
             let result = await connector.connect(target)
-            // What the Yes turned on shows on the page and the card now (the same truth, read again).
-            await readingAgent.load()
-            await store.refresh([.channels, .sources, .sourcesOverview, .status])
-            await sourceStreams.refresh()
+            // What the Yes turned on shows on the page and the card now (the same truth, read again), behind the
+            // notch's own answer: it is connected already.
+            Task {
+                await readingAgent.load()
+                await store.refresh([.channels, .sources, .sourcesOverview, .status])
+                await sourceStreams.refresh()
+            }
             return result
         }
         connectSuggest.openSetting = { permission in NSWorkspace.shared.open(permission.settingsURL()) }
@@ -681,10 +685,26 @@ struct CicadaApp: App {
         }
         connectorFlow.openSettings = { [appRouter] provider in
             appRouter.showMainWindow()
-            // The provider's own row in Connected apps; landing there opens its Connect sheet.
-            appRouter.openSettings(.devices, row: .connectApp(provider))
+            // The provider's own row on the Agents page; landing there opens its Connect sheet.
+            appRouter.routeToConnectedApps(.connectApp(provider))
         }
         connectorFlow.onConnected = { [connectorPresence] _ in Task { await connectorPresence.refresh() } }
+        // Owner 2026-12-21: a waiting sign-in comes to the person, in the same notch and never over another voice there.
+        let prompt = SignInPromptCenter.shared
+        prompt.busy = { [saveWhy, connectSuggest, connectorFlow, chatFollowOffer] in
+            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing || chatFollowOffer.isShowing
+                || AppLock.shared.isLocked
+        }
+        prompt.makeWay = { [connectorFlow] in connectorFlow.close() }
+        prompt.onConnected = { [connectorPresence] connector in
+            RemoteConnectModel.shared.approvedInNotch = connector
+            Task {
+                await RemoteConnectModel.shared.refreshConnectors()
+                await connectorPresence.refresh()
+            }
+        }
+        prompt.attach(presenter: signInPromptPanel)
+        prompt.start()
         // The chat app's own site in the front tab (read only while an offer may show, ruling 77: never asked for).
         siteSaves.onPage = { [connectSuggest, connectorPresence, connectorFlow] address, pid, bundle in
             guard !connectorFlow.isShowing,
@@ -696,7 +716,7 @@ struct CicadaApp: App {
         }
         // One voice at a time: no offer drops while the person is connecting.
         let before = connectSuggest.saveWhyOpen
-        connectSuggest.saveWhyOpen = { [connectorFlow] in before() || connectorFlow.isShowing }
+        connectSuggest.saveWhyOpen = { [connectorFlow] in before() || connectorFlow.isShowing || prompt.isShowing }
     }
 
     /// G251 — the notch's follow offer: the active memory's chat questions, the same readiness as the connect offer,
@@ -709,11 +729,12 @@ struct CicadaApp: App {
                 && !connectSuggest.isDemo()
         }
         chatFollowOffer.notchBusy = { [saveWhy, connectSuggest, connectorFlow] in
-            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing
+            saveWhy.isShowing || connectSuggest.state != nil || connectorFlow.isShowing || SignInPromptCenter.shared.isShowing
         }
         chatFollowOffer.answer = { [chatFollow] id, key, until in
             await chatFollow.answerQuestion(id: id, optionKey: key, until: until)
         }
+        chatFollow.offered = { [store] in await store.refresh([.inbox]) }
         chatFollowOffer.answered = { [store] _, _ in await store.refresh([.inbox]) }
         // The title says the first name when no other person's page begins with it (the notch has little room).
         chatFollowOffer.firstName = { [store] item in
@@ -1049,13 +1070,12 @@ struct CicadaApp: App {
             }
         }
         // The menu redesign (owner 2026-11-30): the mood line opens the Sleep page, Find in Memory… the palette,
-        // Questions waiting… Home — each bringing the window forward, opening it when it was closed.
+        // each bringing the window forward, opening it when it was closed.
         menuBarManager.onOpenSleepPage = { [appRouter] in appRouter.showPage(.sleep) }
         menuBarManager.onSearch = { [appRouter] in
             appRouter.showMainWindow()
             appRouter.requestPalette()
         }
-        menuBarManager.onOpenQuestions = { [appRouter] in appRouter.showPage(.home) }
         // Owner 2026-12-04 (Rex's menu): Settings… ⌘, and, in a release build, Check for Updates…, which looks as the
         // app menu's item does (the person's own click) and opens Settings → General so the answer shows beside Version.
         menuBarManager.onOpenSettings = { [appRouter] in appRouter.showSettings() }

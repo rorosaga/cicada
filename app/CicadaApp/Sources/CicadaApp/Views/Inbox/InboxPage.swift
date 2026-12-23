@@ -16,7 +16,7 @@ struct InboxPage: View {
     @Environment(AppRouter.self) private var router
     @Environment(ProvenanceRouter.self) private var provenance
     @Environment(Store.self) private var store
-    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    private var labelledSidebar: Bool { SidebarFold.shared.labelled }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Focus: Hashable { case list, question, reader }
@@ -51,7 +51,7 @@ struct InboxPage: View {
         .background(CicadaTheme.bgBase)
         .onAppear { consumeLanding(); viewModel.reconcile(); viewModel.reconcileReview() }
         .onChange(of: router.pendingInboxItem) { _, _ in consumeLanding() }
-        // Say it once — Inbox clicked again in the rail: All, nothing open, no review.
+        // Say it once: asked for again while it shows, the page is back at All, nothing open, no review.
         .onRailReselect(.inbox, router: router) { popToRoot() }
         .onChange(of: viewModel.items.map(\.id)) { _, _ in
             viewModel.reconcile()
@@ -96,9 +96,11 @@ struct InboxPage: View {
                        adaptiveTrailing: true) {
                 // Owner 2026-10-16: when the kinds do not fit (1200 pt with the Reader open, 1100), All and the
                 // selected kind stay and the rest go under More — never a truncated label.
-                OverflowTextTabs(tabs: viewModel.tabs, selection: Binding(
-                    get: { viewModel.columns.kindFilter },
-                    set: { viewModel.setFilter($0) }), moreAccessibilityLabel: Copy.Inbox.moreKinds)
+                if !viewModel.tabs.isEmpty {
+                    OverflowTextTabs(tabs: viewModel.tabs, selection: Binding(
+                        get: { viewModel.columns.kindFilter },
+                        set: { viewModel.setFilter($0) }), moreAccessibilityLabel: Copy.Inbox.moreKinds)
+                }
             }
             .onChange(of: plan.listHidden, initial: true) { _, hidden in listHidden = hidden }
         } list: { plan in
@@ -129,7 +131,8 @@ struct InboxPage: View {
                               }),
                               lines: viewModel.lines,
                               toggleGroup: { viewModel.toggleGroup($0) },
-                              startReview: { startReview($0) })
+                              startReview: { startReview($0) },
+                              answer: { item, resolution in Instant.run { _ = viewModel.answer(item, resolution) } })
                 .focused($focus, equals: .list)
                 .tourAnchor(.inbox)
         } detail: { plan in
@@ -255,6 +258,7 @@ struct InboxPage: View {
     private func undo() {
         Instant.run {
             guard let item = viewModel.undo() else { return }
+            guard viewModel.columns.openId == item.id else { return focus = .list }   // answered on its row
             apply(InboxColumns.readerEffect(for: item, readerEpisode: readerEpisode))
             focus = .question
         }
@@ -269,9 +273,11 @@ struct InboxPage: View {
                 viewModel.columns.close()
                 focus = .list
             case .none:
-                // Ruling 48 (2): the list is Home's sub-view — Esc with nothing open goes back to Home.
+                // Ruling 120: it is a page of Sleep's, so Esc with nothing open goes back there. With a row of its own in
+                // the sidebar it would have nowhere to go back to.
+                guard !AppTab.inbox.onRail else { return }
                 router.pendingTabByKey = true
-                router.pendingTab = .home
+                router.pendingTab = AppTab.inbox.railCell
             }
         }
     }
@@ -342,7 +348,7 @@ struct InboxPage: View {
     /// asked, the page says that instead (DR-50: text alone, no card).
     private var unreadState: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EyebrowRow(eyebrow: Copy.Inbox.title)
+            EyebrowRow(eyebrow: viewModel.eyebrow)
             EmptyStateView(
                 systemImage: "exclamationmark.circle",
                 title: Copy.Reach.unreadTitle,
@@ -356,7 +362,7 @@ struct InboxPage: View {
     /// DR-43 — the list pages' one first-read state (`ListSkeleton`): the sentence over still bars, no shimmer.
     private var loadingState: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EyebrowRow(eyebrow: Copy.Inbox.title)
+            EyebrowRow(eyebrow: viewModel.eyebrow)
             ListSkeleton(message: Copy.Inbox.checking)
                 .padding(.horizontal, CicadaTheme.scaled(30))
             Spacer(minLength: 0)

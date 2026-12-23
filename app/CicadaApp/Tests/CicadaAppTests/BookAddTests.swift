@@ -4,7 +4,7 @@ import XCTest
 
 /// ROR-116 — adding a book on the Mac: the number a barcode or a field holds, and where a book came in from. Invented
 /// numbers with valid check digits; no camera is opened.
-final class BookAddTests: XCTestCase {
+final class BookAddTests: DatedTestCase {
     func testAnISBN13IsTakenFromHyphensAndAnISBN10IsConverted() {
         XCTAssertEqual(BookISBN.parse("9784000000000"), "9784000000000")
         XCTAssertEqual(BookISBN.parse("978-4-00-000000-0"), "9784000000000")
@@ -58,7 +58,7 @@ final class BookAddTests: XCTestCase {
         let card = try JSONDecoder().decode(BookCard.self, from: Data(json.utf8))
         XCTAssertEqual(card.factsLine, "2019 · 320 pages · Example House")
         let en = Locale(identifier: "en_US")
-        XCTAssertEqual(BooksRowText.way(card.ways[0], locale: en), "Scanned Nov 5")
+        XCTAssertEqual(BooksRowText.way(card.ways[0], locale: en), "Scanned Nov 5th")
         XCTAssertEqual(BooksRowText.way(card.ways[1], locale: en), "Apple Books")
         let bare = try JSONDecoder().decode(BookCard.self, from: Data("{}".utf8))
         XCTAssertNil(bare.factsLine)

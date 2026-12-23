@@ -339,20 +339,29 @@ async def fetch(client: tier2.Client, cursor: dict, memory_path: Path) -> tier2.
         hidden = [r for r in github_repos.owned(memory_path) if r.get("id") not in seen_ids]
         if hidden:
             words.append(not_shared_words(len(hidden)))
+    others = [r for r in github_repos.owned(memory_path) if r.get("id") not in {rec.id for rec in records}
+              and str(r.get("full_name") or "").split("/")[0].casefold() != login.casefold()]
+    # Whose stars were read, and which (ids alone): another account connected later never unstars these.
+    before = cursor.get("stars") if login and cursor.get("login_hash") == github_repos.login_key(login) else None
+    stars_now = [rec.id for rec, _ in stars] if starred_done else before
+    mine_now = {} if not login else {"login_hash": github_repos.login_key(login),
+                                     **({"stars": stars_now} if stars_now is not None else {})}
     batch = tier2.Batch(
         drafts=drafts,
         # The owned list was read whole: a repository gone from it is tombstoned (kept), never silently dropped. A list
         # cut short at MAX_PAGES replaces nothing, and neither does one the app could not wholly see (not installed, or
-        # installed on selected repositories: nothing was deleted on GitHub).
-        replaced=[OWNED_PREFIX.rstrip(":")] if owned_done and installed and not selected else [],
+        # installed on selected repositories: nothing was deleted on GitHub), nor one of another account: a repository
+        # held under another owner's name is that account's, and this list says nothing about it.
+        replaced=[OWNED_PREFIX.rstrip(":")] if owned_done and installed and not selected and not others else [],
         seen=len(records) + len(stars),
-        cursor={"login_hash": github_repos.login_key(login)} if login else {},
+        cursor=mine_now,
         words=" ".join(words) or None,
     )
 
     def after(path: Path) -> dict:
         mine = github_repos.apply_owned(path, records, readmes=readmes)
-        theirs = github_repos.apply_stars(path, stars, login=login, complete=starred_done)
+        theirs = github_repos.apply_stars(path, stars, login=login, complete=starred_done,
+                                          before=None if before is None else set(before))
         out = {"paths": list(dict.fromkeys([*mine["paths"], *theirs["paths"]])),
                "created": mine["created"] + theirs["created"], "updated": mine["updated"] + theirs["updated"],
                "live": theirs["live"]}

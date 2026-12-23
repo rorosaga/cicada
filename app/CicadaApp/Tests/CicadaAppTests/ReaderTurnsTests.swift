@@ -159,10 +159,10 @@ final class ReaderTurnsTests: XCTestCase {
     }
 
     func testTheDayComesFromTheTimestampElseTheEpisodeId() {
-        XCTAssertEqual(ReaderTime.day(timestamp: "2026-09-03T10:00:00Z", episode: "x", locale: us, timeZone: utc),
-                       "Sep 3, 2026")
-        XCTAssertEqual(ReaderTime.day(timestamp: nil, episode: "ep_2026-08-12_007", locale: us, timeZone: utc),
-                       "Aug 12, 2026")
+        XCTAssertEqual(ReaderTime.day(timestamp: "2026-09-03T10:00:00Z", episode: "x", locale: us, timeZone: utc, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!),
+                       "Sep 3rd")
+        XCTAssertEqual(ReaderTime.day(timestamp: nil, episode: "ep_2026-08-12_007", locale: us, timeZone: utc, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!),
+                       "Aug 12th")
         XCTAssertNil(ReaderTime.day(timestamp: nil, episode: "media-example-com", locale: us, timeZone: utc))
     }
 
@@ -276,7 +276,7 @@ final class ReaderTurnsTests: XCTestCase {
         let doc = EpisodeText(episode: "ep_2026-09-03_005", text: "a note from the session",
                               timestamp: "2026-09-03T10:00:00+00:00", harness: "claude-code",
                               turns: [EpisodeTurn(index: 1, start: 0, contentStart: 0, end: 23)])
-        XCTAssertEqual(ReaderHeader.meta(doc, locale: us, timeZone: utc), "Claude Code · Sep 3, 2026 · 1 turn")
+        XCTAssertEqual(ReaderHeader.meta(doc, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!, locale: us, timeZone: utc), "Claude Code · Sep 3rd · 1 turn")
         let page = EpisodeText(episode: "media-example-com", kind: "page", text: "t",
                                turns: [EpisodeTurn(index: 1, start: 0, contentStart: 0, end: 1, role: "page")])
         XCTAssertEqual(ReaderHeader.meta(page, locale: us, timeZone: utc), Copy.Provenance.fromThePage)
@@ -286,9 +286,9 @@ final class ReaderTurnsTests: XCTestCase {
     /// later: a feed's back catalogue, an old import); an older backend's document decodes without it.
     func testTheMetaLineSaysWhenAnOldItemCameIn() throws {
         var doc = EpisodeText(episode: "ep_2023-05-01_001", text: "an article", timestamp: "2023-05-01T08:00:00+00:00")
-        XCTAssertEqual(ReaderHeader.meta(doc, locale: us, timeZone: utc), "May 1, 2023")
+        XCTAssertEqual(ReaderHeader.meta(doc, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!, locale: us, timeZone: utc), "May 1st, 2023")
         doc.receivedAt = "2026-10-24T09:00:00+00:00"
-        XCTAssertEqual(ReaderHeader.meta(doc, locale: us, timeZone: utc), "May 1, 2023 · added Oct 24, 2026")
+        XCTAssertEqual(ReaderHeader.meta(doc, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!, locale: us, timeZone: utc), "May 1st, 2023 · added Oct 24th")
         let json = #"{"episode": "ep_2023-05-01_001", "text": "x", "receivedAt": "2026-10-24T09:00:00+00:00"}"#
         let decoded = try JSONDecoder().decode(EpisodeText.self, from: Data(json.utf8))
         XCTAssertEqual(decoded.receivedAt, "2026-10-24T09:00:00+00:00")

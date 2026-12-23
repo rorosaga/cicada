@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from api.services import bank_index, history_index
+from api.services import bank_index, history_index, save_dates
 
 #: The three classes, as numbers a test can read.
 OTHER, TALKED, BACKGROUND = 0, 1, 2
@@ -38,11 +38,7 @@ def classify(fm: dict | None) -> int:
     return BACKGROUND
 
 
-def _day(fm: dict, ep_id: str) -> tuple[str, str]:
-    return history_index._saved_day(fm), ep_id
-
-
-def _groups(rows_by_origin: dict[str, list[tuple[tuple[str, str], str]]]) -> list[list[tuple[tuple[str, str], str]]]:
+def _groups(rows_by_origin: dict[str, list[tuple[tuple[float, str], str]]]) -> list[list[tuple[tuple[float, str], str]]]:
     """Origins as groups, each newest first, the origin with the newest save first."""
     groups = [sorted(rows, reverse=True) for rows in rows_by_origin.values()]
     groups.sort(key=lambda rows: rows[0][0], reverse=True)
@@ -56,10 +52,11 @@ def order(memory_path: Path, ids: list[str], *, old_bulk_last: bool = False) -> 
     from api.services import light_reads
 
     memory_path = Path(memory_path)
+    rank = save_dates.ranker(memory_path)
     other: list[str] = []
-    talked: list[tuple[tuple[str, str], str]] = []
-    background: dict[str, list[tuple[tuple[str, str], str]]] = {}
-    old: dict[str, list[tuple[tuple[str, str], str]]] = {}
+    talked: list[tuple[tuple[float, str], str]] = []
+    background: dict[str, list[tuple[tuple[float, str], str]]] = {}
+    old: dict[str, list[tuple[tuple[float, str], str]]] = {}
     for ep_id in ids:
         entry = bank_index.file(memory_path, "episodes", f"{ep_id}.md")
         fm = entry.frontmatter if entry is not None else None
@@ -67,11 +64,11 @@ def order(memory_path: Path, ids: list[str], *, old_bulk_last: bool = False) -> 
         if c == OTHER:
             other.append(ep_id)
         elif c == TALKED:
-            talked.append((_day(fm, ep_id), ep_id))
+            talked.append((rank(fm, ep_id), ep_id))
         else:
             origin = str(fm.get("origin") or fm.get("source") or "")
             into = old if old_bulk_last and light_reads.is_old_bulk(fm) else background
-            into.setdefault(origin, []).append((_day(fm, ep_id), ep_id))
+            into.setdefault(origin, []).append((rank(fm, ep_id), ep_id))
     talked.sort(reverse=True)
     groups = [*_groups(background), *_groups(old)]
     ordered = [*other, *(i for _k, i in talked), *(i for rows in groups for _k, i in rows)]

@@ -63,7 +63,7 @@ from api.services import (authorship, bank_index, bank_registry, episode_ids, ev
 from api.services import private_store
 from api.services.claims import is_event, is_record, parse_claims, strip_claims_block
 from api.services.graph_builder import summarize
-from api.services import sensitive_titles
+from api.services import save_dates, sensitive_titles
 
 DB_FILE = "search_index.db"
 # "2": withdrawal records (G140 Q-R5) are no longer indexed as claims. A bump
@@ -95,9 +95,15 @@ PREFIX = "2 3 4"
 # Passage size for episode text. Short enough that a hit's span highlights a
 # paragraph, not a page; long enough that 1,500 episodes stay ~25k rows.
 PASSAGE_CHARS = 600
-# Prose indexed per entity / media page. A page longer than this is still
-# found by its name, aliases, tags and first 8,000 characters.
+# Prose in a page's (or a backlog item's) own row. What is past it is in `tail`, piece by piece.
 BODY_CHARS = 8000
+#: A piece of a long page past its first :data:`BODY_CHARS` (G288). New facts go at the end of a page, so the cut hid the
+#: newest ones: a word in the last of 200 facts was not found. About eight facts, never half a one (`tail_pieces`): the
+#: words of a query must stand together in a piece, so a page of 14,000 facts does not match whatever is asked.
+TAIL_CHARS = 800
+#: What the rows of `tail` were cut by (`tailed.cut`). A change here re-cuts long pages alone, in the background
+#: (:func:`fill_tails`), never the whole index: search answers as before meanwhile.
+_TAIL_CUT = f"1|{BODY_CHARS}|{TAIL_CHARS}"
 STALENESS_TTL_S = 1.0
 #: Ruling 86 (a), 2026-12-01: set for one prompt's note (`serving_as_is`). A freshness check there never walks the bank
 #: inline (~90 ms of `stat` over 22,000 files on the owner-sized bank, against a 300 ms budget): the index is served as
@@ -129,6 +135,9 @@ _FTS_COLUMNS = {
     "pas": "body, pairs, s UNINDEXED, e UNINDEXED",
     "inb": "title, aliases, keywords, body",
     "blg": "title, aliases, keywords, body",
+    # A long document's text past its own row. Not `ent` rows: every reader of `ent` (the prompt hook's names, the row
+    # counts, bm25's own averages) reads one row a page.
+    "tail": "title, aliases, body",
 }
 WEIGHTS = {
     "ent": "10.0, 9.0, 7.0, 4.0",
@@ -138,6 +147,7 @@ WEIGHTS = {
     "pas": "4.0, 4.0, 0.0, 0.0",
     "inb": "10.0, 9.0, 7.0, 4.0",
     "blg": "10.0, 9.0, 7.0, 4.0",
+    "tail": "10.0, 9.0, 4.0",
 }
 
 _FTS5: bool | None = None
@@ -177,6 +187,11 @@ def match_expression(tokens: list[str]) -> str:
     return " ".join(f'"{tok}"*' for tok in tokens)
 
 
+def _tail_match(match: str, words: list[str]) -> str:
+    """``match`` over the pieces of long pages, one of ``words`` in the piece's own text: each carries its page's names."""
+    return f"({match}) AND ({{body}} : ({' OR '.join(f'"{w}"*' for w in words)}))"
+
+
 def passage_spans(body: str, cap: int = PASSAGE_CHARS) -> list[tuple[int, int]]:
     """Contiguous ``(start, end)`` windows that tile ``body`` exactly.
 
@@ -200,6 +215,27 @@ def passage_spans(body: str, cap: int = PASSAGE_CHARS) -> list[tuple[int, int]]:
         spans.append((start, end))
         start = end
     return spans
+
+
+def tail_pieces(text: str) -> list[str]:
+    """What of a long page its own row leaves out, as pieces of whole lines, about :data:`TAIL_CHARS` each: a fact is
+    never cut in two, and the line the row's cut fell in is here whole. A longer line is a piece of its own. ``[]`` for a
+    text that fits."""
+    if len(text or "") <= BODY_CHARS:
+        return []
+    out: list[str] = []
+    held: list[str] = []
+    size = 0
+    for line in text[text.rfind("\n", 0, BODY_CHARS) + 1:].split("\n"):
+        if held and size + len(line) > TAIL_CHARS:
+            out.append("\n".join(held))
+            held, size = [], 0
+        if line.strip():
+            held.append(line)
+            size += len(line) + 1
+    if held:
+        out.append("\n".join(held))
+    return out[:MAX_ROWS_PER_DOC]
 
 
 def _open(db: Path) -> sqlite3.Connection:
@@ -241,6 +277,10 @@ class _BankState:
     #: walk ran: while the mark holds, nothing in the bank moved and the walk is not repeated.
     watch_mark: tuple | None = None
     walked_at: float = float("-inf")
+    #: Whether this process has looked for long pages an older index holds without their pieces (`_tails_owed`).
+    tails_checked: bool = False
+    #: One :func:`fill_tails` a bank at a time: a second waits, then finds nothing owed.
+    filling: threading.Lock = field(default_factory=threading.Lock)
 
 
 _STATES: dict[str, _BankState] = {}
@@ -455,11 +495,36 @@ def _create_schema(conn: sqlite3.Connection) -> None:
     )
     conn.execute("CREATE INDEX claim_evidence_by_episode ON claim_evidence(episode)")
     conn.execute("CREATE INDEX claim_evidence_by_row ON claim_evidence(row)")
-    for table, columns in _FTS_COLUMNS.items():
-        conn.execute(
-            f"CREATE VIRTUAL TABLE {table} USING fts5({columns}, "
-            f"tokenize='{TOKENIZER}', prefix='{PREFIX}')"
-        )
+    for table in _FTS_COLUMNS:
+        if table != "tail":
+            _create_fts(conn, table)
+    _ensure_tail(conn)
+
+
+def _create_fts(conn: sqlite3.Connection, table: str) -> None:
+    conn.execute(f"CREATE VIRTUAL TABLE IF NOT EXISTS {table} USING fts5({_FTS_COLUMNS[table]}, "
+                 f"tokenize='{TOKENIZER}', prefix='{PREFIX}')")
+
+
+def _ensure_tail(conn: sqlite3.Connection) -> None:
+    """``tail`` and ``tailed``, added to an index written before them without rebuilding it. ``tailed`` names the document
+    state each page's pieces were cut from: a process still running the code before them can rewrite a page, or hand its
+    id to another, and never touch ``tail``, so a piece counts only while its row here matches the page's ``docs`` row."""
+    _create_fts(conn, "tail")
+    conn.execute("CREATE TABLE IF NOT EXISTS tailed (id INTEGER PRIMARY KEY, doc_key TEXT NOT NULL, "
+                 "mtime_ns INTEGER NOT NULL, size INTEGER NOT NULL, cut TEXT NOT NULL)")
+
+
+def _insert_tail(conn, doc_id: int, doc_key: str, f, name: str, aliases: list[str], text: str) -> None:
+    """The pieces of a page (or backlog item) past its own row, each under the page's names, so "<name> <word of a late
+    fact>" meets in one row. Its tags stay in its own row (a hub holds over a thousand)."""
+    if f.size <= BODY_CHARS:
+        return   # the file itself is shorter than the row
+    conn.executemany("INSERT INTO tail(rowid, title, aliases, body) VALUES (?, ?, ?, ?)",
+                     [((doc_id << ROW_BITS) | n, name, " ".join(aliases[:8]), piece)
+                      for n, piece in enumerate(tail_pieces(text), start=1)])
+    conn.execute("INSERT OR REPLACE INTO tailed(id, doc_key, mtime_ns, size, cut) VALUES (?, ?, ?, ?, ?)",
+                 (doc_id, doc_key, f.mtime_ns, f.size, _TAIL_CUT))
 
 
 def _str_list(value) -> list[str]:
@@ -522,7 +587,7 @@ def _index_entity(conn, doc_key: str, f, fm: dict, body: str) -> None:
             channel=channel,
             media_type=str(media.get("media_type") or ""),
             origin=str(fm.get("origin") or ""),
-            saved_at=str(fm.get("saved_at") or media.get("saved_at") or ""),
+            saved_at=save_dates.page_day(fm) or "",
             authors=authors[:6],
             paper=bool(paper) or str(media.get("kind") or "") == "paper",
         )
@@ -549,12 +614,14 @@ def _index_entity(conn, doc_key: str, f, fm: dict, body: str) -> None:
                 prose[:BODY_CHARS],
             ),
         )
+        _insert_tail(conn, doc_id, doc_key, f, name, aliases, prose)
     else:
         doc_id = _insert_doc(conn, doc_key, "entity", ref, f, meta)
         conn.execute(
             "INSERT INTO ent(rowid, title, aliases, keywords, body) VALUES (?, ?, ?, ?, ?)",
             (doc_id << ROW_BITS, name, " ".join(aliases), " ".join(tags), prose[:BODY_CHARS]),
         )
+        _insert_tail(conn, doc_id, doc_key, f, name, aliases, prose)
     # Claims — every one, superseded included (R3 P4: history is searchable
     # here even though the vector claims index holds current claims only).
     # Every BELIEF, that is: a withdrawal record (G140 Q-R5) is skipped, or a
@@ -595,7 +662,17 @@ def claim_payload(claim) -> dict:
         # The Projects list's reverse layer keeps page-to-page claims only (2026-10-19). Added without a schema
         # bump: a page indexed before carries no kind until its next edit, and the reader says what that means.
         "object_kind": claim.object_kind,
+        "unsure": claim.unsure,   # `claims.unsure_note`; a page indexed before the mark existed holds none to miss
     }
+
+
+def words_of_meta(fm: dict) -> dict:
+    """Whose words an episode holds, as its index row keeps it: the declared kind, a save's or an agent's note's, and the
+    turns another agent typed as a list (`evidence.AgentTurns` says which only as an object)."""
+    override = authorship.of(fm)
+    if isinstance(override, evidence.AgentTurns):
+        return {"evidence_kind": "", "typed_by_agent": sorted(override.starts)}
+    return {"evidence_kind": override or ""}
 
 
 def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
@@ -618,7 +695,7 @@ def _index_episode(conn, doc_key: str, f, fm: dict, body: str) -> None:
         "hash": evidence.body_hash(body),
         # R-LS7: a folder file's declared authorship (or a saved item's, `authorship.of`), so a hit's kind is the
         # same `evidence.kind_for` answer a stored span carries.
-        "evidence_kind": authorship.of(fm) or "",
+        **words_of_meta(fm),
     }
     if not fm.get("processed") and not history_index.is_index_only(fm):
         meta["unread"] = True   # G207: waiting for Sleep, `Reader.unread_episodes`
@@ -696,25 +773,31 @@ def _index_inbox(conn, doc_key: str, f, fm: dict, body: str) -> None:
     )
 
 
+def _backlog_text(body: str) -> str:
+    """The words of an item: its description, then its notes."""
+    from api.services import backlog
+
+    description, notes = backlog.parse_body(body)
+    return "\n".join([description, *(n[2] for n in notes)])
+
+
 def _index_backlog(conn, doc_key: str, f, fm: dict, body: str) -> None:
     """G150 (R-B25): an item is found by its title, by its id (so "RAP3" or
     "G13" lands on it), by its project, state and triage, and by the words of
     its description and notes. `ref` is `<project>/<id>` — the address the
     palette opens."""
-    from api.services import backlog
-
     project, iid = doc_key.split("/")[1], f.path.stem
     meta = {"id": iid, "project": project, "title": str(fm.get("title") or iid),
             "status": str(fm.get("status") or "open"), "triage": str(fm.get("triage") or "") or None,
             "updated": str(fm.get("updated") or fm.get("created") or "")[:10] or None}
-    description, notes = backlog.parse_body(body)
-    text = "\n".join([description, *(n[2] for n in notes)])[:BODY_CHARS]
+    text = _backlog_text(body)
     doc_id = _insert_doc(conn, doc_key, "backlog", f"{project}/{iid}", f, meta)
     conn.execute(
         "INSERT INTO blg(rowid, title, aliases, keywords, body) VALUES (?, ?, ?, ?, ?)",
         (doc_id << ROW_BITS, meta["title"], iid,
-         " ".join(x for x in (project, meta["status"], meta["triage"]) if x), text),
+         " ".join(x for x in (project, meta["status"], meta["triage"]) if x), text[:BODY_CHARS]),
     )
+    _insert_tail(conn, doc_id, doc_key, f, meta["title"], [iid], text)
 
 
 _INDEXERS = {"entities": _index_entity, "episodes": _index_episode, "inbox": _index_inbox,
@@ -754,6 +837,7 @@ def _delete_doc(conn, doc_key: str) -> bool:
         conn.execute(f"DELETE FROM {table} WHERE rowid BETWEEN ? AND ?", (lo, hi))
     conn.execute("DELETE FROM claim_ref WHERE row BETWEEN ? AND ?", (lo, hi))
     conn.execute("DELETE FROM claim_evidence WHERE row BETWEEN ? AND ?", (lo, hi))
+    conn.execute("DELETE FROM tailed WHERE id = ?", (row[0],))
     conn.execute("DELETE FROM docs WHERE id = ?", (row[0],))
     return True
 
@@ -772,6 +856,100 @@ def _write(db: Path, fn) -> None:
         conn.close()
 
 
+#: The documents `tail` holds pieces of, by `docs.kind`.
+_TAIL_KINDS = ("entity", "media", "backlog")
+#: A `docs` row whose pieces are current: cut from the same state of the same file.
+_TAIL_CURRENT = "t.id = d.id AND t.doc_key = d.doc_key AND t.mtime_ns = d.mtime_ns AND t.size = d.size"
+_FILL_BATCH = 25
+
+
+def _has_tail(conn) -> bool:
+    return conn.execute("SELECT count(*) FROM sqlite_master WHERE name IN ('tail', 'tailed')").fetchone()[0] == 2
+
+
+def _tails_owed(db: Path) -> tuple[list[tuple[int, str, int, int]], list[int]]:
+    """``(owed, stray)``: the ``docs`` rows long enough to have pieces whose pieces were never cut, or cut from another
+    state or by another rule; and the ids whose pieces belong to no document any more."""
+    kinds = ",".join(f"'{k}'" for k in _TAIL_KINDS)
+    conn = _open(db)
+    try:
+        if not _has_tail(conn):
+            return conn.execute(f"SELECT id, doc_key, mtime_ns, size FROM docs WHERE size > {BODY_CHARS} "
+                                f"AND kind IN ({kinds})").fetchall(), []
+        owed = conn.execute(
+            f"SELECT d.id, d.doc_key, d.mtime_ns, d.size FROM docs d LEFT JOIN tailed t ON {_TAIL_CURRENT} AND t.cut = ? "
+            f"WHERE d.size > {BODY_CHARS} AND d.kind IN ({kinds}) AND t.id IS NULL", (_TAIL_CUT,)).fetchall()
+        stray = [i for (i,) in conn.execute(
+            f"SELECT t.id FROM tailed t LEFT JOIN docs d ON {_TAIL_CURRENT} WHERE d.id IS NULL")]
+        return owed, stray
+    finally:
+        conn.close()
+
+
+def _tail_source(memory_path: Path, doc_key: str, stamp: tuple[int, int]):
+    """``(file, name, aliases, text)`` a document's pieces are cut from, or ``None`` when the file moved since the index
+    read it (the next refresh cuts them with the rest of the page)."""
+    subdir, filename = doc_key.rsplit("/", 1)
+    f = bank_index.file(memory_path, subdir, filename)
+    if f is None or (f.mtime_ns, f.size) != stamp:
+        return None
+    parsed = markdown_parser.parse(f.path, ledger=False, facts=True)
+    fm = parsed.frontmatter or {}
+    if subdir.split("/", 1)[0] == BACKLOG_SUBDIR:
+        return f, str(fm.get("title") or f.path.stem), [f.path.stem], _backlog_text(parsed.body)
+    text = "" if fm.get("status") == "dropped" else strip_claims_block(parsed.body)
+    return f, _page_name(f.path.stem, fm), _str_list(fm.get("aliases")), text
+
+
+def fill_tails(memory_path: Path) -> int:
+    """Cut the pieces of every long page an index holds without them, and return how many pages that was: how an index
+    written before ``tail`` gets it. Only those pages are read, a few at a time in transactions of their own, so the
+    index answers as it did until each lands. Normally nothing is owed and this is one query. Never raises."""
+    memory_path = Path(memory_path)
+    db = db_path(memory_path)
+    if not db.exists():
+        return 0
+    state = _state(memory_path)
+    with state.filling:
+        return _fill_tails(memory_path, db, state)
+
+
+def _fill_tails(memory_path: Path, db: Path, state: _BankState) -> int:
+    done = 0
+    try:
+        owed, stray = _tails_owed(db)
+        for i in range(0, max(len(owed), 1 if stray else 0), _FILL_BATCH):
+            batch = []
+            for doc_id, doc_key, mtime_ns, size in owed[i:i + _FILL_BATCH]:
+                try:
+                    source = _tail_source(memory_path, doc_key, (mtime_ns, size))
+                except Exception as exc:  # noqa: BLE001 - one odd page never costs the others theirs
+                    logger.warning(f"search_index: no pieces for {doc_key}: {type(exc).__name__}")
+                    continue
+                if source is not None:
+                    batch.append((doc_id, doc_key, source))
+
+            def apply(conn, batch=batch, gone=stray if i == 0 else ()):
+                _ensure_tail(conn)
+                for doc_id in (*gone, *(row[0] for row in batch)):
+                    lo = int(doc_id) << ROW_BITS
+                    conn.execute("DELETE FROM tail WHERE rowid BETWEEN ? AND ?", (lo, lo | MAX_ROWS_PER_DOC))
+                    conn.execute("DELETE FROM tailed WHERE id = ?", (doc_id,))
+                for doc_id, doc_key, (f, name, aliases, text) in batch:
+                    if conn.execute("SELECT 1 FROM docs WHERE id = ? AND doc_key = ? AND mtime_ns = ? AND size = ?",
+                                    (doc_id, doc_key, f.mtime_ns, f.size)).fetchone():
+                        _insert_tail(conn, doc_id, doc_key, f, name, aliases, text)
+
+            with state.lock:
+                _write(db, apply)
+            done += len(batch)
+    except (sqlite3.Error, OSError) as exc:
+        logger.debug(f"search_index: long pages' pieces deferred ({type(exc).__name__})")
+    if done:
+        logger.info(f"search_index: {done} long page(s) now searched to the end")
+    return done
+
+
 def _full_build(memory_path: Path, state: _BankState) -> int:
     db = db_path(memory_path)
     # Excluded BEFORE the file can exist: the order is the whole rail (G99a).
@@ -780,7 +958,7 @@ def _full_build(memory_path: Path, state: _BankState) -> int:
     written: dict[str, str] = {}
 
     def build(conn):
-        for table in (*_FTS_COLUMNS, "claim_ref", "claim_evidence", "docs", "meta"):
+        for table in (*_FTS_COLUMNS, "claim_ref", "claim_evidence", "tailed", "docs", "meta"):
             conn.execute(f"DROP TABLE IF EXISTS {table}")
         _create_schema(conn)
         for doc_key, f in _ordered(files):
@@ -851,6 +1029,7 @@ def _refresh(memory_path: Path, state: _BankState, changed: dict, removed: list[
         return name in listings[subdir] and bank_index.file(memory_path, subdir, name) is not None
 
     def apply(conn):
+        _ensure_tail(conn)
         generation = _generation_in(conn)
         foreign = generation != state.generation
         wrote = False
@@ -923,7 +1102,18 @@ def ensure_fresh(
                     state.stamps, state.generation = _load_state(db)
                     if state.stamps is None:
                         _full_build(memory_path, state)
+            fill_tails(memory_path)
             return "ready"
+        if not state.tails_checked and not _AS_IS.get():
+            # Once a process: an index from before `tail`, or one such a process wrote to since, gets its long pages'
+            # pieces off the caller's thread. Search answers as it did until they land.
+            state.tails_checked = True
+            if wait:
+                fill_tails(memory_path)
+            else:
+                with contextlib.suppress(sqlite3.Error):   # a damaged file is the readers' to repair
+                    if any(_tails_owed(db)):
+                        _spawn(memory_path, state)
         if time.monotonic() - state.checked_at < ttl:
             return "ready"
         if _AS_IS.get() and not wait:
@@ -1046,6 +1236,7 @@ def refresh(memory_path: Path) -> str:
         rebuild(memory_path)
         return "ready"
     if state == "ready":
+        fill_tails(memory_path)
         optimize_if_grown(memory_path)
     return state
 
@@ -1103,6 +1294,7 @@ def optimize_if_grown(memory_path: Path, *, force: bool = False) -> bool:
 
 def _background(memory_path: Path) -> None:
     ensure_fresh(memory_path, wait=True, max_age_s=0)
+    fill_tails(memory_path)
     warm_reads(memory_path)
 
 
@@ -1561,6 +1753,7 @@ class Reader:
         self.conn.execute("PRAGMA query_only=ON")
         # Claim rows and document stamps must share one read snapshot.
         self.conn.execute("BEGIN")
+        self._has_tail: bool | None = None
 
     def close(self) -> None:
         self.conn.close()
@@ -1587,6 +1780,52 @@ class Reader:
 
     def count(self, table: str, match: str) -> int:
         return int(self.conn.execute(f"SELECT count(*) FROM {table} WHERE {table} MATCH ?", (match,)).fetchone()[0])
+
+    def tails(self, match: str, words: list[str], kinds: tuple[str, ...], limit: int) -> list[tuple[int, int, float]]:
+        """``[(doc_id, rowid of its best piece, bm25)]``, best first, of the documents ``match`` finds past their own row
+        (``tail``), one row a document. ``words``: the query's, of which the piece's text must hold one itself, since
+        every piece carries its page's names. bm25 here is over the pieces: it orders them, and compares with no other
+        table's. ``[]`` on an index that has no pieces yet."""
+        if not words or not self.has_tail:
+            return []
+        sql = (f"WITH p AS MATERIALIZED (SELECT rowid AS piece, rowid >> {ROW_BITS} AS doc, bm25(tail, {WEIGHTS['tail']}) AS r "
+               f"FROM tail WHERE tail MATCH ?) "
+               f"SELECT p.doc, p.piece, min(p.r) AS best FROM p JOIN docs d ON d.id = p.doc JOIN tailed t ON {_TAIL_CURRENT} "
+               f"WHERE d.kind IN ({','.join('?' * len(kinds))}) GROUP BY p.doc ORDER BY best LIMIT ?")
+        return [(int(d), int(piece), float(r)) for d, piece, r in
+                self.conn.execute(sql, (_tail_match(match, words), *kinds, int(limit)))]
+
+    def count_pages(self, table: str, kind: str, match: str, words: list[str]) -> int:
+        """How many pages ``match`` finds in their own row of ``table`` or in a piece past it."""
+        if not words or not self.has_tail:
+            return self.count(table, match)
+        sql = (f"SELECT count(*) FROM (SELECT rowid >> {ROW_BITS} AS doc FROM {table} WHERE {table} MATCH ? UNION "
+               f"SELECT d.id FROM docs d JOIN tailed t ON {_TAIL_CURRENT} WHERE d.kind = ? AND d.id IN "
+               f"(SELECT rowid >> {ROW_BITS} FROM tail WHERE tail MATCH ?))")
+        return int(self.conn.execute(sql, (match, kind, _tail_match(match, words))).fetchone()[0])
+
+    def words_held(self, table: str, rowids: list[int], words: list[str]) -> dict[int, int]:
+        """``{rowid: how many of words (as word starts) that row holds}``; a row holding none is absent."""
+        out: dict[int, int] = {}
+        if not rowids:
+            return out
+        marks = ",".join("?" * len(rowids))
+        for word in words:
+            for (rowid,) in self.conn.execute(
+                    # `+rowid`: one scan of the word's rows; without it SQLite runs the MATCH once for every rowid.
+                    f"SELECT rowid FROM {table} WHERE {table} MATCH ? AND +rowid IN ({marks})", (f'"{word}"*', *rowids)):
+                out[int(rowid)] = out.get(int(rowid), 0) + 1
+        return out
+
+    @property
+    def has_tail(self) -> bool:
+        if self._has_tail is None:
+            self._has_tail = _has_tail(self.conn)
+        return self._has_tail
+
+    def tail_text(self, piece: int) -> str:
+        row = self.conn.execute("SELECT body FROM tail WHERE rowid = ?", (int(piece),)).fetchone()
+        return str(row[0] or "") if row else ""
 
     def count_episodes(self, match: str) -> int:
         """Distinct episodes matched by title OR passage — read off rowids,
@@ -1648,7 +1887,8 @@ class Reader:
         if not ids:
             return {}
         marks = ",".join("?" * len(ids))
-        rows = self.conn.execute(f"SELECT id, kind, ref, meta, mtime_ns, size FROM docs WHERE id IN ({marks})", list(ids))
+        rows = rows_at_once(self.conn, "id, kind, ref, meta, mtime_ns, size",
+                            f"SELECT id, kind, ref, meta, mtime_ns, size FROM docs WHERE id IN ({marks})", list(ids))
         return {int(i): Doc(int(i), k, r, json.loads(m or "{}"), (mt, sz)) for i, k, r, m, mt, sz in rows}
 
     def unread_episodes(self) -> dict[int, str]:
@@ -1707,11 +1947,12 @@ class Reader:
         if exclude_ref is not None:
             where.append("docs.ref != ?")
             params.append(exclude_ref)
-        sql = (f"SELECT ent.rowid >> {ROW_BITS}, bm25(ent, {WEIGHTS['ent']}) AS r "
+        sql = (f"SELECT ent.rowid >> {ROW_BITS} AS doc, bm25(ent, {WEIGHTS['ent']}) AS r "
                f"FROM ent JOIN docs ON docs.id = (ent.rowid >> {ROW_BITS}) "
                f"WHERE {' AND '.join(where)} AND docs.kind = 'entity' ORDER BY r LIMIT ?")
         params.append(int(limit))
-        return [(int(i), float(r)) for i, r in self.conn.execute(sql, params)]
+        # At once (2026-12-22): up to 400 rows one by one took 15 ms alone and ~1 s beside one busy thread.
+        return [(int(i), float(r)) for i, r in rows_at_once(self.conn, "doc, r", sql, params)]
 
     def claims_of(self, doc_id: int) -> list[tuple[str, dict]]:
         """One page's indexed claims in fence order, ``[(text, payload)]``,
@@ -1732,7 +1973,8 @@ class Reader:
         """Every indexed inbox item, at most a few hundred on a real bank.
         ``meta`` holds the served question, kind, subject and ``remind_after``
         (``_index_inbox``), which is everything ``mcp_tools.nudge_visible`` reads."""
-        rows = self.conn.execute("SELECT id, kind, ref, meta FROM docs WHERE kind = 'inbox'")
+        rows = rows_at_once(self.conn, "id, kind, ref, meta",
+                            "SELECT id, kind, ref, meta FROM docs WHERE kind = 'inbox' ORDER BY id")
         return [Doc(int(i), k, r, json.loads(m or "{}")) for i, k, r, m in rows]
 
     def docs_by_ref(self, kinds: tuple[str, ...], refs: list[str]) -> dict[str, Doc]:

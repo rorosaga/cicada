@@ -136,7 +136,15 @@ final class SettingsDefaultsTests: XCTestCase {
             (.bankDelete, .privacy, "delete a bank"),
             (.memoryLocation, .privacy, "memory folder"),
             (.telemetry, .privacy, "usage ledger"),
-            (.outboundConnectors, .privacy, "nightly connector check"),         // the three gates, read-only
+            (.outboundAll, .privacy, "turn all off"),                           // what Cicada asks for online
+            (.outboundLookups, .privacy, "lookups"),
+            (.outboundAgent, .privacy, "cicada's own agent"),
+            (.outboundPeople, .privacy, "photos of people"),
+            (.outboundProfiles, .privacy, "photos from social profiles"),
+            (.outboundMaps, .privacy, "maps"),
+            (.outboundWeather, .privacy, "study room weather"),
+            (.outboundUpdates, .privacy, "app updates"),
+            (.outboundSkills, .privacy, "skill updates"),
             (.outboundFeeds, .privacy, "feeds and calendars"),
             (.outboundLogos, .privacy, "logos"),
             (.credentials, .privacy, "api keys"),

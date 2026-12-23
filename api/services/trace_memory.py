@@ -43,7 +43,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlparse
 
-from api.services import private_store
+from api.services import page_ledgers, private_store
 from api.services import (bank_index, demo_guard, episode_ids, episode_staging, fact_sources, history_index,
                           markdown_parser, media_ingestor, page_lock, project_birth, project_ownership, trace_store,
                           watch_history)
@@ -594,7 +594,7 @@ def _pages_citing(memory_path: Path, digests: set[str]) -> list[Path]:
         seen = {}
     fresh: dict[str, tuple] = {}
     with os.scandir(entities) as it:
-        files = [(e.name, e.stat()) for e in it if e.name.endswith((".md", ".claims.jsonl"))]
+        files = [(e.name, e.stat()) for e in it if e.name.endswith((".md", *page_ledgers.SUFFIXES))]
     for name, st in files:
         stamp = (st.st_mtime_ns, st.st_size)
         hit = seen.get(name)
@@ -606,7 +606,7 @@ def _pages_citing(memory_path: Path, digests: set[str]) -> list[Path]:
             hit = (stamp, any(n in data for n in needles))
         fresh[name] = hit
     _CITING[key] = (frozenset(digests), fresh)
-    pages = {name.removesuffix(".claims.jsonl") + ".md" if name.endswith(".claims.jsonl") else name
+    pages = {(page_ledgers.page_of(f"entities/{name}") or name).rsplit("/", 1)[-1]
              for name, (_, found) in fresh.items() if found}
     return [entities / name for name in sorted(pages) if (entities / name).exists()]
 

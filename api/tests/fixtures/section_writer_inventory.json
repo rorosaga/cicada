@@ -57,6 +57,14 @@
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
+  "services/facts_move.py": [
+    {
+      "function": "run",
+      "method": "write",
+      "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
   "services/org_sites.py": [
     {
       "function": "_write_page_locked",
@@ -1567,9 +1575,23 @@
   ],
   "services/bookmark_forget.py": [
     {
-      "function": "forget",
+      "function": "_forget_one",
       "method": "write",
       "frontmatter": "parsed.frontmatter",
+      "disposition": "preserve_frontmatter_guarded"
+    },
+    {
+      "function": "restore_many",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/who_typed.py": [
+    {
+      "function": "mark",
+      "method": "write",
+      "frontmatter": "transcript_capture.with_meta(dict(parsed.frontmatter), {KEY: rows(offsets)})",
       "disposition": "preserve_frontmatter_guarded"
     }
   ],
@@ -2342,6 +2364,42 @@
       "function": "archive_planned",
       "method": "write",
       "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/late_words.py": [
+    {
+      "function": "_fill_episode",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    },
+    {
+      "function": "_fill_page",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
+  ],
+  "services/youtube_playlists.py": [
+    {
+      "function": "refile",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
+  ],
+  "services/replaced_relations.py": [
+    {
+      "function": "record",
+      "method": "write",
+      "frontmatter": "{'kind': 'replaced', 'question': f'Is this still so: {old.text}?', 'entity_id': page, 'entity_name': names(page), 'settled': rec}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "undo",
+      "method": "write",
+      "frontmatter": "page.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
     }
   ]

@@ -190,19 +190,21 @@ def test_a_recommendation_with_no_list_is_the_one_option(bank):
     assert fm["options"] == [{"key": "a", "label": "Tailscale Funnel on 443"}] and fm["recommended_key"] == "a"
 
 
-def test_the_now_line_counts_open_decisions_on_every_door():
+def test_the_now_line_says_decisions_wait_and_never_how_many():
     from api.services import handshake
 
     state = {"generated_at": "2026-12-01T10:00:00+00:00", "decisions_open": 2}
     local = handshake._now_block(state, "default")
-    assert "2 decisions from agents wait on the person in the app's inbox (`cicada_check_nudges(mode=\"decisions\")`). " \
+    assert "- Decisions agents left for the person wait in the app (`cicada_check_nudges(mode=\"decisions\")`). " \
            "Never bring one up unless they ask or are talking about it." in local
     remote = handshake._now_block(state, "default", remote=True, decisions_tool=False)
-    assert "2 decisions from agents wait on the person in the app's inbox. Never" in remote
+    assert "- Decisions agents left for the person wait in the app. Never" in remote
     assert "cicada_check_nudges" not in remote
     for text in (local, remote):     # ruling 112: no door asks an agent to raise one whatever the topic
         assert "raise" not in text and "soonest" not in text
-    assert "decision" not in handshake._now_block({**state, "decisions_open": 0}, "default")
+    # Ruling 120: a total is never in the note, neither the decisions' nor the questions'.
+    assert local == handshake._now_block({**state, "decisions_open": 41, "inbox": {"pending": 455}}, "default")
+    assert "decision" not in handshake._now_block({**state, "decisions_open": 0}, "default").lower()
 
 
 def test_ask_mode_leads_with_a_decision_only_on_its_own_topic(bank, monkeypatch):

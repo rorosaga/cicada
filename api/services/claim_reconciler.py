@@ -222,7 +222,7 @@ def _merge_fact_class(existing: Claim, incoming: Claim) -> None:
         existing.class_by = incoming.class_by
 
 
-def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, untimed=frozenset()) -> None:
+def _reinforce(existing: Claim, incoming: Claim, memory_path, *, today: str | None = None, untimed=frozenset()) -> None:
     """Reaffirmation/duplicate: bump confidence + merge episodes; no new claim.
 
     With ``today`` (the Stage-3 pass; events pass none), age counts from when it was said, and a restatement never
@@ -242,6 +242,14 @@ def _reinforce(existing: Claim, incoming: Claim, *, today: str | None = None, un
     * a memory export entry alone, or a conversation the claim already credits, gains the source only.
     """
     _merge_fact_class(existing, incoming)
+    if existing.unsure:
+        from api.services.inbox_tend import persons_words
+
+        # Said again by the person since silence kept it (`silence_close`): confirmed. An agent's restatement, or an older
+        # conversation read late, confirms nothing.
+        # Judged in the bank: tonight's label still says words they pasted are theirs.
+        if persons_words(incoming, memory_path) and str(_said(incoming, untimed) or incoming.valid_from or "")[:10] >= existing.unsure:
+            existing.unsure = None
     if today is None:
         existing.confidence = max(existing.confidence, incoming.confidence)
         _merge_episodes(existing, incoming)
@@ -820,7 +828,7 @@ def _reconcile_happening(new, slot, settings, *, today, audit, absorbed) -> None
         if ov > best_ov:
             best, best_ov = c, ov
     if best is not None:
-        _reinforce(best, new)
+        _reinforce(best, new, getattr(settings, "memory_path", None))
         absorbed.add(best.id)
         winner = best
     else:
@@ -829,7 +837,7 @@ def _reconcile_happening(new, slot, settings, *, today, audit, absorbed) -> None
             if c.predicate == HAPPENED and c.status == new.status and same_object(c, new) \
                     and not _withdrawn(c, slot) \
                     and (c.valid_from == new.valid_from or (new.status == "ongoing" and open_(c))):
-                _reinforce(c, new)
+                _reinforce(c, new, getattr(settings, "memory_path", None))
                 winner = c
                 break
     if winner is not None:
@@ -865,7 +873,7 @@ def _reconcile_milestone(new, slot, settings, *, today, nudges, audit) -> None:
         return
     if head.status == new.status and (head.target or None) == (new.target or None) \
             and (head.text or "").strip() == (new.text or "").strip():
-        _reinforce(head, new)
+        _reinforce(head, new, getattr(settings, "memory_path", None))
         setattr(new, "_folded_into", head.id)
         return
     if is_human(head) and not is_human(new):
@@ -1027,7 +1035,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
         if old is not None and old.id == new.id:
             # Only the stated end moved (a claim's id hashes its start): the claim says it now.
             old.expected_end = new.expected_end
-            _reinforce(old, new, today=today, untimed=untimed)
+            _reinforce(old, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
             audit.append({"action": "revision_redated", "kept": old.id})
             return old
         if old is not None:
@@ -1045,13 +1053,13 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
         if dup is None:
             slot.append(_stamp_new(new, settings, today=today))
             return new
-        _reinforce(dup, new, today=today, untimed=untimed)
+        _reinforce(dup, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return dup
 
     # Single-valued: ≤1 open per slot.
     existing = same_key_open[0]
     if same_object(existing, new):
-        _reinforce(existing, new, today=today, untimed=untimed)
+        _reinforce(existing, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return existing
 
     if revised and existing.id in revised and set(new.source_episodes or []) == {revised[existing.id]}:
@@ -1063,7 +1071,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
             nudges.append(_conflict_nudge(existing, new, today))
             audit.append({"action": "revision_kept", "kept": existing.id, "why": PICKED, "asked": new.id})
             return None
-        if not value or may_close(new, [existing]):
+        if not value or may_close(new, [existing], getattr(settings, "memory_path", None)):
             _close_by_revision(existing, by=_stamp_new(new, settings, today=today), episode=revised[existing.id])
             slot.append(new)
             audit.append(_revised_entry(existing, new))
@@ -1086,7 +1094,7 @@ def _place_claim(new: Claim, slot: list[Claim], settings, today: str, cardinalit
 
         older = _date_key(new.valid_from) < _date_key(existing.valid_from) or order < 0
         winner, loser = (existing, new) if older else (new, existing)
-        if not may_close(winner, [loser]):
+        if not may_close(winner, [loser], getattr(settings, "memory_path", None)):
             nudges.append(_conflict_nudge(existing, new, today))
             audit.append({"action": "value_kept_for_persons_words", "kept": existing.id, "asked": new.id})
             return None
@@ -1196,7 +1204,7 @@ def _place_number(new: Claim, slot: list[Claim], settings, today: str, nudges: l
             same.valid_to = said
             audit.append({"action": "number_past", "closed": same.id})
             return same
-        _reinforce(same, new, today=today, untimed=untimed)
+        _reinforce(same, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return restated(same)
     corrected = [c for c in current if by_this_revision(c) and not is_human(c)]
     if len(corrected) == 1 and kind != phone_numbers.PAST:
@@ -1324,7 +1332,7 @@ def _place_ending(new: Claim, ending: "predicates.Ending", slot: list[Claim], se
     if not targets and not (ending.synonym or new.predicate == canonical):
         return False
     if ending.mode == predicates.ENDING_PAST and targets:
-        _reinforce(targets[0], new, today=today, untimed=untimed)
+        _reinforce(targets[0], new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
         return targets[0]
     new.predicate = canonical
     dup = next((c for c in slot if c.id == new.id), None) or _reread_twin(new, slot, ending=True)
@@ -1350,6 +1358,29 @@ def _place_ending(new: Claim, ending: "predicates.Ending", slot: list[Claim], se
         _close_event(t, by=new)
         audit.append({"action": "ended", "closed": t.id, "by": new.id})
     new.valid_to = new.valid_from
+    slot.append(new)
+    return new
+
+
+def _place_over(new: Claim, slot: list[Claim], settings, today: str, untimed=frozenset()) -> Claim | None:
+    """A claim whose own stated end had passed when it was said (2026-12-22: a CV's "works at Acme, June to August 2024")
+    is history whatever its verb: kept closed on that day, and never the same thing said again of an open belief said
+    since, which is a later period (they went back). ``None``: not that, or the open belief was last said by that day,
+    so this line is what ends it (`_reinforce` gives it the end, and expiry closes it)."""
+    end = str(new.expected_end or "")[:10]
+    if not end or new.object_kind != "node" or is_event(new) or is_human(new):
+        return None
+    if _date_key(end) >= _date_key(_said(new, untimed) or today):
+        return None
+    same = [c for c in slot if open_(c) and K(c) == K(new) and same_object(c, new) and not is_event(c) and not is_record(c)]
+    if any(_date_key(_max_date(c.valid_from, _said(c, untimed))) <= _date_key(end) for c in same):
+        return None
+    twin = next((c for c in slot if c.id == new.id), None) or _reread_twin(new, slot)
+    if twin is not None:
+        _merge_episodes(twin, new)
+        return twin
+    _stamp_new(new, settings, today=today)
+    new.valid_to = end
     slot.append(new)
     return new
 
@@ -1463,6 +1494,7 @@ def reconcile_stage3(
     redated: dict[str, str] | None = None,
     ended_values: dict[str, set[str]] | None = None,
     revising: dict | None = None,
+    replaced: dict[str, set[str]] | None = None,
 ) -> tuple[dict[str, list[Claim]], list[dict], list[dict]]:
     """Trust-gated invalidate-and-supersede over claims. Nothing deleted.
 
@@ -1470,7 +1502,8 @@ def reconcile_stage3(
     claims an edited conversation now dates differently (G104 slice 3, review). ``revising``: ``{episode id:
     episode_revision.Revision}``, the revisions read in this pass that may close (:func:`_edited_back`). ``ended_values``: ``{ending claim id:
     {value claim ids}}`` — values the judge said that ending made out of date (`value_ended`); :func:`_place_ending`
-    closes them with the link, on the same guards.
+    closes them with the link, on the same guards. ``replaced``: ``{claim id: {ids of older claims it took the place of}}``,
+    said by the words and by every answer (`replaced_relations.plan`); closed once every claim is placed.
 
     ``decay=False`` skips ``_decay_claims`` only (a drain's batches before the
     last; see ``sleep_drain``).
@@ -1547,7 +1580,9 @@ def reconcile_stage3(
     # G104 (review 6): the claims the revisions read now state, by id, before any is placed (`_edited_back`).
     said_now = (frozenset(c.id for c in incoming_claims if set(c.source_episodes or []) & set(revising))
                 if revising else frozenset())
+    landed: dict[str, Claim] = {}   # incoming claim id -> the claim its page keeps for it (read by ``replaced``)
     for new in incoming_claims:
+        new_id = new.id
         sub = new.subject
         referenced_subjects.add(sub)
         # Age counts from when it was said (owner ruling 2026-10-09; mirrors the
@@ -1559,6 +1594,12 @@ def reconcile_stage3(
         # before any branch, so every path that stores `new` carries it.
         new.decayed_through = _max_date(new.decayed_through, _said(new, untimed) or today)
         slot = reconciled.setdefault(sub, [])
+
+        if new.valid_to and new.superseded_by and not is_event(new):
+            # Closed while it waited under its name (`replaced_relations`, G289): it reaches its page as the history it is.
+            if all(c.id != new.id for c in slot):
+                slot.append(new)
+            continue
 
         if is_event(new):
             # G141 §5.1: an event has its own rules (span identity, the
@@ -1592,12 +1633,15 @@ def reconcile_stage3(
         if ending is not None and _place_ending(new, ending, slot, settings, today, audit, untimed, ended_by, scoped,
                                                 _on_other_pages(reconciled, sub, scoped)) is not False:
             continue
+        if ending is None and _place_over(new, slot, settings, today, untimed) is not None:
+            audit.append({"action": "over_when_said", "claim": new.id})
+            continue
         if saves is not None and str(new.observer or "").startswith("external:") and saves_bounded.is_save_only(new, saves):
             # What two authors say alike is one fact with both their sources, not one claim per author (a claim's slot
             # is keyed by its observer): the first author's claim takes the second's evidence.
             twin = saves_bounded.fold_target(new, slot, saves)
             if twin is not None:
-                _reinforce(twin, new, today=today, untimed=untimed)
+                _reinforce(twin, new, getattr(settings, "memory_path", None), today=today, untimed=untimed)
                 audit.append({"action": "save_folded", "kept": twin.id, "dropped": new.id})
                 from_saves.add(sub)
                 continue
@@ -1607,6 +1651,8 @@ def reconcile_stage3(
         over = getattr(endings_fn, "over", {}).get(canonical, frozenset())
         kept = _place_claim(new, slot, settings, today, cardinality_fn, nudges, audit, untimed, over, canonical,
                             revised=revised, redated=redated, revising=revising, said_now=said_now)
+        if replaced and kept is not None:
+            landed[new_id] = kept
         if (revised and kept is not None and kept is not new and kept.id in revised
                 and revised[kept.id] in (new.source_episodes or [])):
             # G104: the revision said a marked claim again — whatever its evidence (an unlocatable quote is a
@@ -1620,6 +1666,11 @@ def reconcile_stage3(
                 entry = folds.setdefault((raw_slug, new.predicate), {"raw": str(raw_label), "kept": []})
                 if kept is not None and all(k is not kept for k in entry["kept"]):
                     entry["kept"].append(kept)
+
+    if replaced:
+        from api.services import replaced_relations
+
+        replaced_relations.close(replaced, landed, reconciled, audit, lambda c: _said(c, untimed), memory_path)
 
     for sub, slot in reconciled.items():
         for c in slot:

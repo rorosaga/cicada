@@ -55,8 +55,8 @@ def qr(payload: dict, columns: int) -> str | None:
 
 
 def when(stamp, now: datetime | None = None) -> str:
-    """A stored time as a person says it, on this computer's clock: "today 02:19", "yesterday 21:40", "4 Dec 18:05",
-    "4 Dec 2025". What is not a time comes back as it was."""
+    """A stored time as a person says it, on this computer's clock: "today 02:19", "yesterday 21:40", "Dec 4th 18:05",
+    "Dec 4th, 2025". What is not a time comes back as it was."""
     try:
         at = datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).astimezone()
     except ValueError:
@@ -65,7 +65,10 @@ def when(stamp, now: datetime | None = None) -> str:
     days = (now.date() - at.date()).days
     if days in (0, 1, -1):
         return f"{ {0: 'today', 1: 'yesterday', -1: 'tomorrow'}[days]} {at:%H:%M}"
-    return f"{at.day} {at:%b} {at:%H:%M}" if at.year == now.year else f"{at.day} {at:%b %Y}"
+    from api.services import day_words
+
+    said = day_words.say(at.date(), today=now.date(), short=True)
+    return f"{said} {at:%H:%M}" if at.year == now.year else said
 
 
 def wrap(text: str, columns: int, indent: str = "", first: str | None = None, limit: int = WIDTH) -> str:

@@ -76,7 +76,8 @@ def test_who_said_it_decides_how_it_is_read():
     line = "The password is Kp92mQzxL"
     assert _kinds(f"user: {line}") == {st.PASSWORD}
     assert _kinds(f"assistant: {line}") == set()               # an agent explaining a fixture
-    assert _kinds(f"user: {line}", harness=True) == set()      # a coding session needs "my" or a named system
+    assert _kinds(f"user: {line}", harness=True) == {st.PASSWORD}   # looks random by itself (2026-12-22)
+    assert _kinds("user: The password is casa4821", harness=True) == set()  # else a coding session needs "my" or a named system
     assert _kinds(f"user: my password is Kp92mQzxL", harness=True) == {st.PASSWORD}
     assert _kinds(f"speaker:Alex: {line}") == {st.PASSWORD}    # a meeting's speaker
     assert _kinds(f"video [0:10]: {line}") == set()            # a video's words
@@ -132,9 +133,11 @@ def test_strip_values_is_exact_whole_token_and_case_sensitive():
 def test_this_repository_talking_about_passwords_raises_no_password_alarm():
     """Real code talk: the docs and the code of a project that discusses tokens and passwords all day."""
     alarms = Counter()
+    areas = [str(p.relative_to(ROOT)) for name in ("capture-and-sleep", "network", "mcp")
+             for p in sorted((ROOT / "docs/architecture" / name).glob("*.md"))]  # a split area's topic files
     for rel in ("CLAUDE.md", "docs/architecture/rails.md", "docs/architecture/capture-and-sleep.md",
                 "docs/architecture/network.md", "docs/architecture/mcp.md", "docs/goals/working-method.md",
-                "api/services/episode_scrub.py", "api/services/auth.py"):
+                "api/services/episode_scrub.py", "api/services/auth.py", *areas):
         text = (ROOT / rel).read_text(encoding="utf-8")
         for line in text.splitlines():
             for ctx in (st.Context("person", True), st.Context("agent", True)):

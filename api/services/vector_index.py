@@ -436,7 +436,7 @@ class SqliteVecIndexer:
             return None
         return row[0] if row else None
 
-    def _sync_kind(self, kind: str, staged: list[tuple[str, str, dict]],
+    def _sync_kind(self, kind: str, staged: "list[tuple[str, str, dict]] | Stage",
                    extra_meta: dict[str, str] | None = None) -> dict[str, int]:
         """Bring ``kind``'s table in line with ``staged`` ``(key, text, metadata)``
         rows, embedding only the texts whose content hash is new or changed.
@@ -449,25 +449,19 @@ class SqliteVecIndexer:
         index stays derived and disposable: dropping the file just costs one
         full build. Returns ``{"embedded", "reused", "removed", "rebuilt"}``.
         One writer per index file at a time (``_write_lock``). ``extra_meta``: stamps written beside the table's model
-        in the same transaction (the episode layout, ``chunks:episodes``).
+        in the same transaction (the episode layout, ``chunks:episodes``). ``staged`` may be a function instead of the
+        rows (:data:`Stage`): given the table's rows, it says which documents it had to read (``index_reads``).
         """
         with _write_lock(self.db_path):
             return self._sync_kind_locked(kind, staged, extra_meta)
 
-    def _sync_kind_locked(self, kind: str, staged: list[tuple[str, str, dict]],
+    def _sync_kind_locked(self, kind: str, staged: "list[tuple[str, str, dict]] | Stage",
                           extra_meta: dict[str, str] | None = None,
                           only_stems: set[str] | None = None, *, bank_model: bool = False) -> dict[str, int]:
         """``only_stems`` (G207 step 0): ``staged`` is just those documents' passages. Only their own rows may change
         or go; every other row stays as it is, and a table this sync cannot diff (another model, another width) is
         left alone — ``skipped`` — rather than rebuilt from a part of the bank. With no table yet it builds one.
         ``bank_model``: always the bank's build model, never a deferral (a table under another model is rebuilt)."""
-        unique_keys: list[str] = []
-        seen: dict[str, int] = {}
-        for key, _text, _meta in staged:
-            n = seen.get(key, 0)
-            seen[key] = n + 1
-            unique_keys.append(key if n == 0 else f"{key}~{n}")
-        hashes = [_text_hash(text) for _k, text, _m in staged]
         stats = {"embedded": 0, "reused": 0, "removed": 0, "rebuilt": 0}
 
         # The bank's build model first: resolving it reads the index's stamp, which must not find a file this
@@ -479,10 +473,12 @@ class SqliteVecIndexer:
             embed_fn, model = self._build_embedder(kind, None if bank_model else self._recorded_kind_model(conn, kind))
             existing = self._existing_rows(conn, kind, model)
             partial = only_stems is not None
-            if partial and (not staged or (existing is None and self._has_table(conn, kind))):
+            stage = staged if callable(staged) else None
+            rows = stage(existing[0] if existing else None) if stage else _index_rows(staged)
+            if partial and (not rows or (existing is None and self._has_table(conn, kind))):
                 stats["skipped"] = 1
                 return stats
-            if not staged:
+            if not rows:
                 # Nothing to index: no table, whatever model the old one was built with (a table left behind
                 # under another model would read as a switch still to do).
                 try:
@@ -497,25 +493,30 @@ class SqliteVecIndexer:
                 return stats
 
             def full() -> dict[str, int]:
-                embeddings = self._embed_documents(embed_fn, [t for _k, t, _m in staged], model)
-                rows = [(embeddings[i], staged[i][1], staged[i][2]) for i in range(len(staged))]
-                self._rebuild_table(conn, kind, rows, keys=unique_keys, model=model, extra_meta=extra_meta)
-                stats.update(embedded=len(rows), rebuilt=1)
+                # Every text is embedded: a stage that answered some documents from the table reads them now.
+                whole = stage(None) if stage and existing is not None else rows
+                embeddings = self._embed_documents(embed_fn, [text for _k, text, _m, _h in whole], model)
+                self._rebuild_table(
+                    conn, kind, [(embeddings[i], row[1], json.loads(row[2])) for i, row in enumerate(whole)],
+                    keys=_unique_keys(whole), model=model, extra_meta=extra_meta)
+                stats.update(embedded=len(whole), rebuilt=1)
                 return stats
 
             if existing is None:
                 return full()
             rows_by_key, dim = existing
+            unique_keys = _unique_keys(rows)
+            hashes = [hash_ for _k, _t, _m, hash_ in rows]
+            meta_json = [metadata for _k, _t, metadata, _h in rows]
             todo = [i for i, k in enumerate(unique_keys)
                     if k not in rows_by_key or rows_by_key[k][1] != hashes[i]]
             wanted = set(unique_keys)
             gone = [k for k in rows_by_key if k not in wanted
                     and (not partial or k.split("#", 1)[0] in only_stems)]
-            meta_json = [json.dumps(m) for _k, _t, m in staged]
             meta_moved = [i for i, k in enumerate(unique_keys)
                           if k in rows_by_key and rows_by_key[k][1] == hashes[i]
                           and rows_by_key[k][2] != meta_json[i]]
-            stats["reused"] = len(staged) - len(todo)
+            stats["reused"] = len(rows) - len(todo)
             if not todo and not gone and not meta_moved:
                 stamps = dict(conn.execute("SELECT key, value FROM index_meta").fetchall())
                 if any(stamps.get(k) != v for k, v in (extra_meta or {}).items()):
@@ -523,7 +524,7 @@ class SqliteVecIndexer:
                                      list(extra_meta.items()))
                     conn.commit()
                 return stats
-            embeddings = self._embed_documents(embed_fn, [staged[i][1] for i in todo], model) if todo else None
+            embeddings = self._embed_documents(embed_fn, [rows[i][1] for i in todo], model) if todo else None
             if embeddings is not None and dim and int(embeddings.shape[1]) != dim:
                 if partial:
                     stats["skipped"] = 1
@@ -551,7 +552,7 @@ class SqliteVecIndexer:
                     conn.execute(
                         f"INSERT INTO {meta_table}(rowid, text, metadata, key, hash) "
                         f"VALUES (?, ?, ?, ?, ?)",
-                        (rowid, staged[i][1], meta_json[i], key, hashes[i]),
+                        (rowid, rows[i][1], meta_json[i], key, hashes[i]),
                     )
                 for i in meta_moved:
                     conn.execute(f"UPDATE {meta_table} SET metadata = ? WHERE rowid = ?",
@@ -703,21 +704,30 @@ class SqliteVecIndexer:
 
         Incremental by content hash of the embedded text (:meth:`_sync_kind`):
         a page whose text did not change keeps its vector; only new and edited
-        pages are embedded and deleted pages are removed.
+        pages are embedded and deleted pages are removed. A page nothing of
+        whose row moved since the last sync is not read (``index_reads``).
         """
         if not self.entities_dir.exists():
             return 0
+        from api.services import decay_held, index_reads
+
         mode = entity_text_mode(self.entity_text)
-        staged: list[tuple[str, str, dict]] = []
-        for filepath in sorted(self.entities_dir.glob("*.md")):
+        reasons = index_reads.Reasons(self.memory_path)
+        held = decay_held.load(self.memory_path)
+        stamps = {name[:-3]: (mode, *pages, held.get(name[:-3]))
+                  for name, pages in index_reads.page_stamps(self.entities_dir).items()}
+
+        def build(stem: str) -> tuple[list, tuple | None]:
+            filepath = self.entities_dir / f"{stem}.md"
             try:
                 parsed = markdown_parser.parse(filepath)
             except Exception:
-                continue
+                return [], None
             fm = parsed.frontmatter or {}
             text = _entity_embed_text(fm, parsed.body, filepath.stem, mode=mode)
             if not text:
-                continue
+                return [], None
+            reason = ""
             if fm.get("type") == "media":
                 # G259: a saved thing is found by why the person saved it, in their words (``saved_join``).
                 from api.services import saved_join
@@ -727,7 +737,7 @@ class SqliteVecIndexer:
                     # Right under the title: a read's long description must never push it past the model's window.
                     head, _, rest = text.partition("\n")
                     text = f"{head}\nSaved because: {reason}" + (f"\n{rest}" if rest else "")
-            staged.append((
+            return _index_rows([(
                 filepath.stem,
                 text,
                 {
@@ -738,14 +748,17 @@ class SqliteVecIndexer:
                     "confidence": float(fm.get("confidence", 0.0) or 0.0),
                     "file_path": str(filepath),
                 },
-            ))
-        stats = self._sync_kind("entities", staged)
+            )]), reasons.signature(fm, reason)
+
+        stats = self._sync_kind("entities", lambda table: index_reads.rows(
+            self.memory_path, "entities", stamps, build, table, reasons.now))
         self.last_sync["entities"] = stats
+        synced = stats["embedded"] + stats["reused"]
         logger.info(
-            f"Vector entity index synced: {len(staged)} entities "
+            f"Vector entity index synced: {synced} entities "
             f"({stats['embedded']} embedded, {stats['reused']} reused, {stats['removed']} removed)"
         )
-        return len(staged)
+        return synced
 
     def search_entities(
         self, query: str, top_k: int = 5, include_archived: bool = False
@@ -866,13 +879,11 @@ class SqliteVecIndexer:
 
         Incremental: an episode whose passages hash the same keeps its vectors,
         so a nightly cycle embeds the new and grown conversations only, not the
-        whole history (:meth:`_sync_kind`).
+        whole history (:meth:`_sync_kind`), and reads only those (``index_reads``).
         """
         if not self.episodes_dir.exists():
             return 0
-        bodies = self._episode_bodies(sorted(private_store.paths(self.episodes_dir, "*.md")))
-        episodes_added = len(bodies)
-        stats, passages = self._sync_episode_bodies(bodies)
+        stats, passages, episodes_added = self._sync_all_episodes()
         logger.info(
             f"Vector episode index synced: {episodes_added} episodes / {passages} passages "
             f"({stats['embedded']} embedded, {stats['reused']} reused, {stats['removed']} removed)"
@@ -915,21 +926,49 @@ class SqliteVecIndexer:
             }))
         return bodies
 
+    def _sync_all_episodes(self) -> tuple[dict[str, int], int, int]:
+        """The whole folder's sync: ``(stats, passages, conversations with any)``."""
+        from api.services import index_reads
+
+        with _write_lock(self.db_path):   # the cut is read under it: see `_sync_episode_bodies`
+            layout = self._episode_layout()
+            stamps = {name[:-3]: (layout, stamp) for name, stamp in sorted(
+                private_store.listing(self.episodes_dir, (".md",)).items())}
+            found: dict[str, int] = {}
+
+            def build(stem: str) -> tuple[list, None]:
+                bodies = self._episode_bodies([self.episodes_dir / f"{stem}.md"])
+                return _index_rows(self._passages(bodies, layout)), None
+
+            def stage(table):
+                rows = index_reads.rows(self.memory_path, "episodes", stamps, build, table)
+                found["passages"], found["episodes"] = len(rows), len({row[0].rsplit("#", 1)[0] for row in rows})
+                return rows
+
+            stats = self._sync_kind_locked("episodes", stage, {CHUNKING_KEY: layout})
+        self.last_sync["episodes"] = stats
+        return stats, found["passages"], found["episodes"]
+
+    @staticmethod
+    def _passages(bodies, layout: str) -> list[tuple[str, str, dict]]:
+        chars, overlap = _parse_chunking(layout)
+        staged: list[tuple[str, str, dict]] = []
+        for stem, body, base_meta in bodies:
+            chunks = _chunk_episode_body(body, chars=chars, overlap=overlap)
+            for chunk_idx, chunk in enumerate(chunks):
+                meta = dict(base_meta)
+                meta["chunk_index"] = chunk_idx
+                meta["chunk_count"] = len(chunks)
+                staged.append((f"{stem}#{chunk_idx}", chunk, meta))
+        return staged
+
     def _sync_episode_bodies(self, bodies, only_stems: set[str] | None = None) -> tuple[dict[str, int], int]:
         # The cut is read under the write lock, with the diff it decides (review of #349): read before it, Sleep's
         # sync could stage the old cut while the background job was committing the new one, then find every passage
         # changed and re-embed the whole bank at the old cut inside Sleep — and stamp the old cut back.
         with _write_lock(self.db_path):
             layout = self._episode_layout()
-            chars, overlap = _parse_chunking(layout)
-            staged: list[tuple[str, str, dict]] = []
-            for stem, body, base_meta in bodies:
-                chunks = _chunk_episode_body(body, chars=chars, overlap=overlap)
-                for chunk_idx, chunk in enumerate(chunks):
-                    meta = dict(base_meta)
-                    meta["chunk_index"] = chunk_idx
-                    meta["chunk_count"] = len(chunks)
-                    staged.append((f"{stem}#{chunk_idx}", chunk, meta))
+            staged = self._passages(bodies, layout)
             stats = self._sync_kind_locked("episodes", staged, {CHUNKING_KEY: layout}, only_stems=only_stems)
         self.last_sync["episodes"] = stats
         return stats, len(staged)
@@ -1114,16 +1153,22 @@ class SqliteVecIndexer:
         post-filter/pivot axes (mirrors the ``claims``-kind metadata in the D2
         index spec).
         """
-        from api.services.claims import is_current, parse_claims
+        from api.services.claims import current_day, is_current, parse_claims
 
         if not self.entities_dir.exists():
             return 0
-        staged: list[tuple[str, str, dict]] = []
-        for filepath in sorted(self.entities_dir.glob("*.md")):
+        from api.services import index_reads
+
+        today = str(current_day())   # whether a claim is current depends on the day
+        stamps = {name[:-3]: (today, *pages) for name, pages in index_reads.page_stamps(self.entities_dir).items()}
+
+        def build(stem: str) -> tuple[list, None]:
+            filepath = self.entities_dir / f"{stem}.md"
+            staged: list[tuple[str, str, dict]] = []
             try:
                 parsed = markdown_parser.parse(filepath)
             except Exception:
-                continue
+                return [], None
             for claim in parse_claims(parsed.body):
                 if not is_current(claim):
                     continue  # only currently-valid claims are indexed
@@ -1151,13 +1196,17 @@ class SqliteVecIndexer:
                         "file_path": str(filepath),
                     },
                 ))
-        stats = self._sync_kind("claims", staged)
+            return _index_rows(staged), None
+
+        stats = self._sync_kind("claims", lambda table: index_reads.rows(
+            self.memory_path, "claims", stamps, build, table))
         self.last_sync["claims"] = stats
+        synced = stats["embedded"] + stats["reused"]
         logger.info(
-            f"Vector claims index synced: {len(staged)} valid claims "
+            f"Vector claims index synced: {synced} valid claims "
             f"({stats['embedded']} embedded, {stats['reused']} reused, {stats['removed']} removed)"
         )
-        return len(staged)
+        return synced
 
     def search_claims(
         self,
@@ -1398,6 +1447,27 @@ def _text_hash(text: str) -> str:
     """The identity of an embedded text: what a sync compares to decide whether
     a stored vector is still the right one."""
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+#: A document set's rows as a sync compares them: ``(key, text, metadata JSON, text hash)``; ``text`` is ``None`` for a
+#: row taken from the table itself (``index_reads.rows``). A stage is given the table's rows (``None``: build all).
+Stage = Callable[["dict[str, tuple[int, str, str]] | None"], "list[tuple[str, str | None, str, str]]"]
+
+
+def _index_rows(staged: list[tuple[str, str, dict]]) -> list[tuple[str, str | None, str, str]]:
+    """``(key, text, metadata)`` rows with their metadata as stored, their text's hash, and a repeated key made unique."""
+    rows = [(key, text, json.dumps(meta), _text_hash(text)) for key, text, meta in staged]
+    return [(key, *row[1:]) for key, row in zip(_unique_keys(rows), rows)]
+
+
+def _unique_keys(rows) -> list[str]:
+    out: list[str] = []
+    seen: dict[str, int] = {}
+    for key, *_rest in rows:
+        n = seen.get(key, 0)
+        seen[key] = n + 1
+        out.append(key if n == 0 else f"{key}~{n}")
+    return out
 
 
 def _parse_chunking(layout: str | None) -> tuple[int, int] | None:

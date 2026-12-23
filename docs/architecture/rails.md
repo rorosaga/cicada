@@ -10,7 +10,9 @@ Moved here word for word from CLAUDE.md on 2026-12-04 (text audit: an ablation s
 - `dev`: active development branch — all work goes here first
 
 PRs open against `dev`. **A release is a PR from `dev` to `main`, and merging it is the release** (TODO ruling 19,
-2026-10-06): CI tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
+2026-10-06): CI builds it, waits for the owner's approval (the GitHub environment `release`; an agent approves it only
+when the owner explicitly told it to release, and then only that one deployment), then
+tags `VERSION` at the merge and publishes the GitHub Release. Nothing but a release reaches `main`.
 
 ## Backlog and handoff (`docs/goals/`)
 
@@ -99,7 +101,8 @@ work, update both.
   hash over the scrubbed body, edits in place with `processed: false` and a `revised` record Sleep reads as a revision
   (2026-11-03), deletions tombstoned, never unlinked).
 - **The person's Delete (rulings 97, 98):** one confirm; unread is never read; read keeps what it taught, or
-  drops what it alone taught; 30 days on it leaves history and all copies (`episode_forget`, `hard_delete`); a deleted bank in
+  drops what it alone taught; 30 days on it leaves history and all copies (`episode_forget`, `hard_delete`); every bank file and home store
+  has a row saying what a deletion does with it (`forget_reach`, a lint); a deleted bank in
   `.trash/` goes on the same 30 days and Delete All (`bank_trash`).
 - **Meetings are conversations (G95):** a recorder's transcript (Hex's Markdown folder, any
   folder of transcripts) is an episode Sleep consolidates — one per meeting, its own date, through the folder stager;
@@ -119,7 +122,7 @@ work, update both.
   flagged body and keeps only a count; what it kept leaves `episodes/` for one file no engine or agent door reads (only the person's review and Remove, no model), destruction the person's call; what Sleep
   already derived from it stays until they decide; a pin (ROR-15) is `Z_PK` of unlocked rows alone, never `ZICNOTEDATA` (`capture-and-sleep.md`).
 - **Messages are read only for conversations the person ticked (G179) or follows (G251)**: the app reads them, the backend refuses any
-  other; a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
+  other; a `user:` turn an agent typed is marked at capture or before Sleep reads it and is never the person's (`who_typed`; doubt leaves it theirs), and an older claim's label is judged by today's record (`evidence.whose_now`); a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
   as are a harness session's or a chat export's assistant's (`external:<harness|app>`, 2026-10-27; relayed apps keep
   their own rail); an explanation is never written as the person's act, and a claim carries its episode's session.
   **Ruling 50 (2026-10-29):** so is a note an agent saved (`cicada_save_episode` by any door, `cicada save` from
@@ -134,6 +137,9 @@ work, update both.
 
 - **Five stages** (extract → resolve/dedup → conflicts/decay → patterns/skills → nudges + commit) plus an
   **engine-independent tail** on every exit path, in a clean-tree-guarded slot, each step committing only its own paths.
+  **What was read is never lost (G286):** a batch's extraction is saved before Stage 5's first write and leaves that file only
+  when every step landed; a failed step is written by the next run, with no model, and said on the Sleep page. An error that
+  would lose memory is never only a log line (`facts_owed`, `capture-and-sleep.md`).
 - **Consolidate reads everything** (rulings 13, 16; 80's older-saves allowance awaits the owner): every run — the person's and a
   scheduled one — is a drain over the ids frozen at its start, in committed batches (ruling 62), so a stop loses at most the batch in progress. Decay and the
   page reads run once per drain. A plan limit is a pause, not a failure (only saves left: finished). **Ruling 4: a scheduled run uses a Claude or ChatGPT plan only
@@ -169,15 +175,24 @@ work, update both.
   **74a (2026-11-23):** a same-name pair Sleep holds in doubt it joins itself on a located link read twice, undoable; one that reads like two is not asked.
   **74b (2026-11-24):** a name held in full joins its short-name page on the person's own located words naming both as one, read twice; an undo keeps them apart.
   **74c (2026-11-24):** a plain misspelling is assumed, not asked: joined on one located same-fact line per side, read twice, else held quietly (`typo_join`); a question the record already answers is closed (`answered_questions`).
+  **A person's name (2026-12-21):** words, or a page, that say a name is a company's, a product's or a place's never name a person (`name_or_thing`); the question stays open.
   **Ruling 82:** the main model re-reads open questions against the record (`question_revisit`): located, read twice, undoable.
   **Ruling 105 (2026-12-07):** silence settles what words cannot: a fading concept, tool, company or media page is archived
   without asking (a mention brings it back); any other page's fading check closes after 30 days unanswered, the page as it
   is, asked again only if it fades a further 0.1 or fades again after a mention; a "what is X?" about a name no page holds
   and no conversation has said for 30 days is dropped, the name still findable, asked again if it comes up. All undoable,
   engine-free; the judge never reads a fading check (`fading_close`, `capture-and-sleep.md`).
+  **Amended (2026-12-21, `silence_close`):** after 30 days a question could have been answered and was not, a conflict keeps
+  the value said last, marked unsure at every door (`Claim.unsure`); a "same as?" keeps the pages apart; a page edit
+  suggestion is dropped. The person's own words are never closed by silence for someone else's. Undoable; not asked again
+  without a new conversation; the first run on a memory with an old backlog waits for a go.
+  **One fact closes another only when the words say it changed (G289; owner 2026-10-14):** a second job, place or tool
+  never ends the first by being mentioned. Stage 1's mark, then every answer yes (a wider fact stays when a detail inside it changes) (`replaced_relations`), never the person's
+  words on an assistant's say-so, always undoable (`storage.md`).
 - **An edited conversation is a revision of itself (G104, owner 2026-11-03):** diffed against the version Sleep read
   (git), only what changed is read, spans re-anchored never fuzzily; what only removed text said is superseded by the
   same revision's value (no question) or withdrawn by a record, never deleted; still one conversation for every count;
+  a wrapper line Cicada itself dropped, moved or renamed is no edit, and a dropped one is listed (`record_wrapper`);
   another conversation's word stays an update or a conflict (`episode_revision`, `capture-and-sleep.md`). **Slice 2:** the
   passages that said the removed words are rewritten or removed, one call a page at most, never History (it gains the
   change, dated) and never a passage the person or an agent wrote or pinned — that is one inbox question a page (`revision_prose`).
@@ -215,6 +230,8 @@ work, update both.
   A speaker's self-reference ("the user", "me", "yo"…) is the owner's page, never a page of its own (G169).
   **"Same person?" (2026-11-04):** never the owner's page without the person's own words naming themselves so;
   two people only on a conversation naming both, its evidence, and names sharing nothing only on a line that suggests one person (ruling 65); the guess ≤ 0.8 (`pair_evidence`, `capture-and-sleep.md`).
+  **Two people a name tells apart are never put to a model (G209, 2026-12-22):** one surname and first names that cannot be one
+  name ("Vera Alsen" / "Teodor Alsen") is two people, in code (`given_names.apart`); only what could be one name is judged.
   A person known only by a relation to the owner is titled by the relation, never the owner's name, and asked their
   name on a second mention (41a); merged only on their answer or recorded evidence (`role_people`, `capture-and-sleep.md`).
   Sleep folds one by rule only on the person's own words naming the one holder (`already_named`, G274).
@@ -235,6 +252,11 @@ work, update both.
   2026-10-14): `markdown_parser` folds it on read and splits on write; a write never drops a ledger line; a claim
   read never takes the fence alone (`claim_reads.page_claims`, lint `test_claims_one_read.py`); git commits and
   restores a page with its ledger (`storage.md`).
+- **A page's facts are its list plus, past 500, its facts ledger** `entities/<id>.facts.jsonl` (G290): folded and split by
+  `markdown_parser` too, never a dropped line; what stays is what lasts and what was said
+  last (`facts_rank`: the claims' own classes, no model), never by confidence. A page and
+  its ledgers are one unit, listed once in `page_ledgers` (lint `test_facts_ledger.py`). A memory
+  moves nothing until the person runs `api.scripts.move_older_facts`.
 - **Entity types are a closed set of 10**; Stage 1 never produces `deadline` or `media`; a model's word is mapped into the
   set at extraction and again where a page is born (`entity_types`). Status: active → decaying → archived → dropped.
 - **Decay classes (G66):** one resolver; Stage 1 proposes `durable|active|volatile` for a page, **never `evergreen`**,
@@ -296,7 +318,8 @@ work, update both.
   words start one (the hook's rule reads only what they typed; an agent's words never do); no model when it is made
   or due; only the phone app alerts; one held by an assistant is never alerted by Cicada (`storage.md`). Amended
   2026-12-15: one line in the prompt hook's note for one made in that harness that is due and not done, once per
-  occurrence (`mcp.md`).
+  occurrence (`mcp.md`). What "this" was is context, always marked as not the person's words: named by the assistant
+  they asked, else the conversation's title read live (`storage.md`).
 - **Save groups (G260 S5):** his groups of saves are files in the bank (`groups/groups.yaml` plus an append-only
   `groups/placements.jsonl`), one writer (`saved_groups`), never an entity page or a project; his placement always wins
   over Sleep's; undo appends, no ledger line is dropped; no group sits under an ingredient's name, and one resolver
@@ -319,6 +342,12 @@ work, update both.
   a mention; only the person's switches promote (what is watched and read on any site, index-only — 39b generalised,
   2026-10-28; behind "Learn from my day", off, a counted day digest with no title or address, the one thing a model may
   read, removable from memory as one undoable commit) (`storage.md`, `capture-and-sleep.md`).
+- **Training record (G283, ruling 115):** what Cicada asked its models and what they answered, whole, to train a local
+  model on later. Off by default, this computer's own switch; sealed under its own key in `$CICADA_HOME`, outside every
+  bank and git, never on a route, a tool, a sync, a backup or a bug report. It never costs a call anything: a failed, slow or
+  full write drops the record, never the call. Every delete reaches it at once (`training_record.forget`): the person's
+  Delete, a forget, a hard delete, a removed sensitive value, a trashed bank. Telemetry stays ids and enums
+  (`training_record`, `storage.md`).
 - **Design references (2026-10-14):** one markdown file plus its screenshot per look, in the bank, one writer
   (`design_refs`), never an entity page; palette and vectors are computed here; the index is derived
   and disposable (`storage.md`).
@@ -367,7 +396,7 @@ work, update both.
   long ago scores lower (age from when it was said, never `last_referenced`; merges and name questions never fade, but what came up lately lifts); the owner's page never dilutes its facts; at most one question of a type in a row; every queue uses this one order, never the stored priority (a gate test)
   (`features.md`, "The order is the expected change in what gets read"; `storage.md`, "Page-read counter").
 - **Questions come up naturally (2026-10-14):** only about their subject (`inbox_ask_gate`), in the agent's words; an
-  answer only with the person's words, never guessed; the whole inbox on request.
+  answer only with the person's words, never guessed; the whole inbox on request. A choice of pages never offers an archived one (`which_one.offerable`).
   **Rulings 92, 112:** an agent's decision comes up only where the person is talking about it, and expires; any door answers; Home does not draw them and its badge does not count them: it counts Sleep's questions (2026-12-05).
 - **The CLI (G180, ruling 21)** is a second door onto the same bodies: in-process from one bootstrap that reads no
   `.env` (`--bank` asserts, never selects), names from one
@@ -461,8 +490,11 @@ work, update both.
   the person made never is; `CICADA_ALLOW_FEED_FETCH` (opt-in) gates RSS/ICS; `CICADA_ALLOW_LOGO_FETCH=off` disables
   logos and media previews.
   Every server-side fetch of someone else's URL goes through `net_guard`.
+  **Each has the person's Off (2026-12-22):** Settings → Privacy & data, one switch per thing asked (`outbound`), read at
+  the gate each time; a variable's Off fixes it, never its On; an unreadable file is Off. A new fetch Cicada starts on its
+  own gets a row or goes behind one (`network/gates.md`).
 - **Update check (G182):** release builds only, behind *Install updates automatically* (on by default); a download installs only after its sha256 and Ed25519 signature verify and, for a copy signed by an Apple team, only
-  from that same team (`AppleTeam`).
+  from that same team (`AppleTeam`). A download that went on after a drop is checked whole, from its first byte, and bytes of two different files are never joined.
 - **Search model download (2026-10-09):** EmbeddingGemma 2 is fetched only on the person's click or command — one pinned
   revision, every file sha256-checked, never bundled (`network.md`). A model change re-embeds in the background, never during Sleep (`storage.md`).
 - **Study room weather (G176):** its own opt-out app gate reads only public city weather while the room is visible (`network.md`).

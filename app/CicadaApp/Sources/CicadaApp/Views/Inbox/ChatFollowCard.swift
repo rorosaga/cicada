@@ -19,7 +19,7 @@ struct ChatFollowCard: View {
                 HStack(spacing: CicadaTheme.spacingSM) {
                     // The chat service's own mark (the title no longer names it), when this Mac has one.
                     SaveWhySourceMark(origin: ChatFollowCard.origin(of: item))
-                    Text(item.title)
+                    Text(DayWords.inText(item.title))
                         .font(CicadaTheme.metaMediumFont).foregroundStyle(CicadaTheme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

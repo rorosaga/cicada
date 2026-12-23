@@ -90,6 +90,8 @@ enum EvidenceSpeaker {
 
     static func turnSpeaker(_ turn: EpisodeTurn, harness: String?, origin: String?, source: String? = nil,
                             correspondent: String? = nil) -> String {
+        // G253 — another agent's message into this conversation: its sender, never the app that received it.
+        if turn.typedByAgent { return Copy.Provenance.fromAgent(AgentName.label(turn.sender)) }
         switch turn.role {
         case "assistant":
             // R-FA14 — the turn's own model when capture recorded one (C4).
@@ -139,10 +141,7 @@ enum ReaderTime {
         guard let raw = ts?.trimmingCharacters(in: .whitespaces), !raw.isEmpty else { return nil }
         if raw.range(of: #"^\d{1,2}:\d{2}(:\d{2})?$"#, options: .regularExpression) != nil { return raw }
         guard let date = instant(raw, timeZone: timeZone) else { return nil }
-        var style = Date.FormatStyle(date: .omitted, time: .shortened)
-        style.locale = locale
-        style.timeZone = timeZone
-        return date.formatted(style)
+        return DayWords.time(date, locale: locale, timeZone: timeZone)
     }
 
     /// An ISO stamp in any of the shapes a bank holds, or nil.
@@ -158,17 +157,13 @@ enum ReaderTime {
         }
     }
 
-    /// "3 Sep 2026" for the header's meta line, from the episode's timestamp
+    /// "3 Sep" for the header's meta line (the year when it is another one), from the episode's timestamp
     /// or, failing that, the date in its id (`ep_YYYY-MM-DD_nnn`, G114).
     static func day(timestamp: String?, episode: String, locale: Locale = .autoupdatingCurrent,
-                    timeZone: TimeZone = .autoupdatingCurrent, withYear: Bool = true) -> String? {
+                    timeZone: TimeZone = .autoupdatingCurrent, now: Date = DayWords.today) -> String? {
         let date = timestamp.flatMap { instant($0, timeZone: timeZone) } ?? episodeDate(episode, timeZone: timeZone)
         guard let date else { return nil }
-        var style = withYear ? Date.FormatStyle().day().month(.abbreviated).year()
-                             : Date.FormatStyle().day().month(.abbreviated)
-        style.locale = locale
-        style.timeZone = timeZone
-        return date.formatted(style)
+        return DayWords.day(date, now: now, locale: locale, timeZone: timeZone)
     }
 
     /// The day an episode id was minted on, or nil for a page id.
@@ -313,7 +308,8 @@ enum ReaderLayout {
                                                      correspondent: doc.correspondent)
             let speaker = SpanSourceKind.isOwnDocument(doc.sourceKind) && spoken == Copy.you ? "" : spoken
             // A feed's or a calendar's turn wears its source's mark beside "From the feed" (DR-52, DR-57).
-            let mark = turn.role == "assistant"
+            let mark = turn.typedByAgent ? EvidenceSpeaker.agentOrigin(harness: turn.sender, origin: nil)
+                : turn.role == "assistant"
                 ? EvidenceSpeaker.agentOrigin(harness: doc.harness, origin: doc.origin)
                 : (speaker == EvidenceSpeaker.sourceSpeaker(doc.origin) ? doc.origin : nil)
             let time = ReaderTime.label(turn.ts, locale: locale, timeZone: timeZone)
@@ -532,9 +528,10 @@ enum ReaderHeader {
         return nil
     }
 
-    /// "Claude Code · 3 Sep 2026 · 42 turns". A page has no turns to count.
+    /// "Claude Code · 3 Sep · 42 turns". A page has no turns to count.
     /// G181 phase 3 — `device` is the word for where it came from (`DeviceDirectory.label`), last and quiet.
-    static func meta(_ doc: EpisodeText, device: String? = nil, locale: Locale = .autoupdatingCurrent,
+    static func meta(_ doc: EpisodeText, device: String? = nil, now: Date = DayWords.today,
+                     locale: Locale = .autoupdatingCurrent,
                      timeZone: TimeZone = .autoupdatingCurrent) -> String {
         if ReaderChat.isChat(doc) { return chatMeta(doc, device: device) }
         var parts: [String] = []
@@ -549,11 +546,11 @@ enum ReaderHeader {
             parts.append(line)
         }
         if let day = ReaderTime.day(timestamp: doc.timestamp, episode: doc.episode, locale: locale,
-                                    timeZone: timeZone) {
+                                    timeZone: timeZone, now: now) {
             parts.append(day)
             // Ruling 39 — the day Cicada received it, only when the backend says it is days after the item's own.
             if let received = ReaderTime.day(timestamp: doc.receivedAt, episode: "", locale: locale,
-                                             timeZone: timeZone) {
+                                             timeZone: timeZone, now: now) {
                 parts.append(Copy.Provenance.added(received))
             }
         }
@@ -580,11 +577,11 @@ enum ReaderHeader {
     }
 
     /// The header's title. A chat drops a trailing " · YYYY-MM-DD" a writer put in it ("Messages with Sam ·
-    /// 2026-10-18"): its day separators already say the day. A document keeps its title as stored.
+    /// 2026-10-18"): its day separators already say the day. A document's title says its day in words.
     static func title(_ doc: EpisodeText) -> String {
         guard ReaderChat.isChat(doc),
               let range = doc.title.range(of: #"\s+·\s+\d{4}-\d{2}-\d{2}$"#, options: .regularExpression),
-              range.lowerBound > doc.title.startIndex else { return doc.title }
+              range.lowerBound > doc.title.startIndex else { return DayWords.inText(doc.title) }
         return String(doc.title[..<range.lowerBound])
     }
 

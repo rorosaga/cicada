@@ -57,6 +57,7 @@ ROUTES: dict[str, str] = {
     "POST /door/hello": REFUSE,
     "POST /door/frames/{session}": REFUSE,
     "DELETE /remote/connectors/{connector_id}": REFUSE,
+    "PATCH /remote/connectors/{connector_id}": REFUSE,
     "POST /remote/connectors": REFUSE,
     "POST /remote/connectors/{connector_id}/rotate": REFUSE,
     "POST /remote/oauth/approve": REFUSE,
@@ -147,12 +148,18 @@ ROUTES: dict[str, str] = {
     "PUT /skills/kinds": LOCAL,
     "PUT /skills/{name}/agents/{agent}": LOCAL,
     "PUT /settings/editors": LOCAL,
+    "PUT /settings/outbound": LOCAL,     # what THIS computer asks for on its own
     "PUT /agents/browser": LOCAL,
     "PUT /agents/harness": LOCAL,  # G92: this computer's own choices and its agents' skill folders, outside every bank
     "PUT /sources/chat-window": LOCAL,   # ruling 96: this Mac's own switch for reading a chat app's window, no bank   # ROR-162: this computer's own agent browser switch, outside every bank
     "POST /agent-requests": LOCAL,                        # per device, labelled with the device (coordinator call 6)
     # --- reads computed here (an answer, a preview, a search) — they write nothing -------------------------------------
     "POST /ask": LOCAL,
+    # Ruling 117: a paired phone's question and its search are answered here. Never forwarded: the forwarding keeps the
+    # request, and a question is kept nowhere on disk.
+    "POST /capture/ask": LOCAL,
+    "POST /capture/find": LOCAL,
+    "POST /capture/pages/check": LOCAL,
     "POST /intake/sniff": LOCAL,
     "POST /design/search": LOCAL,
     "POST /inbox/catchup/turn": LOCAL,
@@ -286,6 +293,7 @@ ROUTES: dict[str, str] = {
     "DELETE /export-requests/{vendor}": FORWARD,
     "POST /inbox/catchup/record": FORWARD,
     "POST /inbox/settled/{item_id}/undo": FORWARD,
+    "POST /inbox/silence": FORWARD,   # the machine that runs Sleep holds the switch
     "POST /inbox/tidy": FORWARD,
     "POST /inbox/tidy/apply": FORWARD,
     "POST /inbox/web-check": FORWARD,
@@ -322,6 +330,8 @@ ROUTES: dict[str, str] = {
     "PUT /sleep/run-options": FORWARD,
     "PUT /sleep/schedule": FORWARD,
     "POST /sources/bookmarks/remove": FORWARD,
+    "POST /sources/saves/remove": FORWARD,
+    "POST /sources/saves/restore": FORWARD,
     "POST /sources/calendars": FORWARD,
     "POST /sources/connectors/{connector_id}/authorize": REFUSE,   # the home's sign-ins
     "POST /sources/connectors/{connector_id}/finish": REFUSE,   # ruling 104: a phone's end of the home's sign-in
@@ -380,6 +390,9 @@ ROUTES: dict[str, str] = {
     "PUT /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders": REFUSE,
     "POST /settings/agent-folders/remove": REFUSE,
+    # G283: what this computer's own calls were; a copy that makes some keeps and deletes its own.
+    "PUT /settings/training-record": LOCAL,
+    "DELETE /settings/training-record": LOCAL,
     # G258, Settings → Storage: this computer's own disk, measured and cleared here (caches and derived indexes only).
     "POST /storage/refresh": LOCAL,
     "POST /storage/clear": LOCAL,
@@ -424,7 +437,9 @@ ROUTES: dict[str, str] = {
     "POST /sources/chat-follow/{key}/chat": FORWARD,
     "POST /sources/chat-follow/{key}/unmatched": FORWARD,
     "POST /sources/chat-follow/{key}/stop": FORWARD,
+    "POST /sources/chat-follow/{key}/earlier": FORWARD,
     "POST /sources/chat-follow/{key}/extend": FORWARD,
+    "POST /sources/chat-follow/{key}/live": FORWARD,
     "PUT /sources/chat-follow/allow-all": FORWARD,
     "PUT /videos/queue/{key}": FORWARD,
 }

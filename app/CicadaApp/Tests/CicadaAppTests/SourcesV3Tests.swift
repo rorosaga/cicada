@@ -90,13 +90,17 @@ final class SourcesV3Tests: XCTestCase {
 
     func testTheRootHasNoSparklineAndOneQuietStatisticsDisclosure() throws {
         let columns = try source("Views/Sources/SourcesColumns.swift")
-        // G245: the cards are one column of `SourcesRootList`; no grid, no sparkline, no bento comes back with them.
+        // G245: the cards are one column of `SourcesRootList`; no sparkline, no bento comes back with them. Ruling 116 (4):
+        // the one grid is the shelf of sources not connected yet; the connected ones stay a list.
         let cards = try source("Views/Sources/SourcesRootView.swift")
-        for gone in ["sparklinePath", "weekDots", "SourceDeltaText", "SourceCardGrid", "LazyVGrid", "BentoLayout",
+        for gone in ["sparklinePath", "weekDots", "SourceDeltaText", "SourceCardGrid", "BentoLayout",
                      "EqualGridLayout", "Canvas("] {
             XCTAssertFalse(columns.contains(gone), "\(gone) is the v2 grid's, retired by the owner")
             XCTAssertFalse(cards.contains(gone), "\(gone) is the v2 grid's, retired by the owner")
         }
+        XCTAssertFalse(columns.contains("LazyVGrid"))
+        XCTAssertEqual(cards.components(separatedBy: "LazyVGrid").count - 1, 1, "one grid, the shelf")
+        XCTAssertTrue(cards.contains("group.cards.allSatisfy({ $0.group == .notConnected })"), "and only for what waits")
         XCTAssertTrue(columns.contains("ContributorsStrip"), "who wrote your memory moved under Statistics")
         XCTAssertEqual(columns.components(separatedBy: "usageVM.mode").count - 1, 2,
                        "one disclosure, on the remembered `cicada.usageMode` key (DR-39)")
@@ -238,15 +242,15 @@ final class SourcesV3Tests: XCTestCase {
         let item = { (day: String) in ChannelItem(kind: .media, id: "m", title: "T", day: day) }
         XCTAssertEqual(SavedItemText.day(item("2026-10-19"), today: today, locale: us)?.text, "Today")
         XCTAssertEqual(SavedItemText.day(item("2026-10-18"), today: today, locale: us)?.text, "Yesterday")
-        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.text, "Sep 3")
-        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.help, "Thursday, September 3, 2026")
+        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.text, "Sep 3rd")
+        XCTAssertEqual(SavedItemText.day(item("2026-09-03"), today: today, locale: us)?.help, "Thursday, September 3rd, 2026")
         XCTAssertNil(SavedItemText.day(ChannelItem(kind: .media, id: "m", title: "T"), today: today))
     }
 
     func testTheRowIsSpokenWithItsWhy() {
-        XCTAssertEqual(Copy.savedRowLabel("A design system", day: "Monday, October 19, 2026", why: "the type scale",
+        XCTAssertEqual(Copy.savedRowLabel("A design system", day: "Monday, October 19th, 2026", why: "the type scale",
                                           host: "example.com", left: nil),
-                       "A design system, saved Monday, October 19, 2026, why: the type scale, example.com")
+                       "A design system, saved Monday, October 19th, 2026, why: the type scale, example.com")
     }
 
     /// Owner ruling 2026-10-19 — a saved row asks its own site's icon by its media id, once per site; never the

@@ -9,6 +9,7 @@ import pytest
 
 pytest.importorskip("anthropic")
 
+import anthropic
 import httpx2
 import litellm
 
@@ -550,3 +551,15 @@ def test_the_pinned_sdk_sends_the_key_on_the_bearer_header_of_its_api_version(mo
     headers = stub.headers_seen[0]
     assert headers["authorization"] == "Bearer stub-key-not-real" and "x-api-key" not in headers
     assert headers["anthropic-version"] == "2026-10-21"
+
+
+@pytest.mark.parametrize("body,kind", [
+    ({"type": "error", "error": {"type": "forbidden", "message": "Request not allowed"}}, engine_errors.EngineBlocked),
+    ("<!DOCTYPE html><title>Access denied</title>", engine_errors.EngineBlocked),
+    ({"type": "error", "error": {"type": "permission_error", "message": "Your API key lacks permission."}},
+     engine_errors.EngineKeyRefused),
+])
+def test_a_network_block_is_not_a_refused_key(body, kind):
+    request = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+    exc = anthropic.PermissionDeniedError(str(body), response=httpx2.Response(403, request=request), body=body)
+    assert type(anthropic_engine._translate(exc)) is kind

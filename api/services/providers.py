@@ -32,7 +32,7 @@ import numpy as np
 from loguru import logger
 
 from api.config import Settings
-from api.services import engine_errors, pricing, sleep_spend, telemetry
+from api.services import engine_errors, pricing, sleep_spend, telemetry, training_record
 
 # ``embed_fn(texts, *, is_query=False) -> np.ndarray`` (float32, 2-D). The same
 # contract the sqlite-vec index has always expected.
@@ -648,8 +648,10 @@ def resolve_llm_fn(
         return getattr(sleep_drain.drain_for(cycle_id), "spend", None)
 
     def _emit(resp, started: float, ok: bool, *, model_used: str | None = None,
-              equiv_override: float | None = None, refs: dict | None = None) -> None:
+              equiv_override: float | None = None, refs: dict | None = None,
+              sent: dict | None = None, error: str | None = None) -> None:
         counted = False
+        kept: dict = {}
         try:
             # One call that spawned, for a drain's "N calls made" (never decreases).
             from api.services import sleep_drain
@@ -687,12 +689,15 @@ def resolve_llm_fn(
 
                     sleep_drain.note_spend(agent_engine_cycle_id(), cost if cost is not None else equiv)
                     counted = True
+            kept = {"model": event_model, "tokens": {k: v for k, v in usage.items() if k.endswith("_tokens") and v is not None},
+                    "cost_usd": cost, "equiv_cost_usd": equiv}
             sink(telemetry.UsageEvent(
                 kind="llm_call", stage=stage or "unknown", connection=connection,
                 engine=engine_label, model=event_model, bank=bank_label, billing=billing,
                 input_tokens=usage["input_tokens"], output_tokens=usage["output_tokens"],
                 cache_read_tokens=usage["cache_read_tokens"],
                 cache_write_tokens=usage["cache_write_tokens"],
+                thinking_tokens=usage["thinking_tokens"],
                 cost_usd=cost, equiv_cost_usd=equiv,
                 duration_ms=int((time.perf_counter() - started) * 1000), ok=ok,
                 refs=_with_cycle(refs),
@@ -704,6 +709,15 @@ def resolve_llm_fn(
                 from api.services import sleep_drain
 
                 sleep_drain.note_spend(agent_engine_cycle_id(), None)
+        if sent is not None:
+            # G283: the words of the call, only on this computer and only with the person's switch on. Never raises.
+            training_record.note(
+                getattr(settings, "memory_path", None), sent=sent, resp=resp, error=error, stage=stage or "unknown",
+                shape=shape, engine=engine_label, connection=connection, billing=billing,
+                asked_model=argv_model or kept.get("model"), duration_ms=int((time.perf_counter() - started) * 1000),
+                run=_with_cycle({}) or None,
+                # Who wrote the answer is what the answer says, when it says: a gateway may send a call to another model.
+                **{**kept, "model": getattr(resp, "model", None) or kept.get("model")})
 
     def _emit_throttle(reason, stream=None) -> None:
         """The first ``kind="throttle"`` event this codebase has ever written.
@@ -759,6 +773,9 @@ def resolve_llm_fn(
         in_workload = resolved_scope != agent_engine.DEFAULT_SCOPE
         started = time.perf_counter()
         seen: dict = {}
+        sent = {"messages": messages, "options": {
+            "response_format": response_format, "timeout": timeout, "web_search": web_search, "max_tokens": max_tokens,
+            "effort": reasoning_off if isinstance(reasoning_off, str) else "off" if reasoning_off else None}}
         try:
             if direct is not None:
                 # Reasoning off is the plan's `--effort <agent_low_effort>`: one setting, one meaning on both paths.
@@ -849,15 +866,15 @@ def resolve_llm_fn(
             # response (``spawned`` unset, defaults True) still gets
             # recorded, same as any other failed call.
             if getattr(exc, "spawned", True):
-                _emit(getattr(exc, "paid", None), started, ok=False)
+                _emit(getattr(exc, "paid", None), started, ok=False, sent=sent, error=type(exc).__name__)
             if newly_tripped:
                 _emit_throttle(str(exc), seen.get("stream"))
             raise
         except Exception as exc:
             _note_plan_signals(mode, resolved_scope, seen)
-            _emit(getattr(exc, "paid", None), started, ok=False)
+            _emit(getattr(exc, "paid", None), started, ok=False, sent=sent, error=type(exc).__name__)
             raise
-        _emit(resp, started, ok=True, model_used=used, equiv_override=equiv, refs=refs)
+        _emit(resp, started, ok=True, model_used=used, equiv_override=equiv, refs=refs, sent=sent)
         _note_plan_signals(mode, resolved_scope, seen)
         stop = seen.get("stop")
         if (stop is not None and in_workload
@@ -992,23 +1009,25 @@ def resolve_llm_fn(
         if is_local and "api_base" not in call_kw:
             call_kw["api_base"] = settings.ollama_base_url
         started = time.perf_counter()
+        sent = {"messages": messages, "options": {k: v for k, v in call_kw.items()
+                                                  if k not in ("model", "messages", "api_base", "extra_headers", "api_key")}}
         try:
             result = completion(**call_kw)
-        except Exception:
-            _emit(None, started, ok=False)
+        except Exception as exc:
+            _emit(None, started, ok=False, sent=sent, error=type(exc).__name__)
             raise
         if inspect.isawaitable(result):
             async def _awaited():
                 try:
                     resp = await result
-                except Exception:
-                    _emit(None, started, ok=False)
+                except Exception as exc:
+                    _emit(None, started, ok=False, sent=sent, error=type(exc).__name__)
                     raise
-                _emit(resp, started, ok=True)
+                _emit(resp, started, ok=True, sent=sent)
                 return resp
 
             return _awaited()
-        _emit(result, started, ok=True)
+        _emit(result, started, ok=True, sent=sent)
         return result
 
     return _held_back(_call, settings, is_async)

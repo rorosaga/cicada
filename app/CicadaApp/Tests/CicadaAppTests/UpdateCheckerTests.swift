@@ -109,7 +109,7 @@ final class UpdateCheckerTests: XCTestCase {
         // Rate-limited or broken.
         let limited = server()
         limited.routes[UpdateChecker.releasesURL(repo: Self.repo)!] = (403, Data())
-        await assertFailure(checker(limited), .http(403))
+        await assertFailure(checker(limited), .network(.refused(403)))
         // A manifest that doesn't decode, or carries a version that isn't X.Y.Z.
         await assertFailure(checker(server(manifest: Data("{}".utf8))), .badManifest)
         await assertFailure(checker(server(manifest: Self.manifest(version: "0.4.0-beta"))), .badManifest)
@@ -126,13 +126,18 @@ final class UpdateCheckerTests: XCTestCase {
         // Transport errors in words.
         let offline = FakeServer()
         await assertFailure(UpdateChecker(repo: Self.repo, currentVersion: "0.3.0", osVersion: Self.sonoma,
-                                          fetch: { _ in throw URLError(.notConnectedToInternet) }), .offline)
-        await assertFailure(checker(offline), .unreachable)
+                                          fetch: { _ in throw URLError(.notConnectedToInternet) }),
+                            .network(.offline))
+        await assertFailure(UpdateChecker(repo: Self.repo, currentVersion: "0.3.0", osVersion: Self.sonoma,
+                                          fetch: { _ in throw URLError(.networkConnectionLost) }),
+                            .network(.dropped))
+        await assertFailure(checker(offline), .network(.noAnswer))
     }
 
     func testEveryFailureIsAPlainPhraseWithoutAProviderName() {
         let all: [UpdateChecker.Failure] = [.noRepo, .noRelease, .http(500), .noManifestAsset, .badManifest, .badVersion,
-                                            .insecureURL, .foreignURL, .offline, .unreachable]
+                                            .insecureURL, .foreignURL, .network(.offline), .network(.dropped),
+                                            .network(.noAnswer), .network(.refused(429)), .network(.server(503))]
         for f in all {
             XCTAssertFalse(f.message.isEmpty)
             XCTAssertFalse(f.message.hasSuffix("."))

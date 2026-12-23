@@ -85,7 +85,7 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.state(source("checked", checked: "2026-10-27"), today: today, locale: en),
                        "checked yesterday")
         XCTAssertEqual(PageWords.state(source("stale", checked: "2026-08-01"), today: today, locale: en),
-                       "looks stale · last checked aug 1")
+                       "looks stale · last checked aug 1st")
         XCTAssertEqual(PageWords.state(source("stale"), today: today, locale: en), "looks stale")
         XCTAssertEqual(PageWords.state(source("changed"), today: today), "the page changed")
         XCTAssertEqual(PageWords.state(source("dead"), today: today), "not reachable")
@@ -122,8 +122,8 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertTrue(PageWords.refWho(texted).hasSuffix(" · with Bob Example"))
         XCTAssertEqual(PageWords.refWho(.init(n: 3, kind: "web", title: "Opening hours")), "Looked up")
         XCTAssertEqual(PageWords.refWhen(first: "2026-06-04T10:00:00Z", last: "2026-10-27", today: today, locale: en),
-                       "Jun 4 – yesterday")
-        XCTAssertEqual(PageWords.refWhen(first: "2026-10-09", last: "2026-10-09", today: today, locale: en), "Oct 9")
+                       "Jun 4th – yesterday")
+        XCTAssertEqual(PageWords.refWhen(first: "2026-10-09", last: "2026-10-09", today: today, locale: en), "Oct 9th")
     }
 
     func testReferencesCloseWithTheCountsInAll() {
@@ -142,6 +142,8 @@ final class PagesV2Tests: XCTestCase {
         XCTAssertEqual(PageWords.sentence(guess), "It seems that the studio seems busy on weekends.")
         let named = PageBlocks.Citations.Belief(claimId: "n", text: "Bob prefers mornings.", inferred: true)
         XCTAssertEqual(PageWords.sentence(named), "It seems that Bob prefers mornings.", "a name keeps its capital")
+        let unsure = PageBlocks.Citations.Belief(claimId: "u", text: "Alpha Place opens at nine.", unsure: true)
+        XCTAssertEqual(PageWords.sentence(unsure), "Alpha Place opens at nine (not confirmed).")
     }
 
     // MARK: Older facts (ruling 94 (d))
@@ -183,7 +185,7 @@ final class PagesV2Tests: XCTestCase {
     func testOngoingSaysSinceOrPlanned() {
         let open = PageBlocks.Ongoing(claimId: "a", kind: "happening", status: "ongoing", text: "Building it.",
                                       since: "2026-06-04", target: "", verbatim: true)
-        XCTAssertEqual(PageWords.ongoingMeta(open, today: today, locale: en), "Since Jun 4 · in your words")
+        XCTAssertEqual(PageWords.ongoingMeta(open, today: today, locale: en), "Since Jun 4th · in your words")
         let planned = PageBlocks.Ongoing(claimId: "b", kind: "milestone", status: "planned", text: "Open it.",
                                          since: "2026-10-02", target: "2026-10-29", verbatim: false)
         XCTAssertEqual(PageWords.ongoingMeta(planned, today: today, locale: en), "planned for Tomorrow")
@@ -212,5 +214,33 @@ final class PagesV2Tests: XCTestCase {
                 XCTAssertFalse(text.contains(fold), "\(file) draws \(fold) — DR-81: a page never folds")
             }
         }
+    }
+
+    // MARK: A page says a fact once (owner 2026-12-21, DR-38)
+
+    func testTheWhyLineGoesOnlyWhenEveryFactIsBelow() {
+        let line = "Why it matters to you: Alpha works on motion planning (since 2026-12-21); Alpha wants to try Beta (since 2026-12-21)."
+        XCTAssertTrue(PageInShort.repeats(line, below: ["Alpha wants to try Beta", "Alpha works on motion planning.", "Else"]))
+        XCTAssertFalse(PageInShort.repeats(line, below: ["Alpha works on motion planning"]), "one fact missing keeps the line")
+        XCTAssertFalse(PageInShort.repeats("No personal relation found", below: ["No personal relation found"]))
+        XCTAssertFalse(PageInShort.repeats(nil, below: []))
+    }
+
+    func testAFactEndsLikeASentence() {
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha uses Beta"), "Alpha uses Beta.")
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha uses Beta."), "Alpha uses Beta.")
+        XCTAssertEqual(PageBeliefSentences.stopped("Really?"), "Really?")
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha said \"yes.\""), "Alpha said \"yes.\"", "the stop is inside the quote")
+        XCTAssertEqual(PageBeliefSentences.stopped("Alpha uses Beta (on Mac)"), "Alpha uses Beta (on Mac).")
+    }
+
+    func testTheLatestDayKeepsAWeekdaysCapital() throws {
+        func counts(_ day: String) throws -> String? {
+            let r = try JSONDecoder().decode(EntityRelevance.self, from: Data(#"{"line":"x","conversations":2,"lastMentioned":"\#(day)"}"#.utf8))
+            return PageInShort.counts(r, today: ISODay("2026-12-21")!)
+        }
+        XCTAssertEqual(try counts("2026-12-20")?.hasSuffix("the latest yesterday"), true)
+        let named = try XCTUnwrap(try counts("2026-12-18"))
+        XCTAssertNil(named.range(of: "the latest [a-z]", options: .regularExpression), named)
     }
 }

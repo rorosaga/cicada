@@ -5,6 +5,8 @@ import XCTest
 /// G249 (owner 2026-11-30) — a saved post drawn as a post: one table of what differs by site, the card's words decided
 /// with no view in it, and a placeholder link never offered as a post's address. Fixtures are synthetic.
 final class PostCardTests: XCTestCase {
+    private let us = Locale(identifier: "en_US")
+    private let december = ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!
     func testEverySiteIsOneRowOfOneTable() {
         XCTAssertEqual(PostPlatform.of("linkedin").openTitle, "Open on LinkedIn")
         XCTAssertTrue(PostPlatform.of("linkedin").walled)
@@ -46,7 +48,7 @@ final class PostCardTests: XCTestCase {
 
     func testTheFooterIsTheSavesOwnFacts() {
         let post = EpisodePost(folder: "Saved Items", saved: "2026-11-30")
-        XCTAssertEqual(PostCardText.footer(post), "Saved Nov 30, 2026 · Saved Items")
+        XCTAssertEqual(PostCardText.footer(post, now: december, locale: us), "Saved Nov 30th · Saved Items")
         XCTAssertEqual(PostCardText.footer(EpisodePost()), "")
     }
 
@@ -58,7 +60,7 @@ final class PostCardTests: XCTestCase {
     func testUnsavedReadsAsADay() {
         XCTAssertNil(PostCardText.unsaved(nil))
         XCTAssertNil(PostCardText.unsaved(""))
-        XCTAssertTrue(PostCardText.unsaved("2026-11-30T16:08:07Z")?.hasPrefix("Unsaved Nov") ?? false)
+        XCTAssertEqual(PostCardText.unsaved("2026-11-30T16:08:07Z", now: december, locale: us), "Unsaved Nov 30th")
         XCTAssertEqual(PostCardText.unsaved("not a date"), Copy.PostCard.unsaved)
     }
 

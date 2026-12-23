@@ -37,6 +37,7 @@ from api.models.schemas import (
     EntitySourceList,
     LocationListing,
     SourceRefreshRequest,
+    OlderFactsResponse,
     PageEditRequest,
     PageEditResponse,
     PageBlocks,
@@ -65,6 +66,7 @@ from api.services import (
     entity_picture,
     episode_time,
     fact_sources,
+    facts_ledger,
     git_service,
     local_refs,
     logo_service,
@@ -75,9 +77,11 @@ from api.services import (
     quiet_pages,
     repo_context,
     repo_observations,
+    save_dates,
     saved_posts,
     same_name,
     source_refresh,
+    source_streams,
     sync_service,
     sync_ticker,
     telemetry,
@@ -250,7 +254,8 @@ def _card_read(settings: Settings, entity_id: str, entity_path: Path, if_none_ma
             "markdown_content": saved_posts.filter_related(memory_path, served_prose(parsed.body)[0]),
             "raw_markdown": raw,
             "raw_omitted": raw_omitted,
-            "media": _build_media_block(fm, parsed.body, entity_id=entity_id),
+            "older_facts": len(facts_ledger.read_facts(entity_path)) if facts_ledger.STAMP in fm else 0,
+            "media": _saved_facts(memory_path, entity_id, fm, _build_media_block(fm, parsed.body, entity_id=entity_id)),
             "is_owner": bool(fm.get("owner")),
             "decay": EntityDecay(
                 decay_class=effective.decay_class,
@@ -300,6 +305,21 @@ async def get_entity_raw(entity_id: str, settings: Settings = Depends(get_settin
         raise HTTPException(404, f"Entity {entity_id} not found")
     text = await run_in_threadpool(entity_path.read_text, encoding="utf-8")
     return EntityRawResponse(id=entity_id, raw_markdown=text)
+
+
+@router.get("/entities/{entity_id}/facts/older", response_model=OlderFactsResponse)
+async def get_older_facts(entity_id: str, offset: int = Query(0, ge=0), limit: int = Query(200, ge=1, le=1000),
+                          settings: Settings = Depends(get_settings)):
+    """The facts a very long page keeps beside it (``facts_ledger``), newest first, a part at a time: what the page's view
+    opens under its own facts. A merged page's old id reads the page it became, as the page itself does. Reads only."""
+    from api.services import page_redirects
+
+    entity_id = page_redirects.current(settings.memory_path, entity_id)
+    entity_path = settings.memory_path / "entities" / f"{entity_id}.md"
+    if not entity_path.is_file():
+        raise HTTPException(404, f"Entity {entity_id} not found")
+    older = (await run_in_threadpool(facts_ledger.read_facts, entity_path))[::-1]
+    return OlderFactsResponse(id=entity_id, total=len(older), facts=[f.text for f in older[offset:offset + limit]])
 
 
 @router.post("/entities/{entity_id}/read", response_model=EntityReadResponse)
@@ -590,6 +610,22 @@ def _chapters(raw) -> list[VideoChapter] | None:
            if isinstance(c, dict) and isinstance(c.get("t"), int) and not isinstance(c.get("t"), bool)
            and c["t"] >= 0 and str(c.get("title") or "").strip()]
     return out or None
+
+
+def _saved_facts(memory_path: Path, entity_id: str, fm: dict, block: EntityMedia | None) -> EntityMedia | None:
+    """G245: a save's own facts on its page: the folders it is in on its site, the day it was posted, and the day it was
+    saved when that is known (``save_dates``, the one answer the grid gives too)."""
+    if block is None or not block.url:
+        return block
+    held = source_streams.episodes(memory_path).folders_of
+    names = [n for ep in fm.get("source_episodes") or [] for n in held.get(str(ep), ())]
+    when = save_dates.of(memory_path, entity_id)
+    # The grid's own picture: the tile a list read brought stands in for a page with none, unless the person chose initials.
+    preview = block.preview
+    if preview is None and entity_picture.inputs_for(fm).choice != "initials":
+        preview = media_preview.served_path(memory_path, entity_id, fm)
+    return block.model_copy(update={"folders": list(dict.fromkeys(names)), "posted": when.posted, "saved_day": when.day,
+                                    "preview": preview})
 
 
 def _build_media_block(frontmatter: dict, body: str, *, entity_id: str | None = None) -> EntityMedia | None:

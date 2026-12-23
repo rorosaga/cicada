@@ -8,7 +8,7 @@ import XCTest
 /// `GET /entities/{id}/sources/overview`, `page-sources-3`, `DecisionWhy` in `api/models/schemas.py`), its words, the
 /// empty case, and offscreen renders for review (written only when `PAGE_DECISIONS_RENDER_DIR` names a folder).
 /// Every value here is synthetic.
-final class PageDecisionsTests: XCTestCase {
+final class PageDecisionsTests: DatedTestCase {
     private let en = Locale(identifier: "en_US")
 
     static let rowsJSON = #"""
@@ -117,8 +117,8 @@ final class PageDecisionsTests: XCTestCase {
 
     func testTheDetailNamesTheModelOrARuleAndTheDay() throws {
         let d = try Self.overview().decisions
-        XCTAssertEqual(PageDecisionWords.detail(d[0], locale: en), "claude-sonnet-5-5 · Dec 3")
-        XCTAssertEqual(PageDecisionWords.detail(d[3], locale: en), "By a rule · Nov 28")
+        XCTAssertEqual(PageDecisionWords.detail(d[0], locale: en), "claude-sonnet-5-5 · Dec 3rd")
+        XCTAssertEqual(PageDecisionWords.detail(d[3], locale: en), "By a rule · Nov 28th")
         XCTAssertEqual(PageDecisionWords.avatarKind(d[0]), "model")
         XCTAssertEqual(PageDecisionWords.avatarKind(d[3]), "system")
         XCTAssertEqual(PageDecisionWords.detail(PageDecision(what: "close", why: "w", by: "m"), locale: en), "m")

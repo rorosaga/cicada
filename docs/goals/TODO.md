@@ -1800,6 +1800,142 @@ A whole row moves to DONE only after its remaining implementation and required a
 
 ## Rulings that cost real work to derive — do not re-litigate without reading them
 
+### Index of rulings
+
+One row per ruling, by number. The ruling itself, below, is what binds; a later one that amends it wins where they disagree.
+A new ruling adds its row here (`api/tests/test_rulings_index.py`).
+
+| Ruling | In one line | Status |
+|---|---|---|
+| 1 | Decay charges once, and never for an outage | In force |
+| 2 | No relational tier | In force |
+| 3 | Markdown+git is the only source of truth | In force |
+| 4 | Scheduled cycles cannot spend plan quota — Claude or ChatGPT | In force; amended by 4b, 4c, 15, 63 |
+| 5 | Raw storage does not replace Sleep | In force |
+| 6 | Capture is agent-judgment and that is a measured problem | In force |
+| 7 | The Stop hook, not SessionEnd, is the capture trigger | In force; amended by 20 |
+| 8 | The Sleep page shows the ACTIVE stage, and there is one translation | In force |
+| 9 | Pixel art beside the worm is checked against the real worm, per weather | In force |
+| 10 | The Sleep page's sky band is off | In force |
+| 11 | An agent's model and reasoning effort are recorded per turn — G49's reservation is lifted for harness writes | In force; amended by 35 |
+| 12 | Plan usage and model prices show on the Sleep page's Past reads run detail and its engine menu — and nowhere else yet | In force; amended by 51 |
+| 13 | Consolidate reads everything — a person-started run drains the whole queue, in batches | In force; amended by 16, 80 |
+| 14 | Reading with the person's own agent — Cicada asks, the agent reads, the backend holds no session | In force |
+| 15 | Continue after a plan reset — an opt-in switch, a narrow amendment to ruling 4 | In force |
+| 16 | A scheduled cycle reads everything waiting too — ruling 4 untouched | In force; amended by 63, 80 |
+| 17 | Video: the watch run is the person's own agent's work, the queue lives outside the bank, and copy names no provider | In force |
+| 18 | The study room is animated pixel art on the owner's own bookworm — state art may move, and it still shows only real state | In force |
+| 19 | A release is a merge to `main`, and a merge to `main` is a release | In force |
+| 20 | G110 continuity rulings | In force; amended by 100 |
+| 21 | G180 CLI rulings | In force; amended by 28 |
+| 22 | G110 slice 1b rulings | In force |
+| 23 | Memory-quality rulings | In force |
+| 24 | Pages, age, pictures and the CLI | In force; amended by 70 |
+| 25 | Exploring saved sites | In force |
+| 26 | Tracked sources: update, dated; the newest evidence wins | In force |
+| 27 | A web lookup settles questions about public things | In force; amended by 44, 54 |
+| 28 | Headless clients | In force; amended by 51 |
+| 29 | Sleep tends the inbox: questions get answered as conversations come in, the small stuff is assumed | In force; amended by 37, 74, 74b, 74c, 79, 82, 90 |
+| 30 | Watch history and export saves are indexed, not consolidated | In force; amended by 78, 80 |
+| 31 | Plan-first engines: never a metered key by itself | In force; amended by 36, 46 |
+| 32 | Phone and web apps sign in, and conversations there are captured as they happen | In force; amended by 51, 57, 103, 104 |
+| 33 | Contacts as a seed, and imported-only pages that stay quiet | In force |
+| 34 | The video queue's lease findings, and which day an episode id carries | In force |
+| 35 | The skill lifecycle: candidates in Cicada, a small proven set in the harness, retired when the model catches up | In force |
+| 36 | The redesign: three nouns, the person's own engine, a quick read after each conversation, more doors for agents | In force; amended by 40, 45, 53, 56, 90 |
+| 37 | The new user's inbox and saved items | In force |
+| 38 | The follow-ups: one API generated from the tool table, a capture-only phone, one-way syncs, traces with screenshots | In force; amended by 48, 51, 95, 102, 117 |
+| 39 | Both dates recorded for everything; trace watch history stays on; app wording to the coordinator | In force; amended by 48 |
+| 40 | An organisation's own website is found during consolidation, and trusted when Cicada is sure | In force; amended by 44, 90 |
+| 41 | Nicknames count as nicknames, unless there is no name — then a nickname is the name until a name is found | In force; amended by 74, 83 |
+| 41a | A person known only by a description is asked their name on the second conversation, not the first; and a thing mentioned once is still found | In force |
+| 42 | An event, program or application the person acted on gets its own page from one conversation, and the application lives there | In force |
+| 43 | Cicada may read an agent's own memory notes | In force |
+| 44 | The internet adds context to public things, and every page says why it matters to the person | In force; amended by 54 |
+| 45 | The Projects list is the person's; everything detected is suggested, never archived | In force; amended by 53, 56 |
+| 46 | Auto's ladder reaches Cursor and OpenCode after the two plans; Grok stays out | In force; amended by 46a |
+| 46a | Cursor on Auto and on a schedule runs only Cursor's own models | In force |
+| 47 | Two ways in for what the person consumes: their own browser and Mac by default, an official API for specific high-value sources | In force; amended by 72 |
+| 48 | The redesign is accepted; the rulings live in DESIGN_RULES | In force |
+| 49 | Telegram is never read from the Mac's own store; connecting is "link a device" | In force |
+| 50 | An agent's saved note is the agent's words, not the person's | In force |
+| 51 | One memory on every device: one home orders every write, every computer holds a replica, the phone is a full device, and the devices meet at an end-to-end-encrypted relay | In force |
+| 52 | Meetings are consolidated in memory | In force |
+| 53 | GitHub connects with a code, and every repository the person owns is a page on sync; a project lists its repositories | In force |
+| 54 | The settling step: a question worked the way an agent would, with what leaves held in code | In force; amended by 84 |
+| 55 | A number the person gives for someone consolidates onto that person's page as a token; the digits stay in a vault on this Mac, outside every bank | In force |
+| 56 | A project starts only from the person or an agent on their ask; things link to the projects that exist by context | In force |
+| 57 | Capture for apps without hooks defaults to the tool their model calls as they talk | In force |
+| 58 | Exports are one-time | In force |
+| 59 | One click may open the connector's own port to the internet | In force |
+| 60 | A confident sensitive hit is held back from the engine; an unsure one is reported | In force |
+| 61 | A chat can change a book's status, and books have covers | In force; amended by 71 |
+| 62 | A save with no reason gets a lean pass: indexed, findable, read once when the person talks about it | Withdrawn by 80 |
+| 63 | A Claude key is served by Anthropic's own SDK, and the next provider's SDK slots in the same way | In force |
+| 64 | What the person marked in a book is their own record: kept word for word, read for what it shares, and it lights the page | In force; amended by 71 |
+| 65 | A question rests on the model's stated stake; any skill takes 2+ conversations | In force; amended by 83 |
+| 66 | A slow answer is busy; a hung backend still updates | In force |
+| 67 | One book is one page whichever door it came in by; the Mac adds books by number or camera | In force |
+| 68 | An item the person added is a page; its words stay outside every bank | In force |
+| 69 | A rename at the source renames the thing in Cicada, for every source | In force |
+| 70 | The inbox is ordered by the expected change in what gets read, on real reads | In force; amended by 92 |
+| 71 | A book the person added may be read for what it is, and found by its title | In force |
+| 72 | A site's terms do not decide whether the person's own agent reads their own list in their own browser | In force |
+| 73 | Questions Sleep may assume, and none loses a value | In force |
+| 74 | Sleep joins two people pages when two independent signals agree | In force; amended by 74a, 74b, 74c, 79, 82, 83 |
+| 74a | Sleep joins two people it holds in doubt itself, reads again where a read buys accuracy, and asks less | In force; amended by 74c |
+| 74b | Sleep joins a name held in full to its short-name page when the person's own words name both as one | In force |
+| 74c | A plain misspelling is assumed, not asked: Sleep joins it on the record or holds it quietly; and a question the record already answers is closed | In force |
+| 75 | A correction reaches everything it touched, and nothing past independent support | In force |
+| 76 | An agent's edit of a source is a contribution, recorded by a hook, with its model and harness | In force |
+| 77 | A save made inside a site is noticed from the control the person clicked, through Accessibility, with no word matched | In force; amended by 80, 87 |
+| 78 | A source has streams, and the Sources page says what each one reads | In force; amended by 79, 80 |
+| 79 | The six answers to ruling 78's open questions | In force; amended by 80 |
+| 80 | Every save is read: saving is the reason | In force; amended by 81, 87 |
+| 81 | A short post is a row under its list, a list of posts has a small page, and a work keeps its page | In force; amended by 81a |
+| 81a | Every saved thing keeps its page; every kind of list gets one; the graph draws a list as one bubble | In force |
+| 82 | Sleep looks at open questions again and closes the ones the record answers | In force |
+| 83 | A mention that could be several known pages is asked the way a person would ask it, and so is everything else | In force |
+| 84 | Cicada's own agent works open questions with the computer, the browser and the harness | In force; amended by 89 |
+| 85 | A Sleep has four roles, and the person chooses what runs each | In force |
+| 85a | The Writer's light tier is on: a page only saves touched is written by the engine's light model, checked by code, and written again by the main model when the light answer is invalid or fails the check | In force |
+| 86 | A question comes up in conversation when it matters and its subject has gone quiet; open questions are not capped | In force; amended by 105 |
+| 87 | An unsave is captured: before Sleep read the save it is withdrawn, after it is kept and marked | In force |
+| 88 | A saved post keeps its line breaks, for a new save only | In force |
+| 89 | Cicada's agent may read the person's other computers, whole and read-only, on by default | In force |
+| 90 | Cicada picks its own "Where to check" links; nobody approves them | In force |
+| 91 | Antigravity is a Sleep engine the person chooses; Google's terms now allow it | In force |
+| 92 | Agents' open decisions lead, agent-first; Sleep's questions are not capped and do not badge | In force; amended by 112 |
+| 93 | A memory another AI app gives when prompted is that app's contribution, weighed like a memory export entry | In force |
+| 94 | A fact has its own relevance, apart from its page | In force |
+| 95 | A paired phone reads every page, read-only | In force; amended by 102, 104, 117 |
+| 96 | Cicada may read chat text by Accessibility, only in the AI chat apps, opt-in and read-only | In force |
+| 97 | The person deletes a conversation: on a Chats row, and on a conversation waiting in Sleep's queue | In force; amended by 98 |
+| 98 | Delete, and forget what only it taught; Recently Deleted; a hard delete after 30 days; a request to delete never feeds memory | In force; amended by 117 |
+| 99 | Agents use the person's computer and browser only by their choice; the browser on a separate profile by default | In force |
+| 100 | A captured session is kept whole up to 1M characters; Sleep is its compaction | In force |
+| 101 | The phone shows every waiting item by title, and opens behind Face ID | In force; amended by 117 |
+| 102 | A paired phone may write a listed set of things, each one exact route stamped with the phone | In force |
+| 103 | The phone connects an app: the provider's own sign-in in the phone's browser, approved by the code typed into the Cicada phone app after Face ID | In force |
+| 104 | The phone connects a source: the vendor's own sign-in in an authentication session on the phone, the code caught on the phone's own loopback and handed to the Mac, which alone holds the verifier, any secret and the tokens; GitHub by its device code | In force |
+| 105 | Silence closes what words cannot: fading checks and quiet names settle by rule, and the judge reads no fading check; since 2026-12-21 also conflicts, "same as?" and page edits after 30 days | In force |
+| 106 | Cicada names the agent: a past conversation or a write from an agent is said by the harness or app it came from, never "an agent" | In force |
+| 107 | A private log of what Sleep's small judges answered, on the owner's Mac; thresholds may be set from it | In force |
+| 108 | A reminder the person asks for is kept with their words and alerts only from the Cicada phone app; always-on assistants read today's list | In force |
+| 109 | A second home's memory may be brought into the home once, reviewed and undoable, written by the home alone; its history stays on a kept ref | In force |
+| 110 | Cicada aims for 10x on two goals, measured as means over several runs with same-day controls | In force |
+| 111 | A lock on the window, a phone whose access is said and bounded, and the memory sealed in stages | In force; amended by 117 |
+| 112 | An agent's decision comes up in a chat only when the chat is about it | In force |
+| 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
+| 114 | Skills are pages like any other type; the Skills page is gone | In force |
+| 115 | Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later | In force |
+| 116 | The Mac app redesign: the answer as a conversation, a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
+| 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
+| 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
+| 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
+
+### The rulings
+
 1. **Decay charges once, and never for an outage.** Decay used to re-subtract the whole elapsed
    interval every run (proven: `octo.md` 0.85 → 0.4714 → 0.0928 in three commits *on one day*).
    Fixed with a `decayed_through` watermark + a per-cycle cap, plus a one-shot migration because
@@ -2299,6 +2435,8 @@ A whole row moves to DONE only after its remaining implementation and required a
     **Why.** The owner's delivery priority for 2026-10-06 (G182): releases must exist, and the released version,
     `main` and the website must never drift. Before this, 0.3.0 was built and dry-run four times but never published,
     and `main` trailed `dev` by 88 commits.
+    **Amended 2026-12-21 (owner):** the merge still starts the release, but publishing waits for the owner's approval of
+    the GitHub environment `release`. That approval is the owner's own step; no agent gives it.
     Revisit on the owner's word (e.g. a release-candidate channel or an older-line hotfix branch).
 
 20. **G110 continuity rulings (owner, 2026-10-07): A — flush yes; B — head and tail; C — strip only what the harness marks.**
@@ -3261,7 +3399,7 @@ A whole row moves to DONE only after its remaining implementation and required a
     the synthetic mocks in `docs/design/redesign-2026-10-28/`. In short: an entity page is an article that carries its
     beliefs (DR-80); no page stacks folds (DR-81); Home's questions lead with their page, Catch me up is a conversation
     (the questions may change, follow-ups are the person's words) in the worm's voice and on every harness door; the
-    Inbox leaves the rail; Ongoing and In short on pages (In short triggered by bank facts, never page views — the
+    Inbox leaves the rail (until ruling 116 (3), 2026-12-21); Ongoing and In short on pages (In short triggered by bank facts, never page views — the
     telemetry rail holds); places on native MapKit with coordinates from the Mac's own geocoder, never a public one
     for a private place (ruling 44); the filterable model picker (ruling 46 unchanged until the shared-owner engines
     are researched); the history line. **Traces (direction, not yet design):** ruling 39b's YouTube special case —
@@ -4434,6 +4572,130 @@ A whole row moves to DONE only after its remaining implementation and required a
    **Built (`fading_close`, `inbox_tend`, `inbox_generator`; my readings, marked as mine).** Every rule is engine-free and runs each night in Sleep's move 2 (`policy_pass`) through the person's own resolvers as Sleep's commit, listed under "Settled by Sleep"; an undo brings the question back as `sleep_settle: undone`, and a rule never settles it again. (2) `fading_archived`: a concept, tool, company **or media** page (my reading: the four kinds the judge used to read, the 140 measured) is archived the night its check is raised (the old `one_off` rule keeps its own reason where it applied; ruling 86 (e)'s `unanswered` too). **What brings it back:** a later mention does. Stage 2 still resolves a name to an archived page (only `dropped` is left out), and the mention's recovery sets it `active` at 0.6 at least (`conflict_resolver`, G66 §1.6). Until then the conversations that named it are still found by recall. (1) `fading_closed`: any other page's check closes 30 days after it was raised, with nothing written. My readings: an evergreen page, the owner's own and a page the person once kept (`kept_on`) are never archived by a rule and close this way too, whatever their kind; ruling 86 (e)'s two unanswered offers close such a page's check at once instead of archiving it ("the page stays as it is"). "Fades further" is 0.1 below where it stood when its check closed (the closed record's `priority`); a conversation naming it after the close starts a new fade, asked as any page (`fading_close.held`, read by both decay writers). (3) `name_quiet`: a clarification with no `asks`, no relation and not asked on purpose (G239), about a name no page holds, raised 30 days ago or more in a dated conversation, that no conversation has named for 30 days, is dismissed as the person's own dismiss would be: nothing written, the name left in its conversations and the pending store; Stage 2 raises a new question when a conversation names it. My reading: "since October" became "30 days", so the class holds every night. (4) `decay` left `JUDGED_KINDS` and the decay judge was removed.
    **Measured on a copy of the owner's bank (7 Dec; real values redacted):** of 220 open fading checks, **140 archived** on the first night (56 concepts, 48 tools, 36 companies), **19 closed** (10 skills, 4 people, 3 places, 2 projects) and 61 left to wait out their 30 days; of 71 clarifications, **43 dropped** (35 from October, 8 from early November), each said in its own conversation, so recall still finds it; 3 more whose name its conversation never says (a label made for it) stay, since nothing would find them once dropped. The judge's freed reads: about 24 a night of about 700 input tokens each, now spent on "same as?" and conflicts, so one pass over what it can close takes about 5 nights instead of 10.
    *Revisit when:* the person says a page they wanted was archived without asking, a closed check should have come back sooner, or a dropped name was one they wanted asked about.
+   **Amended (owner, 2026-12-21, via the orchestrator; G98): silence settles three more kinds.** His yes: after 30 days without an answer, (a) a conflict keeps the newest value, marked unsure; (b) "same as?" keeps the pages apart; (c) a page edit suggestion is dropped. All undoable, all listed under "Settled by Sleep". Rulings 86 and 92 stand: no cap, nothing hidden.
+   **Built (`silence_close`; my readings, marked as mine).** Last in Sleep's move 2, engine-free: only when no rule, judge or record search closed the question, and never while the judge still owes it a read. *The clock:* 30 days from when it could be answered; days put off or not served do not count, and a value added later starts it again for that conflict. A question whose subject the person names in a conversation Sleep has not read waits for the read. *(a)* The newest is by the day said, then the message in one conversation, then the time of the turn; when the record does not say (two values in one message are no change of mind), the question stays. **The person's own words beat silence:** a side they said (typed or spoken, not pasted) is never closed by one they did not. Said last, theirs is kept without the mark; with someone else's newer value beside it the question stays theirs, since keeping an old "not started" over a later "done" would be as wrong as closing it. Whose words a value is, is judged when the question settles, not read off the claim (a turn another agent typed may be found out later), and a bare number or plain word counts only in a sentence about the question ("6" is not "image #6"); a value they picked is never closed; a question about one fact with no second value (`asks: still`) stays theirs. The value is kept, not confirmed: no confidence is added, no sentence says confirmed, the page is not counted as mentioned, and the other value is history. `Claim.unsure` holds the day; every door that shows the fact says so (recall, recall detail, perspective, Ask, search, the prompt note, the article's input, the app's page). It goes when the person says the value again, keeps it or picks it; an agent repeating it clears nothing. *(b)* Nothing is joined and nothing is written: not the person's "different", which would hold for good, so later evidence can still join them. No writer asks about the pair again until a conversation from the day of the close or later raises it. *(c)* An edit that quotes the person's own words stays open. Any other is dropped: the page stays; it is not recorded as the person's no, and Cicada does not make the same suggestion again. Sensitive text, a chat to follow and an agent's decision stay the person's alone.
+   **The first run is held.** A memory that already has a question of these kinds older than 30 days settles none of them until told to (`POST /inbox/silence?on=true`; `GET` says `held` and the counts), and then the next Sleep does it; a memory with none starts by itself.
+   **A wrong other-name is taken off, not dropped (owner, 2026-12-22, via the orchestrator; G21, G209).** He was asked whether Cicada may remove a wrong name by itself when its own records show the two are different things, listed under Settled by Sleep with Undo: yes. It amends (c) and "the person applies or leaves it" (2026-10-29) for Cicada's own `wrong_alias` suggestions alone. The proof is read again when it acts; never a name the person typed or kept, never the page's own title (`alias_collisions.suggestion`). Only the record counts as proof, never a model's read of the pages; a suggestion it does not prove, or whose pair has an open "same as?", stays open for him and silence does not drop it.
+   *Revisit when:* the person undoes one of these, or says a value was kept that they would have corrected.
+120. **An open question comes up under an answer about its own subject, one at a time, and weighs less everywhere else (owner, 2026-12-22 12:45, via main and the orchestrator; G115, G98, G224; amends ruling 48's questions on Home and ruling 116 (3)'s Questions row; rulings 70, 86, 92 and 105 stand).**
+   On 21 December he asked for open questions to weigh less in the app and come up in conversation instead. Of three
+   directions drawn on made-up data he took the recommended one: "go with recommended". A question shows under an answer
+   about its own subject, with its answers as buttons; Home shows none and nothing shows a count; what is open sits in one
+   list under Sleep, *Not sure yet*. *Why it held up:* measured on a copy of his memory (counts only), 297 of the 320
+   questions that can come up do when their page is asked about, and Cicada's own Ask had no way to raise one. Each piece
+   lands in its own PR and says here what it built.
+   **(1) Built, the question in Ask** (`ask_question`, `mcp_tools.questions_about`): the backend chooses it with the one check
+   an agent's `mode="ask"` uses, over the person's words and the pages the answer cites, in `question_order`; the app never
+   picks one. One at most, right under the answer, before its sources. While it shows, the "not in your memory" line that
+   says the same thing goes; the backend names that line. A tap answers with the same Undo as everywhere. **My readings,
+   marked as mine:** a conflict shows its values as buttons with its reason, as the catch-up chat does; a question that
+   wants words, or whose answers are too long for a button, shows *Answer*, which opens it; *Not now* sends nothing and the
+   question does not come up again in that conversation; a question shown once in a conversation is not shown twice; a
+   fading question shown here is not counted toward parking its page, since asking about a page is the opposite of letting
+   it go; agents' own reply to `cicada_ask` is unchanged, they ask in their own words.
+   **(2) Built, the removals:** the question card and *Catch me up* left Home, the Questions row and its count the sidebar,
+   the amber ring the graph, "Questions waiting (N)" the menu bar's menu, "of N" a page's strip, "N raised" Sleep's run
+   card, and both numbers the note an agent starts with, which keeps the rule on when to ask. Home keeps one line, only for
+   what is stopped until he says. *Not sure yet* opens from Sleep's row of lists and from ⌘K. **My readings, marked as
+   mine:** the worm's own answer on Sleep says there are a few things it is not sure about, without a number; ⌘6 stays free
+   rather than moving another page's key; the catch-up chat had no way in then, and its code was removed from the Mac and
+   the phone on its own afterwards; its two routes stay for phone builds made before that, and an agent's catch-up stays.
+   **(3) Built, the list** (from #1525's held draft, the row he picked on 21 December): every row of *Not sure yet* carries
+   its question's own answers, with the same Undo. The question is never cut: it wraps, and its page's name, then its
+   source, give way. No number is left in the list. **My readings, marked as mine:** a kind has a tab only with five
+   questions or more (`InboxTabs.worthATab`), and with no such kind there are no tabs; two records that disagree, a chain
+   of one person, a question that wants words and one that needs more than three lines beside its answers show *Answer*,
+   which opens them; "Settled by a check" keeps its number, since it counts what is closed.
+   **(4) Built, the phone's part here** (`phone_memory`, `catchup_queue.stopped_until_said`): `POST /capture/ask` with
+   `withQuestion` carries the same one question, whole, with its answers, and the gap lines it says already in the words the
+   phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an
+   app's request), as a word and never a number, for the one line Home may show. The screens are in cicada-app.
+   *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
+118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
+117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
+   He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page
+   names; Home and the pages he opened are kept sealed for 30 days and wiped when the phone is removed; saving skips Face
+   ID, asking still needs it; no question notifications. Each is recorded here by the PR that builds it. **Built, search,
+   ask and names** (`phone_memory`): `GET /capture/memory` and `/{group}` (page names by group, most recently heard first,
+   archived and dropped left out), `POST /capture/find` (pages for typed words) and `POST /capture/ask` with
+   `GET /capture/ask/{id}` (the Mac's own Ask, its answer waiting for the asking phone alone). **What reaches the phone:**
+   page names, conversation titles with their day, and what Ask wrote; never a conversation's text, a snippet, a span or an
+   episode id. Ask reads the person's own words on the Mac, as it does there, so an answer may repeat some of them. **Kept
+   small:** question and answer live in the backend's memory for 15 minutes after the answer, never in a log or in
+   telemetry, and on disk only in the training record while that is on (ruling 115), as for the Mac's own Ask; two at once, 40 an
+   hour and 200 a day per phone, since each spends the person's plan or key (the times it asked, never the words, are kept on disk so a
+   restart does not start them again); a token not tied to the
+   phone's key reaches none of it, and removing the phone ends it at the next request. The phone app opens behind its Face
+   ID lock (ruling 101), which is what stands before asking. **Built, kept pages** (amends ruling 95's "never kept" and
+   ruling 111, which left the phone's storage to later): a page he opened stays on the iPhone, sealed by the key that seals
+   the outbox, at most 60 and 30 days since the Mac last answered for it, shown at once and while the Mac sleeps, with the
+   time it is from. Page names in Memory, search results and answers are never kept. A page changed, merged or removed on
+   the Mac leaves the phone the next time it reaches it (`POST /capture/pages/check`), the removed ones first, before the
+   changed ones are read again. **The limit, plainly:** a phone out of reach keeps its copies, also of words hard-deleted
+   on the Mac (ruling 98) and also after it was removed, until it next reaches the Mac or for 30 days by its own clock.
+   Until then Face ID and the phone's passcode are what protect them. An Android phone, which has no such store, keeps none. **Built, saving without
+   Face ID** (amends ruling 101): "Talk to Cicada", one action for the Action button, Siri and Shortcuts, opens the phone
+   app listening; while it is locked, the lock screen takes the words and saves them, showing nothing from the memory, and
+   asking raises Face ID first. Only the action can start the microphone, never a link. **Revisit** if follow-up questions are built (they need the
+   conversation kept somewhere), or if 40 an hour or 200 a day stops him.
+116. **The Mac app redesign he picked from pictures: an answer as a conversation, a sidebar with words that collapses to just the icons (owner, 2026-12-21 ~19:50, via main and the orchestrator; G224, G136, G115).**
+   His words: "i like the proposals go ahead and implement them. tho for the sidebar make sure its possible to collapse it to just the icons."
+   He had seen the pictures light and dark. Each piece lands in its own PR and says here what it changed; the numbers are the
+   pieces'. The same evening he set a direction for the others: open questions weigh less in the app and come up in
+   conversation instead, so the piece that put answers on the question, (1), is held and the Questions row below stays plain.
+   **(2) An answer reads as a conversation.** His question on the right, the answer under it, what memory does not hold as a
+   line of its own, then one list of what it rests on under one line saying how sure. On Home the field is at the foot and
+   earlier questions stay above until the app closes. It replaces the confidence meter, the source pills, the second list
+   of evidence and "I don't know". Each question is still sent alone, so the field says "Ask another question", never
+   "follow up". **My readings, marked as mine:** a question that got no answer keeps its place with the reason and *Ask
+   again*; five sources show and "All N" opens the rest (DR-81); a page cited twice is one row.
+   **The words behind an answer** (his yes, 2026-12-21 ~20:50, from ui_b's picture, via the orchestrator): under a source, the
+   sentence it rests on, who said it and when, read from the conversation each time and never kept. A source with no stored
+   words keeps the plain row; held-back, moved or deleted words never show. The quote must be words that support *this* answer
+   (orchestrator, the same evening): chosen after the answer is written, from what the model was shown, and only when the
+   answer states the fact and the quote's own words carry it (`ask_support`). When none does, the row shows its days. *Mine:* who said it comes from the conversation's
+   own record, so a feed item is not "You said" and a message another agent typed says "From another agent".
+   **(3) The sidebar has words and collapses to just the icons.** Words are the default; a button beside the window controls
+   and ⌃⌘S collapse it to the icon rail as it was, with tooltips, the Questions count and projects one click away on the
+   Projects icon; the choice is remembered. It **replaces ruling 48 (2)**: the Inbox is a page in the sidebar again, called
+   *Questions*, on the ⌘6 it had, its row as plain as its neighbours with only the small neutral count the rail had; and it
+   amends DR-22 and 2026-11-06 ("the rail stays the default"). **My readings, marked as mine:** a choice of icons or words
+   made before stands; the count stays Sleep's questions, never an agent's decision (ruling 92's amendment);
+   at most six projects are listed, the current ones heard from last, and a row does not move while he looks; in a window
+   too narrow for words and a page (under 820 pt) it folds to the icons by itself and comes back, his choice untouched; and a project's list narrows so its pages and conversations stay beside it with the sidebar open.
+   **(4) The light ones.** In light the page behind Settings fades to the window's own light ground instead of black, far
+   enough that nothing behind can be read (black on white left at 1.07:1; round 6's black left 1.09:1); dark is unchanged.
+   An entity page does not say a fact in *In short* that its article says right below, and each fact ends like a sentence.
+   What is not connected on Sources is a grid of tiles. Sleep opens on its title, the Devices row after the room. The demo
+   bar is one line where it fits. On Saved a tile's picture is square and larger (200 to 260 points across, from 4:5 at 140)
+   and its title has two lines before it is cut; the account, the folder and the days stay under it.
+   **(5) Everything that can reach the memory is on the Agents page.** His words, 2026-12-21 ~20:55, about the connected apps:
+   "it seems kind of weird for it to be in devices, maybe this should be part of the redesign revamp". The page lists what
+   has access by where it runs (on your computers, over the internet, by token), each with what it may do, when it last did
+   and how to stop it; Devices keeps his machines and phones, and a pointer. It amends G139's split (R-O12) and the page's
+   *Connected* / *Not connected* groups. **My readings, marked as mine:** an agent that runs on his Mac still sends what it
+   reads to the company behind its model, so the first group says so rather than letting "on your computers" read as "stays
+   here"; only what has access now is listed there, so a revoked connection or token has no row and one that ran out says so
+   where it can be connected again; disconnecting a local agent shows its commands and never runs them.
+   *Revisit (3) when:* he collapses the sidebar and leaves it so, or the design of the open questions says what their row should be.
+   *Revisit (5) when:* he looks for a connected app in Devices, or asks to disconnect a local agent with one click.
+   *Revisit (2) when:* a quote he reads does not support its answer, or he misses the confidence number.
+115. **Cicada keeps what it asks its models and what they answer, on this computer, to train local models on later (owner, 2026-12-21, via the orchestrator; G283).**
+   His words: "in the future i want to post-train different models that run locally to replace the intelligence we currently
+   have to use for cicada, are we saving all the traces? if not, lets do it ... best locally". **Decided:** (1) every model
+   call Cicada makes itself is recorded whole on his Mac: the input, the reply with its tool calls, the model, the step, the
+   settings, the prompt's version, tokens, cost, time, the run, and the conversations, pages and questions it was about.
+   (2) Local only, in Cicada's own store: no hosted tracing service. (3) His yes covers his Mac; for everyone else it is off
+   until their own switch. **My readings, marked as mine:** it is a store of its own (`training_record`), named so nobody
+   takes it for the activity traces (G218), the judge log (ruling 107) or telemetry, which stays ids and enums; it is recorded
+   at the one door every call goes through, after what may be sensitive was held back; a session of Cicada's own agent keeps
+   its brief, its calls and its answer, never what a call returned (the person's own files, their signed-in pages); a picture
+   is kept as a size and a hash; a delete takes a whole record rather than cutting words out of it, and errs towards too much;
+   a full store stops and says so, it never drops the oldest. **Not decided:** some providers restrict training a model on
+   what their models wrote. Each record names the model that wrote it, so an export can leave a provider out; whether to is
+   the person's question when they train. No past prompt exists: only its inputs could be rebuilt, from the conversations and
+   the bank's git history, and none is.
+   *Revisit when:* a first model is trained from it, anyone but the owner turns it on, or the store fills.
 114. **Skills are pages like any other type; the Skills page is gone (owner, 2026-12-14 ~20:55, via the orchestrator; G166, G138; amends G166's "a skill page only on the person's own action").**
    His words: "the skills page can just be deleted and we can see skills in the cluster page instead like any other type of
    enitity, and they can be managed through there, like another entity page, with the providers its currently available for
@@ -4468,6 +4730,7 @@ A whole row moves to DONE only after its remaining implementation and required a
    **Amended 2026-12-15 (owner, 2026-12-14 ~20:55, via the orchestrator; G272):** his words: "when the agent has something to do with the reminder maybe it should through you the nudge, aware of the time, duration, etc." and "maybe this cannot wait for sleep ... it has to happen the moment of." (3) now allows **one line in the prompt hook's note** for a reminder made in that same harness, held by Cicada, due now or overdue and not marked done, once per occurrence, on a message the person typed; it is never an alert and never a turn of its own, and the phone app stays the only alert. A reminder may repeat every few hours to an end (`until`, `count`), and a done records when it really happened: for an interval the next time counts from it, so a late one moves every later one. A repeat with no end is answered in the moment: the hook's note and the tool's reply ask the agent to ask how long it runs. **My readings:** "once per occurrence" is across every session of that harness (a file outside the bank); a length the person says counts from when they asked; an interval with no time said starts one interval from the ask; a done before a daily slot skips that slot. Nothing here changes what any engine reads: reminders stay outside Sleep, and a health reminder is the person's own instruction, held like any other.
    **Built 2026-12-17 (slice d; his 14 Dec words "reminders should work plug and play"; my readings):** the same no-model rule also reads the person's own new lines where no hook runs, as their capture route stages them: a ticked Messages conversation whose other side is an agent, and the window reader's live turns (ruling 96). A texted assistant answered the ask and brings it back itself, so its item is held by it under (5): kept, listed, never alerted; a one-time one leaves the lists 12 h after its time. A window app brings nothing back, so Cicada holds the item and the phone alerts. A line over 6 h old when captured is history and files nothing; a chat with a person is never read for reminders.
    **Amended 2026-12-17 (owner, 2026-12-14 ~20:55: "the Mac app where it fits"; via the orchestrator; G272):** this meets the revisit trigger "the person wants a reminder on the Mac". (3) now allows **one quiet list on the Mac's Home**: the person's open reminders due today, overdue or within the week, with Done, In an hour and Drop. It is never an alert: no notification, no notch card, no sound, and the phone app stays the only alert. **My readings:** at most 5 rows, soonest first; hidden when nothing is due; a reminder another assistant delivers is listed with its name; Home places it right after Needs you.
+   **Built 2026-12-21 (owner's report the same day, via the orchestrator: an alert that said only "hop back into this" meant nothing three hours later; the ruling is unchanged, my readings):** a reminder may say what it was about, always marked as not the person's words. The assistant in that conversation names it when it answers (`about`, with who named it): it is the one that knows what "this" is, in any language, so no word list and no model of Cicada's. With none, the conversation's own title shows, read at view time and never stored, and left out when it says nothing. An assistant naming a subject makes no reminder (1). Under the `reminders` scope the naming rides and the title does not: a title is the person's own first message, so it stays behind `sources`.
    *Revisit when:* the person wants a Mac alert, wants Cicada to write into Apple Reminders, or a noticed deadline should be listed.
 109. **A second home's memory may be brought into the home once, reviewed and undoable, written by the home alone; its history stays on a kept ref (owner, 2026-12-09 ~17:42, via the orchestrator: "go with what you recommend on all"; G132; adds one sentence to ruling 51a).**
    Two banks of different bank ids that hold the same person (two computers set up on their own, a fresh server beside
@@ -4620,7 +4883,10 @@ A whole row moves to DONE only after its remaining implementation and required a
    their one line. **A post's line never reads as the episode's markup:** a line starting `#` (`## Saved because` is
    the person's reason) or a header field (`**Folder:**`, a filing label) is stored escaped with a backslash, and the
    post card shows it as written (`post_card._MARKUP_ESCAPE`). The title and the held-save match (`_link_held_saves`)
-   keep the one-line form. `test_saved_post_lines.py` holds it. **Revisit** if a door other than the list read (the
+   keep the one-line form. `test_saved_post_lines.py` holds it. **Beside it (G245, 2026-12-21, on the owner's "nice to know from what bookmark folder
+   this posts are"):** a save kept with a title and a link only holds no words to rewrite, so the first list read that
+   shows its words adds them (`late_words`), once, at the end of the episode, and it is read in its turn; a save with any
+   words of its post, one a model has read, and one the person removed are left as they are. **Revisit** if a door other than the list read (the
    notch, an export) is found folding a post's lines: the same function, same rule.
 
 89. **Cicada's agent may read the person's other computers, whole and read-only, on by default (owner, 2026-11-30, via the

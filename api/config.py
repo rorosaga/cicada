@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     # its `prose_owed` stamp instead of a writer call; a read brings it back to the next Sleep (`lazy_articles`).
     # Off writes every page as before (benchmarks that judge the prose turn it off).
     page_articles_lazy: bool = True          # CICADA_PAGE_ARTICLES_LAZY
+    # G237, step 1 (2026-12-22): the steps that ran after every batch of a Sleep run (page text, the check for repeated
+    # facts, habits, open questions) run once, when the run has read everything, over all it touched (`run_finish`). Off until the benchmark shows
+    # answers no worse over three runs; then it goes on for everybody. No screen.
+    sleep_finish_once: bool = False          # CICADA_SLEEP_FINISH_ONCE
     page_article_min_material: int = 4       # CICADA_PAGE_ARTICLE_MIN_MATERIAL (1 = every page with anything to say)
     # The writer's prompt is never clipped; a page whose inputs are larger keeps the deterministic merge.
     page_article_max_input_chars: int = 60000  # CICADA_PAGE_ARTICLE_MAX_INPUT_CHARS
@@ -222,6 +226,9 @@ class Settings(BaseSettings):
     # order). 1 = one call after another. A plan engine is further capped,
     # process-wide, by `agent_max_concurrency`, which Stage 1 already runs under.
     sleep_resolve_concurrency: int = 3              # CICADA_SLEEP_RESOLVE_CONCURRENCY
+    # Stage 2 leaves out of the judge's list the pages that share only a common word with a new name
+    # (`services/candidate_filter.py`). Off until a benchmark shows no loss.
+    sleep_fewer_name_questions: bool = False                 # CICADA_SLEEP_FEWER_NAME_QUESTIONS
     decay_nudge_threshold: float = 0.4
     archive_threshold: float = 0.2
 

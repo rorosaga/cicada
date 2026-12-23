@@ -118,7 +118,7 @@ struct MemoryHomeSetting: View {
 /// Name, never "this Mac" (owner, 2026-10-22) — with a dot and one word, how it connects (this machine, Tailscale,
 /// SSH, local network), when it was last seen and how many of its conversations wait for Sleep, and Revoke. *Pair a
 /// device* shows a one-time code as a QR drawn here (`PairDeviceSheet`). Where the memory lives (This Mac or a server)
-/// and Connected apps (`ConnectedAppsView`, the remote connector) close the page. `GET /devices/status` is not a
+/// closes the page, with a pointer to the connected apps, on the Agents page since 2026-12-21. `GET /devices/status` is not a
 /// Store domain (it changes by the minute): read on appear and every 30 s while the page is open, kept in memory.
 struct DevicesSettingsView: View {
     @State private var model = DevicesPageModel(api: APIClient.shared, connection: APIClient.shared.connection,
@@ -275,6 +275,13 @@ struct DevicesSettingsView: View {
                     }
                 }
             }
+            // Owner 2026-12-21: the apps moved beside the agents; this page keeps the person's own machines and phones.
+            // Above the backup and Advanced, so a person who looks for them here sees it without scrolling.
+            SettingsGroupCard {
+                SettingsRow(.fromAnywhere, title: Copy.DevicesPage.apps) {
+                    SettingsInlineLink(section: .devices, row: .fromAnywhere, label: Copy.AgentsPage.title)
+                }
+            }
             // G282: dated versions on another of the person's own computers.
             BackupSetting(model: backupModel)
             // G132 phase 1: share this memory with the person's other computers, or keep a full copy of another's here.
@@ -283,10 +290,6 @@ struct DevicesSettingsView: View {
             // G132 phase 3b: the relay (off by default) — pair a computer through it, or join one with a code. Ruling
             // 51f, owner D9: under Advanced, never a default.
             RelaySection(model: relayModel, canManage: model.canManage)
-            // Owner 2026-12-02: one row per app, each with its own state, and the public address apart, under the old
-            // page's anchor.
-            ConnectedAppsView()
-                .settingsRow(.fromAnywhere)
         }
         .task {
             await refresh()

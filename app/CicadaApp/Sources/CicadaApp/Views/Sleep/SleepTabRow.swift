@@ -23,6 +23,7 @@ struct SleepTabRow: View {
                 if let tab, tab != selected { select(tab) }
             }), large: true)
                 .accessibilityLabel(Copy.SleepTabs.tabsLabel)
+            NotSureYetTab()
             SleepMoreMenu(tabs: split.folded) { select($0) }
             if showsTools {
                 Spacer(minLength: CicadaTheme.spacingSM)
@@ -96,6 +97,18 @@ struct SavedViewMenu: View {
     /// "View", or "View · Papers" while a kind narrows the list — the filter is never invisible.
     static func label(kind: FeedKind?) -> String {
         Eyebrow.text(Copy.SleepTabs.view, kind?.label ?? "")
+    }
+}
+
+/// Ruling 120 (owner 2026-12-22) — the one place that lists what is open: a page of Sleep's, uncounted. It opens the
+/// page instead of a list in this room, so it never reads as the selected tab.
+private struct NotSureYetTab: View {
+    @Environment(AppRouter.self) private var router
+
+    var body: some View {
+        TextTabs(tabs: [TextTab<AppTab>(id: .inbox, label: Copy.Inbox.pageTitle)],
+                 selection: Binding(get: { nil }, set: { _ in router.pendingTab = .inbox }), large: true)
+            .help(Copy.Inbox.pageHelp)
     }
 }
 

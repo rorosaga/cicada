@@ -561,3 +561,122 @@ def test_the_pairs_are_read_from_one_listing_however_many_aliases(bank, monkeypa
     found = alias_collisions.pairs(bank)
     assert walks == ["entities"]
     assert sum(p.a.startswith("thing-") for p in found) == 39
+
+
+# --------------------------------------------------------------------------- Cicada's own suggestions (owner, 2026-12-22)
+
+
+def _sleep_commit(memory: Path, eid: str, action: str = "create", *, subject: str = "Sleep cycle 2026-10-08") -> None:
+    _commit(memory, f"{subject}\n\nentities/{eid}.md: {action} (source: ep_2026-10-01_001, trigger: sleep/extraction)")
+
+
+def _suggested(memory: Path, *, holder="snakelang", name="Snakelang", alias="Pylib", other="pylib", two: bool = True,
+               other_status="active", by=_sleep_commit) -> str:
+    """A language's page lists a library's name; Cicada has suggested taking it off. ``by`` commits the page."""
+    _page(memory, other, alias, "tool", status=other_status)
+    _commit(memory)
+    _page(memory, holder, name, "tool", aliases=[alias])
+    by(memory, holder)
+    if two:
+        merge_rejections.add_rejected(memory, holder, other)
+    rel = wrong_aliases.propose(memory, holder, alias, "the two are different things.", day="2026-10-20")
+    _commit(memory)
+    return Path(rel).stem
+
+
+def _why(memory: Path) -> str:
+    [s] = alias_collisions.suggestions(memory, today=TODAY)
+    return "record" if s.proven else s.why
+
+
+@pytest.mark.parametrize("other_status", ["active", "archived"])
+def test_cicadas_own_suggestion_is_carried_out_on_the_records_word_and_undo_keeps_the_name(bank, other_status):
+    item = _suggested(bank, other_status=other_status)
+    _episode(bank, 1, "user: I use Pylib with Snakelang every day.")
+    _page(bank, "snakelang", "Snakelang", "tool", aliases=["Pylib"], source_episodes=["ep_2026-11-01_001"])
+    _commit(bank)
+    report = _tend(bank, None, no_model=True)
+    assert report.removed == 1 and _aliases(bank, "snakelang") == [] and item not in _open(bank)
+    row = next(r for r in web_settle.list_settled(bank) if r["id"] == item)
+    assert row["group"] == "sleep" and "Pylib" in row["answer"] and "Snakelang" in row["answer"]
+    inbox_tend.undo(bank, item)
+    _commit(bank, "undo")
+    assert _aliases(bank, "snakelang") == ["Pylib"] and item not in _open(bank)
+    head = _git(bank, "rev-parse", "HEAD")
+    _tend(bank, None, no_model=True)
+    assert _git(bank, "rev-parse", "HEAD") == head, "taken back: kept for good, and not suggested again"
+    assert wrong_aliases.propose(bank, "snakelang", "Pylib", "again.") is None
+
+
+def test_a_name_sleep_did_not_add_is_the_persons(bank):
+    _suggested(bank, by=lambda memory, eid: _commit(memory, "Inbox resolution (page_edit) 2026-10-08"))
+    assert _why(bank) == "not_sleeps"
+    assert _tend(bank, None, no_model=True).removed == 0 and _aliases(bank, "snakelang") == ["Pylib"]
+
+
+@pytest.mark.parametrize("said, why", [("user: Pylib is handy.", "record"), ("user: hello.", "not_sleeps")])
+def test_a_name_on_a_page_sleep_only_updated_needs_a_conversation_that_says_it(bank, said, why):
+    def by(memory, eid):
+        markdown_parser.write(memory / "episodes" / "ep_2026-10-01_001.md", {"id": "ep_2026-10-01_001"}, said)
+        _sleep_commit(memory, eid, "update")
+
+    _suggested(bank, by=by)
+    assert _why(bank) == why, "an old Sleep commit may have swept up what the person typed"
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda m: (m / "entities" / "pylib.md").unlink(), "other_page_gone"),
+    (lambda m: (m / "entities" / "snakelang.md").unlink(), "page_gone"),
+    (lambda m: _page(m, "snakelang", "Snakelang", "tool"), "name_gone"),
+    (lambda m: _page(m, "snakelang", "Pylib", "tool", aliases=["Pylib"]), "own_title"),
+    (lambda m: _page(m, "snakelang", "Snakelang", "tool", aliases=["Pylib"], aliases_kept=["Pylib"]), "kept"),
+    (lambda m: _page(m, "pylib", "Pylib", "person"), "person"),
+    (lambda m: _question(m, 90, "pylib", "snakelang"), "asked"),
+    (lambda m: _page(m, "pylib-two", "Pylib", "tool"), "several_pages"),
+])
+def test_the_proof_is_read_again_when_it_acts(bank, change, why):
+    _suggested(bank)
+    change(bank)
+    _commit(bank)
+    assert _why(bank) == why
+    if why != "several_pages":   # each pair meets the older rule, on its own record
+        assert _tend(bank, None, no_model=True).removed == 0
+
+
+def test_only_cicadas_own_single_name_suggestion_counts_and_never_one_the_person_holds(bank):
+    item = _suggested(bank)
+    path = bank / "inbox" / f"{item}.md"
+    fm = markdown_parser.parse(path).frontmatter
+    for change in ({"proposed_by": "claude-code"}, {"edit": {"remove_aliases": ["Pylib", "Other"]}},
+                   {"edit": {"remove_aliases": ["Pylib"], "add_aliases": ["X"]}}, {"origin": None}):
+        assert alias_collisions.suggestion(bank, path, {**fm, **change}).why == "not_cicadas"
+    assert alias_collisions.suggestion(bank, path, {**fm, "sleep_settle": "undone"}).why == "person_holds"
+
+
+@pytest.mark.parametrize("holder, name, alias, other", [
+    ("snakelang", "Snakelang", "Pylib", "pylib"), ("lumen-search", "Lumen Search", "Lumen", "lumen")])
+def test_what_the_record_does_not_prove_stays_with_the_person_whatever_a_model_reads(bank, holder, name, alias, other):
+    item = _suggested(bank, holder=holder, name=name, alias=alias, other=other, two=False)
+    judge = Judge({frozenset({name, alias}): "part"})
+    assert _tend(bank, judge).removed == 0 and not judge.calls and item in _open(bank)
+    merge_rejections.add_rejected(bank, holder, other)
+    assert _tend(bank, judge).removed == 1 and _aliases(bank, holder) == []
+
+
+def test_silence_never_drops_a_wrong_name_that_is_cicadas_or_the_persons_to_settle(bank):
+    from api.services import silence_close
+
+    def decide():
+        path = bank / "inbox" / f"{item}.md"
+        return silence_close.Pass(bank, today="2026-12-22").decide(path, markdown_parser.parse(path).frontmatter)
+
+    item = _suggested(bank, two=False)
+    assert decide() == (None, "wrong_name") and _why(bank) == "unproven"
+    _question(bank, 90, "pylib", "snakelang")
+    assert decide() == (None, "wrong_name") and _why(bank) == "asked"
+    (bank / "inbox" / "inbox-090.md").unlink()
+    merge_rejections.add_rejected(bank, "snakelang", "pylib")
+    assert decide() == (None, "wrong_name") and _why(bank) == "record"
+    (bank / "entities" / "pylib.md").unlink()
+    _commit(bank)
+    assert decide()[0].rule == silence_close.DROPPED, "nothing left to decide: like any other"

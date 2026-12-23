@@ -17,18 +17,25 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from api.services import (channel_items, id_utils, media_preview, saved_groups, source_overview, source_streams,
+from api.services import (channel_items, id_utils, media_preview, save_dates, saved_groups, source_overview, source_streams,
                           text_fold)
 
 #: Folded into the route's ETag; bump it when the body changes for the same bank files.
-SHAPE = "saved-items-2"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
+#: v4 (G245, 2026-12-21): the `authors` facet and the `author` filter.
+#: v3 (G245, 2026-12-21): `latest` is the newest day something was saved, or null; saves nobody can date go last.
+SHAPE = "saved-items-5"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
 #: How the grid is ordered. "look" (G260 S4): the saves with a picture by ``image_index.look_order`` (like next to
 #: like), then the rest newest first.
 ORDERS = ("newest", "oldest", "look")
 LIMIT_DEFAULT = 60
 LIMIT_MAX = channel_items.LIMIT_MAX
 #: The most folder chips one source offers; the rest are reached through the find.
-FOLDERS_MAX = 40
+FOLDERS_MAX = 200
+#: The pictures on a folder's card, and how many of its newest saves are looked at for them.
+COVERS = 4
+COVERS_LOOKED = 60
+#: The most accounts one source offers, the ones with most saves first; the rest are reached through the find.
+AUTHORS_MAX = 60
 
 
 class UnknownFilter(ValueError):
@@ -45,10 +52,13 @@ class SavedFilter:
     q: str | None = None
     #: G260 S5: one of his groups (`saved_groups`), ``other``, or ``none`` (the saves not in a group yet).
     group: str | None = None
+    #: G245: the account that posted it, by name (its case and a leading @ aside); within one source.
+    author: str | None = None
 
     def key(self) -> str:
         """One stable line for the ETag (the find rides it, never a log)."""
-        return "|".join(str(v or "") for v in (self.source, self.stream, self.folder, self.order, self.q, self.group))
+        return "|".join(str(v or "") for v in (self.source, self.stream, self.folder, self.order, self.q, self.group,
+                                               self.author))
 
 
 def _saved_specs() -> list[source_overview.SourceSpec]:
@@ -104,6 +114,7 @@ def _folder_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
     eps = source_streams.episodes(memory_path)
     counts: dict[str, int] = {}
     shown: dict[str, str] = {}
+    newest: dict[str, list[tuple[float, str]]] = {}
     for row in rows:
         seen = set()
         for name in _folder_names(row, pages, eps):
@@ -113,8 +124,44 @@ def _folder_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
             seen.add(key)
             counts[key] = counts.get(key, 0) + 1
             shown.setdefault(key, str(name).strip())
+            newest.setdefault(key, []).append((-float(row.get("_sort") or 0), row["id"]))
     ordered = sorted(counts, key=lambda k: (-counts[k], shown[k].casefold()))
-    return [{"name": shown[k], "count": counts[k]} for k in ordered[:FOLDERS_MAX]]
+    return [{"name": shown[k], "count": counts[k], "covers": _covers(memory_path, newest[k], pages)}
+            for k in ordered[:FOLDERS_MAX]]
+
+
+def _covers(memory_path: Path, saves: list[tuple[float, str]], pages: dict) -> list[str]:
+    """The pictures a folder's card shows: up to :data:`COVERS` of its newest saves that have one stored
+    (`GET /entities/{id}/preview` paths, never a site's own address), looking at its newest :data:`COVERS_LOOKED` alone."""
+    out: list[str] = []
+    for _, save in sorted(saves)[:COVERS_LOOKED]:
+        if path := media_preview.served_path(memory_path, save, pages.get(save) or {}):
+            out.append(path)
+            if len(out) == COVERS:
+                break
+    return out
+
+
+def author_key(name) -> str:
+    """An account's name as two spellings of it compare: folded, without a leading @."""
+    return text_fold.fold(str(name or "")).strip().casefold().lstrip("@")
+
+
+def _author_facets(rows: list[dict]) -> list[dict]:
+    """The accounts ``rows`` were posted by, with how many each: ``[{name, count}]``, most first."""
+    counts: dict[str, int] = {}
+    shown: dict[str, str] = {}
+    for row in rows:
+        if key := author_key(row.get("_author")):
+            counts[key] = counts.get(key, 0) + 1
+            shown.setdefault(key, str(row["_author"]))
+    ordered = sorted(counts, key=lambda k: (-counts[k], k))
+    return [{"name": shown[k], "count": counts[k]} for k in ordered[:AUTHORS_MAX]]
+
+
+def _newest(rows: list[dict]) -> str | None:
+    """The newest day one of ``rows`` was saved; ``None`` when no day is known. Never the day a list was read."""
+    return max((r["day"] for r in rows if r.get("day")), default=None)
 
 
 def order_stamp(memory_path: Path, order: str, q: str | None = None) -> str:
@@ -128,8 +175,8 @@ def order_stamp(memory_path: Path, order: str, q: str | None = None) -> str:
 
 
 def _sort(memory_path: Path, rows: list[dict], order: str) -> list[dict]:
-    if order == "oldest":
-        return sorted(rows, key=lambda r: (r["_sort"], r["title"].casefold(), r["id"]))
+    if order == "oldest":   # a save with no date at all is not the oldest one: it goes last either way
+        return sorted(rows, key=lambda r: (save_dates.undated(r["_sort"]), r["_sort"], r["title"].casefold(), r["id"]))
     if order == "look":
         from api.services import image_index
 
@@ -148,18 +195,21 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
     listed = _sources(memory_path)
 
     sources = []
+    newest: dict[str, float] = {}
     union: dict[str, tuple[str, dict]] = {}
     for spec, rows in listed:
         if not rows:
             continue
         sources.append({"id": spec.id, "label": spec.label, "mark": spec.mark, "channel": _channel(spec),
-                        "count": len(rows), "latest": channel_items.latest(rows)})
+                        "count": len(rows), "latest": _newest(rows)})
+        newest[spec.id] = max(r["_sort"] for r in rows)
         for row in rows:
             union.setdefault(row["id"], (spec.id, row))
-    sources.sort(key=lambda s: (s["latest"] or "", s["count"]), reverse=True)   # a source with no day goes last
+    sources.sort(key=lambda s: (newest[s["id"]], s["count"]), reverse=True)   # a source with no date goes last
 
     streams: list[dict] = []
     folders: list[dict] = []
+    authors: list[dict] = []
     if flt.source:
         found = next(((spec, rows) for spec, rows in listed if spec.id == flt.source), None)
         if found is None:
@@ -177,10 +227,15 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
         folders = _folder_facets(memory_path, spec, rows)
         if flt.folder and text_fold.fold(flt.folder).strip():
             rows = channel_items.filtered_rows(memory_path, channel, stream=flt.stream, folder=flt.folder)
+        authors = _author_facets(rows)
+        if wanted := author_key(flt.author):
+            rows = [row for row in rows if author_key(row.get("_author")) == wanted]
         tagged = [(spec.id, row) for row in rows]
     else:
         if flt.stream:
             raise UnknownFilter(flt.stream)   # a stream is always one source's
+        if flt.author:
+            raise UnknownFilter(flt.author)   # so is an account: one name on two sites is two accounts
         tagged = list(union.values())
 
     placed = saved_groups.placements(memory_path)
@@ -191,12 +246,19 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
         tagged = [(sid, row) for sid, row in tagged if _group_key(placed, row["id"]) == flt.group]
 
     kept = [row for _, row in tagged]
-    latest = channel_items.latest(kept)
+    latest = _newest(kept)
     kept = _find(memory_path, kept, flt.q)
     kept = _sort(memory_path, kept, flt.order)
-    return {"sources": sources, "all": len(union), "streams": streams, "folders": folders, "within": len(tagged),
+    return {"sources": sources, "all": len(union), "streams": streams, "folders": folders,
+            "authors": authors, "within": len(tagged),
             "latest": latest, "kept": kept, "source_of": {row["id"]: sid for sid, row in tagged}, "groups": groups,
             "placed": placed}
+
+
+def ids_of(memory_path: Path, flt: SavedFilter) -> list[str]:
+    """Every save ``flt`` keeps, unpaged and in its order: what "select all" means for a removal of many (G245). The same
+    set the grid shows and counts under that filter."""
+    return [row["id"] for row in _select(Path(memory_path), flt)["kept"]]
 
 
 def _find(memory_path: Path, rows: list[dict], q: str | None) -> list[dict]:
@@ -258,5 +320,5 @@ def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = L
             row["preview"] = path
         items.append(row)
     return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "streams": sel["streams"],
-            "folders": sel["folders"], "groups": sel["groups"], "total": len(kept), "within": sel["within"],
+            "folders": sel["folders"], "authors": sel["authors"], "groups": sel["groups"], "total": len(kept), "within": sel["within"],
             "latest": sel["latest"], "offset": offset, "limit": limit, "items": items}

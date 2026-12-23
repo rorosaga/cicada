@@ -11,8 +11,8 @@ extension Copy {
     }
 
     static let welcomeHomeLabels: [String] = [
-        homeHeadline, homeFieldPrompt, homeToday, homeNeedsYou, homeLastRead,
-        homeCapturedHelp, homeLoading, homeNothingCapturedToday, homeNothingWaiting, homeNothingNeedsYou,
+        homeHeadline, homeFieldPrompt, homeToday, homeLastRead,
+        homeCapturedHelp, homeLoading, homeNothingCapturedToday, homeNothingWaiting,
         homeNothingReadYet, homeNothingChanged, homeShowOnGraph("alpha-project"), homeOpenSleep, homeSaveLink,
         costModelPlan, costModelLocal, costModelKey, engineKeySaved, engineAddKey, engineConnectLead, welcomeWillRead,
         welcomeNotChosen, welcomeProviderLine, welcomePickSaved("ChatGPT plan"), gsBringingIn, gsTitle, gsHide,

@@ -8,11 +8,14 @@ struct ChatTickState: Decodable, Equatable, Sendable {
     var ticked = false
     var group = false
     var history = false
+    /// The first moment the backend keeps this chat's messages from (ISO 8601); nil from an older backend.
+    var readsFrom: String?
 
-    enum CodingKeys: String, CodingKey { case id, ticked, group, history }
+    enum CodingKeys: String, CodingKey { case id, ticked, group, history, readsFrom }
 
-    init(id: String, ticked: Bool = false, group: Bool = false, history: Bool = false) {
+    init(id: String, ticked: Bool = false, group: Bool = false, history: Bool = false, readsFrom: String? = nil) {
         self.id = id
+        self.readsFrom = readsFrom
         self.ticked = ticked
         self.group = group
         self.history = history
@@ -24,7 +27,19 @@ struct ChatTickState: Decodable, Equatable, Sendable {
         ticked = (try? c.decodeIfPresent(Bool.self, forKey: .ticked)) ?? false
         group = (try? c.decodeIfPresent(Bool.self, forKey: .group)) ?? false
         history = (try? c.decodeIfPresent(Bool.self, forKey: .history)) ?? false
+        readsFrom = (try? c.decodeIfPresent(String.self, forKey: .readsFrom)) ?? nil
     }
+}
+
+/// 21 Dec 2026 — what the last pass did with one ticked chat, so a chat that sends nothing says why on its own row
+/// (`ChatReadText`) instead of looking synced. In memory only.
+enum ChatRead: Equatable, Sendable {
+    /// Read to the end; `newest` is the newest message the app's own store holds for it.
+    case read(newest: Date?)
+    /// The chat could not be read or sent, in words.
+    case failed(String)
+    /// The app's store on this Mac holds no chat under the ticked id.
+    case notFound
 }
 
 /// 2026-11-03 (live) — what a chat reader on this Mac (WhatsApp, Messages) is up to date *with*: when its last pass

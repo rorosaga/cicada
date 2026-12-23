@@ -315,7 +315,7 @@ struct TracesPage: View {
                     .frame(width: CicadaTheme.scaled(max(6, 140 * CGFloat(row.seconds) / CGFloat(longest))),
                            height: CicadaTheme.scaled(5))
                     .accessibilityHidden(true)
-                Text(row.title).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
+                Text(DayWords.inText(row.title)).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).lineLimit(1)
                 if !row.detail.isEmpty {
                     Text("· " + row.detail).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                         .lineLimit(1)

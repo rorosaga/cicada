@@ -13,7 +13,8 @@ instead (no key is read).
 ``expect`` may also say ``no_page`` (names no person page may be titled by: "Aunt Sara" beside "Sara", G148 2026-12-06),
 ``joined`` (a page that must carry an alias Sleep joined to it: no page of the alias's own, no
 held line, no open question, one settled record by rule ``full_name_one``) and ``not_joined`` (the page must not carry it,
-and nothing was settled by that rule): the full-name join (`api/services/full_name_join.py`, ruling 74b).
+and nothing was settled by that rule): the full-name join (`api/services/full_name_join.py`, ruling 74b). ``apart``: two people (or a person and a shop) and words only one of them can own; no page holds
+facts of both (`same_name_e2e_relatives.json`, G209 2026-12-22).
 """
 from __future__ import annotations
 
@@ -92,6 +93,27 @@ def own_page_alias_joined(pages: list[dict], alias: str, page: str) -> bool:
     return any(alias in {_fold(a) for a in p.get("aliases") or []} and _fold(p.get("name")) != page for p in pages)
 
 
+def owner_page(bank: Path) -> str:
+    return next((str(p["id"]) for p in _pages(bank) if p.get("owner")), "")
+
+
+def mixed(bank: Path, pair: dict) -> list[str]:
+    """The pages and waiting names that hold facts of both people of ``pair`` (words only one of them can own)."""
+    held: dict[str, str] = {}
+    owner = "" if pair.get("owner") else owner_page(bank)   # what the owner did with each of them is on the page of the owner
+    for path in sorted((bank / "entities").glob("*.md")):
+        rows = [json.loads(raw) for raw in path.read_text(encoding="utf-8").splitlines() if raw.startswith('{"id": "clm')]
+        if path.stem == owner:
+            continue
+        held[path.stem] = " ".join(f"{c.get('text')} {c.get('object')}" for c in rows if c.get("epistemic") != "event").lower()
+    store = bank / "pending_entities.jsonl"
+    for raw in store.read_text(encoding="utf-8").splitlines() if store.exists() else []:
+        line = json.loads(raw) if raw.strip() else {}
+        held[f"waiting:{line.get('name')}"] = " ".join(str(c.get("text")) for c in line.get("held_claims") or []).lower()
+    return [where for where, text in held.items()
+            if any(w in text for w in pair["a"]) and any(w in text for w in pair["b"])]
+
+
 def check(bank: Path, expect: dict) -> dict:
     """What the bank holds against the fixture's ``expect``: per name the pages, and whether the count is right."""
     named = people_named(bank)
@@ -99,6 +121,9 @@ def check(bank: Path, expect: dict) -> dict:
     rows.update({name: {"pages": named.get(name, []), "ok": len(named.get(name, [])) == 2} for name in expect.get("two", [])})
     # G148 (2026-12-06): a name no person page may be titled by ("Aunt Sara" beside "Sara" is one person cut in two).
     rows.update({f"no_page:{name}": {"pages": named.get(name, []), "ok": not named.get(name)} for name in expect.get("no_page", [])})
+    for pair in expect.get("apart", []):
+        both = mixed(bank, pair)
+        rows[f"apart:{pair['name']}"] = {"pages": both, "ok": not both}
     for want in expect.get("joined", []):
         rows[f"joined:{want['alias']}"] = joined_row(bank, want, joined=True)
     for want in expect.get("not_joined", []):

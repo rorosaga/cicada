@@ -117,7 +117,7 @@ final class ProjectBacklogTests: XCTestCase {
         let today = BacklogFixtures.today
         let rap3 = try XCTUnwrap(rows["RAP3"])
         XCTAssertEqual(BacklogModel.age(rap3, today: today, locale: us).text, "3d")
-        XCTAssertEqual(BacklogModel.age(rap3, today: today, locale: us).help, "Sunday, September 20, 2026")
+        XCTAssertEqual(BacklogModel.age(rap3, today: today, locale: us).help, "Sunday, September 20th, 2026")
         XCTAssertEqual(BacklogModel.age(try XCTUnwrap(rows["RAP4"]), today: today, locale: us).text, "6d",
                        "no note: the item's own day")
     }
@@ -149,7 +149,7 @@ final class ProjectBacklogTests: XCTestCase {
     func testTheItemsHeadingLineSaysWhoAddedItAndWhen() throws {
         let item = try BacklogFixtures.load().item
         XCTAssertEqual(BacklogModel.addedLine(item.summary, today: BacklogFixtures.today, locale: us),
-                       "Added by Claude Code · Sep 11")
+                       "Added by Claude Code · Sep 11th")
     }
 
     // MARK: The cache (R-B18)

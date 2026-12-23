@@ -39,7 +39,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from api.services import claims as claims_mod
-from api.services import claims_ledger, markdown_parser
+from api.services import claims_ledger, facts_ledger, markdown_parser, page_ledgers
 
 # --------------------------------------------------------------------------------------------------------------------
 # Vocabulary
@@ -51,7 +51,7 @@ BOOKKEEPING, FADE, SUBSTANCE = "bookkeeping", "fade", "substance"
 #: the ledger's pointer. A page whose only changes are these is not "updated".
 FM_BOOKKEEPING = frozenset({
     "last_referenced", "learned_on", "decayed_through", "version", "enrichment_attempted", "enrichment_status",
-    "read_late", "claims_ledger",
+    "read_late", "claims_ledger", "facts_ledger",
 })
 #: What silence moves: the page's (and a fact's) confidence, and the day its own age took it below the question line.
 FM_FADE = frozenset({"confidence", "faded_by_age"})
@@ -59,7 +59,7 @@ FM_FADE = frozenset({"confidence", "faded_by_age"})
 #: date was decided. None of them is the belief.
 CLAIM_BOOKKEEPING = frozenset({
     "decayed_through", "read_late", "recorded_ts", "recorded_at", "session_id", "session_ids", "recovered_from",
-    "recovered_by", "closed_by_revision", "closed_why", "picked", "authored_by", "origin", "premises", "date_basis",
+    "recovered_by", "closed_by_revision", "closed_why", "picked", "unsure", "authored_by", "origin", "premises", "date_basis",
     "participants", "id",
 })
 CLAIM_FADE = frozenset({"confidence", "faded_by_age"})
@@ -128,11 +128,12 @@ def step_for_subject(subject: str | None) -> str | None:
 # --------------------------------------------------------------------------------------------------------------------
 
 def page_of(path: str) -> tuple[str, bool] | None:
-    """``(page id, is its ledger)`` for ``entities/<id>.md`` or ``entities/<id>.claims.jsonl``, else ``None``."""
+    """``(page id, is its ledger)`` for ``entities/<id>.md`` or one of its ledgers, else ``None``."""
     if not path.startswith("entities/") or path.count("/") != 1:
         return None
-    if path.endswith(claims_ledger.SUFFIX):
-        return path[len("entities/"):-len(claims_ledger.SUFFIX)], True
+    page = page_ledgers.page_of(path)
+    if page is not None:
+        return page[len("entities/"):-3], True
     if path.endswith(".md"):
         return path[len("entities/"):-3], False
     return None
@@ -318,7 +319,7 @@ class Verdict:
 
 
 _FM_LINE = re.compile(r"^(?P<key>[A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(?P<value>.*))?$")
-_STAMP_LINE = re.compile(r"^[ \t]+(?:claims|hash|read):[ \t]*\S*$")
+_STAMP_LINE = re.compile(r"^[ \t]+(?:claims|facts|hash|read):[ \t]*\S*$")
 _FM_FAST = FM_BOOKKEEPING | FM_FADE | {"status"}
 _QUOTES = "\"' \t"
 
@@ -369,6 +370,8 @@ def fast_verdict(patch: PagePatch) -> Verdict | None:
     fade = False
     for at, (sign, text, in_ledger) in enumerate(patch.lines):
         s = text.rstrip("\r")
+        if in_ledger and s.startswith('{"fact"'):
+            return None   # a fact moved, or its place did: the whole comparison says which
         if not s.strip():
             continue
         if s.startswith("{"):
@@ -440,7 +443,9 @@ class Version:
     present: bool = True
 
 
-def read_version(text: str | None, ledger: str | None = None) -> Version:
+def read_version(text: str | None, ledgers=None) -> Version:
+    """One version of a page. ``ledgers``: the text of its claims ledger, or ``(claims ledger, facts ledger)``, as git holds
+    them (``None``: absent). A claim or a fact that moved between the page and a ledger reads the same either side."""
     if text is None:
         return Version(present=False)
     try:
@@ -449,9 +454,12 @@ def read_version(text: str | None, ledger: str | None = None) -> Version:
         fm = {}
     split = markdown_parser.split_frontmatter(text)
     body = (split[1] if split is not None else text).strip()
+    ledger, older = (ledgers, None) if ledgers is None or isinstance(ledgers, str) else ledgers
     lines = [line for line in (ledger or "").split("\n") if line.strip()]
     if lines:
         body = claims_ledger.merged(body, lines)
+    if older:
+        body = facts_ledger.at_revision(fm if isinstance(fm, dict) else {}, body, older)
     try:
         entries = claims_mod.loose_claim_entries(body) or []
     except Exception:  # noqa: BLE001
@@ -494,6 +502,8 @@ def other_changes(old: dict, new: dict) -> tuple[list[OtherChange], int]:
         b, a = old.get(key), new.get(key)
         if _fm_norm(b) == _fm_norm(a):
             continue
+        if key == "section_provenance" and facts_ledger.rows_of(old) == facts_ledger.rows_of(new):
+            continue   # the same rows, numbered anew: a fact moved to its ledger or back
         if key in ("aliases", "tags"):
             bs, as_ = _alias_list(b), _alias_list(a)
             out.append(OtherChange(key, added=[x for x in as_ if x not in bs], removed=[x for x in bs if x not in as_]))
@@ -688,8 +698,7 @@ def delta_verdict(d: Delta) -> Verdict:
     return Verdict(_kind(substance, bool(d.faded) or d.fade_page), d.status)
 
 
-def classify(old_text: str | None, new_text: str | None, old_ledger: str | None = None,
-             new_ledger: str | None = None) -> Verdict:
+def classify(old_text: str | None, new_text: str | None, old_ledger=None, new_ledger=None) -> Verdict:
     """The verdict of a page whose two versions are in hand (the slow path of a commit's classification)."""
     return delta_verdict(compare(read_version(old_text, old_ledger), read_version(new_text, new_ledger)))
 

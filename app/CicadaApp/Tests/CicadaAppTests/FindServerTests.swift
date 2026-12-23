@@ -82,7 +82,7 @@ final class FindServerTests: XCTestCase {
         XCTAssertEqual(conversation.key, FindRowKey(kind: .conversation, id: "ses_a"))
         XCTAssertEqual(conversation.detail, "2 matches")
         XCTAssertEqual(conversation.speaker, "You said")
-        XCTAssertEqual(conversation.trailing, "3 Sep")
+        XCTAssertEqual(conversation.trailing, "Sep 3rd")
         XCTAssertEqual(conversation.mark, .origin("claude-code"))
         XCTAssertEqual(conversation.snippetRanges, [[22, 32]])
         XCTAssertEqual(conversation.secondary, .conversations(harness: "claude-code", origin: nil, query: nil))
@@ -91,8 +91,8 @@ final class FindServerTests: XCTestCase {
         XCTAssertEqual(rows[2].detail, "alpha-project · You said")
         XCTAssertNil(rows[2].history)
         XCTAssertNil(rows[2].secondary, "R-SU18: no Reader, no 'where it was said'")
-        XCTAssertEqual(rows[3].history, "until 3 Sep", "R-SU19: a superseded belief is history")
-        XCTAssertEqual(rows[4].trailing, "2 Jan 2025")
+        XCTAssertEqual(rows[3].history, "until Sep 3rd", "R-SU19: a superseded belief is history")
+        XCTAssertEqual(rows[4].trailing, "Jan 2nd, 2025")
         XCTAssertEqual(rows[4].secondary, .openURL("https://example.com/alpha"))
     }
 
@@ -113,21 +113,21 @@ final class FindServerTests: XCTestCase {
         let wire = #"{"results":[{"id":"clm_done","name":"Calibration finished","kind":"claim","subjectId":"alpha-project","validFrom":"2026-09-03","validTo":"2026-09-03","eventStatus":"done","eventDay":"2026-09-03"}]}"#
         let rows = FindServerRows.rows(FakeFindSearch.decode(wire), query: "calibration", context: context)
         XCTAssertEqual(rows.first?.history, "past event")
-        XCTAssertEqual(rows.first?.detail, "3 Sep · done")
+        XCTAssertEqual(rows.first?.detail, "Sep 3rd · done")
     }
 
     func testFutureClaimReadsAsNotYetCurrent() {
         let wire = #"{"results":[{"id":"clm_future","name":"Calibration method","kind":"claim","subjectId":"alpha-project","validFrom":"2099-09-03"}]}"#
         let rows = FindServerRows.rows(FakeFindSearch.decode(wire), query: "calibration", context: context)
-        XCTAssertEqual(rows.first?.history, "from 3 Sep 2099")
+        XCTAssertEqual(rows.first?.history, "from Sep 3rd, 2099")
     }
 
     func testDatesSpeakTheReadersLocaleAndOnlyNameAnotherYear() {
         let c = context
-        XCTAssertEqual(FindDates.short("2026-09-03T10:00:00+00:00", now: c.now, locale: c.locale, calendar: c.calendar), "3 Sep")
-        XCTAssertEqual(FindDates.short("2026-09-03T10:00:00.123Z", now: c.now, locale: c.locale, calendar: c.calendar), "3 Sep")
-        XCTAssertEqual(FindDates.short("2025-01-02", now: c.now, locale: c.locale, calendar: c.calendar), "2 Jan 2025")
-        XCTAssertEqual(FindDates.short("2026-09-03", now: c.now, locale: Locale(identifier: "en_US"), calendar: c.calendar), "Sep 3")
+        XCTAssertEqual(FindDates.short("2026-09-03T10:00:00+00:00", now: c.now, locale: c.locale, calendar: c.calendar), "Sep 3rd")
+        XCTAssertEqual(FindDates.short("2026-09-03T10:00:00.123Z", now: c.now, locale: c.locale, calendar: c.calendar), "Sep 3rd")
+        XCTAssertEqual(FindDates.short("2025-01-02", now: c.now, locale: c.locale, calendar: c.calendar), "Jan 2nd, 2025")
+        XCTAssertEqual(FindDates.short("2026-09-03", now: c.now, locale: Locale(identifier: "en_US"), calendar: c.calendar), "Sep 3rd")
         XCTAssertNil(FindDates.short(nil, now: c.now, locale: c.locale, calendar: c.calendar))
         XCTAssertNil(FindDates.short("soon", now: c.now, locale: c.locale, calendar: c.calendar))
     }

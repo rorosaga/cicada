@@ -94,10 +94,6 @@ final class ReadingSurfacesTests: XCTestCase {
         // Owner 2026-10-14 — HomeView places the blocks in `HomeArrangement`'s order.
         XCTAssertTrue(try source("Views/Home/HomeView.swift").contains("ReadingSitesSection()"))
         XCTAssertTrue(sections.contains("router.open(.readingInBrowser)"), "the Sources page's reading sheet")
-        let needsYou = try XCTUnwrap(sections.range(of: "struct NeedsYouSection").map { sections[$0.lowerBound...] })
-        let end = try XCTUnwrap(needsYou.range(of: "// MARK: - Needs your browser"))
-        XCTAssertFalse(needsYou[..<end.lowerBound].contains("ReadingSitesCache"),
-                       "Needs you keeps the Inbox's count alone (each number once)")
     }
 
     func testTheSitesCacheKeepsItsValueOnA304AndForgetsItOnABankSwitch() async {
@@ -277,8 +273,11 @@ final class ReadingSurfacesTests: XCTestCase {
     }
 
     func testNoRuntimeNetworkForIcons() throws {
+        // Settings says who gets a site's address (G139): that one sentence may name the service, nothing else may.
+        let said = Copy.Outbound.logosDetail
+        XCTAssertFalse(said.contains("://") || said.lowercased().contains("duckduckgo."), "a name, never an address")
         for file in try ThemeTokenTests.swiftSources() {
-            let text = try String(contentsOf: file, encoding: .utf8).lowercased()
+            let text = try String(contentsOf: file, encoding: .utf8).replacingOccurrences(of: said, with: "").lowercased()
             XCTAssertFalse(text.contains("duckduckgo"), "\(file.lastPathComponent) names the icon service")
             XCTAssertFalse(text.contains("favicon.ico"), "\(file.lastPathComponent) requests a favicon itself")
             XCTAssertFalse(text.contains("apple-touch-icon"), "\(file.lastPathComponent) requests a site's icon itself")

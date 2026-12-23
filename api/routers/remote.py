@@ -18,8 +18,9 @@ from loguru import logger
 from starlette.concurrency import run_in_threadpool
 
 from api.config import get_settings
-from api.models.schemas import (RemoteConnectorCreatedOut, RemoteConnectorIn, RemoteConnectorOut, RemoteFunnelIn,
-                                RemoteSettingsIn, RemoteSignInApproveIn, RemoteSignInCodeIn, RemoteSignInOut,
+from api.models.schemas import (RemoteConnectorCreatedOut, RemoteConnectorIn, RemoteConnectorOut,
+                                RemoteEarlierConnectionOut, RemoteFunnelIn, RemoteScopesIn, RemoteSettingsIn,
+                                RemoteSignInApproveIn, RemoteSignInCodeIn, RemoteSignInOut,
                                 RemoteSignInWaitingOut, RemoteStatusOut)
 from api.remote import catalog, oauth, reach, store
 from api.remote.listener import LISTENER
@@ -89,6 +90,7 @@ async def get_status(request: Request, probe: bool = False) -> RemoteStatusOut:
         public_base_url=settings.public_base_url, detected_url=found.funnel_url, effective_url=effective,
         tailscale=found.tailscale, ngrok_installed=found.ngrok, reachable=reachable,
         funnel_command=copy, ngrok_command=f"ngrok http {port} --inspect=false",
+        sign_in_waiting=settings.enabled and bool(await run_in_threadpool(lambda: _oauth().waiting())),
     )
 
 
@@ -260,6 +262,24 @@ async def rotate_connector(connector_id: str) -> RemoteConnectorCreatedOut:
     return _created(connector, token, base)
 
 
+@router.patch("/connectors/{connector_id}", response_model=RemoteConnectorOut)
+def change_permissions(connector_id: str, req: RemoteScopesIn) -> RemoteConnectorOut:
+    """What a live connection may do, changed by the person without connecting again (owner 2026-12-21). The Mac's
+    alone: no phone and no device token reaches it. A permission it gains needs ``widen``, the person's confirmation."""
+    try:
+        connector = store.ConnectorStore().set_scopes(connector_id, req.scopes, widen=req.widen)
+    except KeyError as exc:
+        raise HTTPException(404, "no such connector") from exc
+    except PermissionError as exc:
+        raise HTTPException(409, "this gives the app more than it has. Confirm it first") from exc
+    except RuntimeError as exc:
+        raise HTTPException(409, f"this connector is {exc}. Connect it again instead") from exc
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    auth_event(connector, "changed")
+    return _out(connector)
+
+
 @router.delete("/connectors/{connector_id}", response_model=RemoteConnectorOut)
 def revoke_connector(connector_id: str, request: Request) -> RemoteConnectorOut:
     phone = auth.phone_device(request)
@@ -327,7 +347,9 @@ def match_sign_in(req: RemoteSignInCodeIn, request: Request) -> RemoteSignInOut:
     if found is None:
         _code_or_429(request)
         raise HTTPException(404, "no sign-in is waiting with that code")
-    return RemoteSignInOut(**vars(found))
+    earlier = [RemoteEarlierConnectionOut(id=c.id, label=c.label, app=c.app, created_at=c.created_at)
+               for c in found.earlier]
+    return RemoteSignInOut(**{**vars(found), "earlier": earlier})
 
 
 @router.post("/oauth/approve", response_model=RemoteConnectorOut)
@@ -336,13 +358,16 @@ def approve_sign_in(req: RemoteSignInApproveIn, request: Request) -> RemoteConne
     phone = auth.phone_device(request)
     try:
         connector = _oauth().approve(req.user_code, scopes=req.scopes, expires_in_days=req.expires_in_days,
-                                     label=req.label, app=req.app or None, device=phone.id if phone else None)
+                                     label=req.label, app=req.app or None, device=phone.id if phone else None,
+                                     replaces=req.replaces)
     except KeyError as exc:
         _code_or_429(request)
         raise HTTPException(404, "no sign-in is waiting with that code: it was answered or it expired") from exc
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     auth_event(connector, "created", phone)
+    for old in filter(None, map(store.ConnectorStore().get, dict.fromkeys(req.replaces))):
+        auth_event(old, "revoked", phone)
     return _out(connector)
 
 

@@ -36,6 +36,8 @@ import re
 from contextlib import contextmanager
 from dataclasses import dataclass
 
+from api.services import who_typed
+
 #: The keys a harness's tool-call ``_meta`` names its own call id under. Claude Code's is the one verified.
 META_KEYS = ("claudecode/toolUseId",)
 #: One shape for a call id, the capture's own (`transcript_extract.CALL_ID_RE`): letters, digits, ``_`` and ``-``.
@@ -157,6 +159,8 @@ def resolve(join, session_ids, call: str | None) -> Trace:
             continue
         by = str(entry.get("by") or "") or None
         status = _status(by)
+        if status == "asked" and entry.get("at") in who_typed.stored(join.frontmatter(episode)):
+            status, by = "agent", "agent"   # recorded as typed, but another agent typed it (`who_typed`)
         tool = str(entry.get("tool") or "") or None
         span = span_at(join.body(episode), entry.get("at")) if status in ("asked", "agent") else None
         start, end = span if span is not None else (None, None)

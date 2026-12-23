@@ -65,7 +65,7 @@ def test_a_huge_owner_page_keeps_recall_under_budget(bank):
     assert related.split(" … ")[0].count(",") == mcp_tools.RECALL_RELATED_SHOWN - 1
     assert f"… and {2_400 - mcp_tools.RECALL_RELATED_SHOWN:,} more" in related
     assert 'cicada_recall_detail(entity_id="owner-example", start=1) lists them all' in related
-    assert "- Fact number 0:" in reply and "more on the full page" in reply
+    assert "- Fact number " in reply and "more on the full page" in reply   # the older ones are beside the page
 
 
 def test_related_names_this_recall_returned_come_first(bank):

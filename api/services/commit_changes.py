@@ -23,7 +23,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import git_service, page_change, sleep_local
+from api.services import git_service, page_change, page_ledgers, sleep_local
 
 #: Bump when the classification rules change: every cached answer is then read as missing.
 VERSION = 2
@@ -110,29 +110,38 @@ def _blobs_sync(memory_path: Path, specs: list[str]) -> dict[str, str | None]:
     return result
 
 
+#: A page's ledgers in ``page_ledgers.SUFFIXES``' order, as the specs below name them.
+_LEDGERS = ("claims", "facts")
+
+
+def _files(entity_id: str) -> list[tuple[str, str]]:
+    return list(zip(("md", *_LEDGERS), page_ledgers.files(entity_id)))
+
+
 async def versions(memory_path: Path, old_rev: str | None, new_rev: str | None, entity_id: str) -> tuple:
-    """``(old text, new text, old ledger, new ledger)`` of one page between two revisions (``None`` for a revision
-    where the file is absent, or ``old_rev`` is ``None``)."""
+    """``(old text, new text, old ledgers, new ledgers)`` of one page between two revisions (``None`` for a revision where the
+    file is absent, or ``old_rev`` is ``None``); ledgers are ``(claims, facts)`` (``page_ledgers.SUFFIXES``)."""
     specs: dict[str, str] = {}
     for tag, rev in (("old", old_rev), ("new", new_rev)):
         if rev:
-            specs[f"{tag}_md"] = f"{rev}:entities/{entity_id}.md"
-            specs[f"{tag}_ledger"] = f"{rev}:entities/{entity_id}.claims.jsonl"
+            for kind, rel in _files(entity_id):
+                specs[f"{tag}_{kind}"] = f"{rev}:{rel}"
     got = await _blobs(Path(memory_path), list(specs.values()))
-    return tuple(got.get(specs.get(k, ""), None) for k in ("old_md", "new_md", "old_ledger", "new_ledger"))
+    return (*(got.get(specs.get(f"{tag}_md", "")) for tag in ("old", "new")),
+            *(tuple(got.get(specs.get(f"{tag}_{kind}", "")) for kind in _LEDGERS) for tag in ("old", "new")))
 
 
 async def commit_versions(memory_path: Path, shas: list[str], entity_id: str) -> list[tuple]:
-    """For each commit of ``shas``, ``(text before, text after, ledger before, ledger after)`` of one page — that
+    """For each commit of ``shas``, ``(text before, text after, ledgers before, ledgers after)`` of one page — that
     commit's own change, whoever else touched the page around it. One ``cat-file --batch`` for them all."""
     specs: dict[tuple[str, str, str], str] = {}
     for sha in shas:
         for tag, rev in (("old", f"{sha}^"), ("new", sha)):
-            specs[(sha, tag, "md")] = f"{rev}:entities/{entity_id}.md"
-            specs[(sha, tag, "ledger")] = f"{rev}:entities/{entity_id}.claims.jsonl"
+            for kind, rel in _files(entity_id):
+                specs[(sha, tag, kind)] = f"{rev}:{rel}"
     got = await _blobs(Path(memory_path), list(dict.fromkeys(specs.values())))
-    return [tuple(got.get(specs[(sha, tag, kind)]) for tag, kind in
-                  (("old", "md"), ("new", "md"), ("old", "ledger"), ("new", "ledger"))) for sha in shas]
+    return [(*(got.get(specs[(sha, tag, "md")]) for tag in ("old", "new")),
+             *(tuple(got.get(specs[(sha, tag, kind)]) for kind in _LEDGERS) for tag in ("old", "new"))) for sha in shas]
 
 
 def _meta(raw: str) -> tuple[str, str, list[tuple[str, str]]]:
@@ -214,8 +223,8 @@ async def classify_commit(memory_path: Path, commit: str) -> dict | None:
             specs: dict[str, str] = {}
             for eid in slow:
                 for tag, rev in (("old", f"{commit}^"), ("new", commit)):
-                    specs[f"{tag}_md:{eid}"] = f"{rev}:entities/{eid}.md"
-                    specs[f"{tag}_ledger:{eid}"] = f"{rev}:entities/{eid}.claims.jsonl"
+                    for kind, rel in _files(eid):
+                        specs[f"{tag}_{kind}:{eid}"] = f"{rev}:{rel}"
             got = await _blobs(memory_path, list(specs.values()))
             await asyncio.to_thread(_slow_verdicts, slow, specs, got, pages)
     triggers = _triggers(body)
@@ -247,7 +256,7 @@ def _slow_verdicts(slow: list[str], specs: dict[str, str], got: dict, pages: dic
         try:
             verdict = page_change.classify(
                 got.get(specs[f"old_md:{eid}"]), got.get(specs[f"new_md:{eid}"]),
-                got.get(specs[f"old_ledger:{eid}"]), got.get(specs[f"new_ledger:{eid}"]))
+                *(tuple(got.get(specs[f"{tag}_{kind}:{eid}"]) for kind in _LEDGERS) for tag in ("old", "new")))
         except Exception:  # noqa: BLE001 - a page that will not read is a change to look at, never hidden
             verdict = page_change.Verdict(page_change.SUBSTANCE)
         pages[eid] = (verdict.kind, *(verdict.status or (None, None)))

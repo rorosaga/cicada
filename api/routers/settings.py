@@ -11,10 +11,12 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from api.config import Settings, get_settings
 from api.models.schemas import (
-    AgentFolderAdd, AgentFolderChange, AgentFolderRemove, AgentFoldersResponse, OwnerSettingsResponse, OwnerUpdateRequest,
-    PageEditorsResponse, PageEditorsUpdate,
+    AgentFolderAdd, AgentFolderChange, AgentFolderRemove, AgentFoldersResponse, OutboundResponse, OutboundUpdate,
+    OwnerSettingsResponse, OwnerUpdateRequest, PageEditorsResponse, PageEditorsUpdate, TrainingRecordStatus,
+    TrainingRecordUpdate,
 )
-from api.services import agent_folders, auth, git_service, owner_identity, page_editors, write_admission
+from api.services import (agent_folders, auth, git_service, outbound, owner_identity, page_editors, training_record,
+                          write_admission)
 from api.services.sleep_refusal import SleepWriting
 
 router = APIRouter(prefix="/settings")
@@ -89,6 +91,26 @@ async def put_editors(update: PageEditorsUpdate) -> PageEditorsResponse:
         raise HTTPException(400, str(exc)) from exc
 
 
+# --- what Cicada asks public services for on its own, and the person's Off for each -------------------------------------
+
+
+@router.get("/outbound", response_model=OutboundResponse)
+def get_outbound() -> OutboundResponse:
+    """Each switch as its own gate reads it now (``outbound``), the usage ledger's included. Ids and booleans only."""
+    return OutboundResponse(switches=[vars(s) for s in outbound.states()])
+
+
+@router.put("/outbound", response_model=OutboundResponse)
+def put_outbound(update: OutboundUpdate) -> OutboundResponse:
+    """A patch ``{switches: {id: bool}}``, one or all in one write to ``$CICADA_HOME/outbound.json``, nothing in the
+    bank. True for the next thing any part of Cicada would ask. Only the app's Settings calls this; no MCP tool or
+    agent-shell command can."""
+    try:
+        return OutboundResponse(switches=[vars(s) for s in outbound.update(update.switches)])
+    except outbound.OutboundError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 # --- ruling 84 (2026-11-26): the folders Cicada's own agent may read — the rule proposes, the person disposes -----------
 
 
@@ -128,3 +150,22 @@ async def remove_agent_folder(req: AgentFolderRemove, settings: Settings = Depen
         return AgentFoldersResponse(folders=await asyncio.to_thread(agent_folders.remove, settings.memory_path, req.folder))
     except agent_folders.FoldersError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
+
+
+@router.get("/training-record", response_model=TrainingRecordStatus)
+async def get_training_record() -> TrainingRecordStatus:
+    """Is what Cicada asks its models kept on this computer, and how much is there (ruling 115, ``training_record``). Counts
+    only: no route answers a record. The server's own token alone, like the two below (``auth.MASTER_ONLY_PREFIXES``)."""
+    return TrainingRecordStatus(**await asyncio.to_thread(training_record.status))
+
+
+@router.put("/training-record", response_model=TrainingRecordStatus)
+async def put_training_record(change: TrainingRecordUpdate) -> TrainingRecordStatus:
+    """The person's switch, from the next call on. Turning it off keeps what is there."""
+    return TrainingRecordStatus(**await asyncio.to_thread(training_record.turn_on if change.on else training_record.turn_off))
+
+
+@router.delete("/training-record", response_model=TrainingRecordStatus)
+async def delete_training_record() -> TrainingRecordStatus:
+    """Turn it off and delete every record, with the key that opens them."""
+    return TrainingRecordStatus(**await asyncio.to_thread(training_record.wipe))

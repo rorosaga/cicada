@@ -509,6 +509,21 @@ def take(memory_path: Path, name: str) -> tuple[PendingEntity | None, bool]:
         return None, False
 
 
+def amend_held(memory_path: Path, claim_ids: Iterable[str], change: Callable[[dict], bool]) -> int:
+    """``change`` edits the stored dict of each held claim named, in place, and says whether it did (`replaced_relations`,
+    G289: a held fact the person said was replaced is closed where it waits, and reopened by the Undo). One read, and one
+    write only when one changed. Returns how many changed."""
+    wanted = set(claim_ids)
+    if not wanted:
+        return 0
+    with _LOCK:
+        entries = load(memory_path)
+        n = sum(1 for line in entries for data in line.held_claims if data.get("id") in wanted and change(data))
+        if n:
+            save(memory_path, entries)
+        return n
+
+
 def hold(
     memory_path: Path, offers: dict[str, list[Claim]], *, cap: int = MAX_HELD_CLAIMS,
 ) -> dict[str, HoldOutcome]:

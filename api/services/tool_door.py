@@ -105,7 +105,7 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
         c, a.get("what"), a.get("when"), a.get("quote"), a.get("repeat"), a.get("held_by"), a.get("close"),
         a.get("outcome"), a.get("move"), every=a.get("every"), until=a.get("until"), count=a.get("count"),
         anchor=a.get("anchor"), ends_on_done=a.get("ends_on_done"), at=a.get("at"),
-        before=a.get("before")),
+        before=a.get("before"), about=a.get("about")),
     "cicada_backlog": lambda c, a: mcp_tools.backlog(c, _s(a, "project"), a.get("status"), a.get("item")),
     "cicada_add_backlog_item": lambda c, a: mcp_tools.add_backlog_item(
         c, _s(a, "project"), _s(a, "title"), _s(a, "description"), a.get("triage"), a.get("paid")),
@@ -178,7 +178,8 @@ DISPATCH: dict[str, Callable[[mcp_tools.ToolContext, dict], str]] = {
                                                                                a.get("reached_end")),
     "cicada_record_youtube_list": lambda c, a: mcp_tools.record_youtube_list(c, _s(a, "list"), _s(a, "outcome"),
                                                                              a.get("videos"), a.get("via"),
-                                                                             a.get("playlist_names")),
+                                                                             a.get("playlist_names"), a.get("playlist"),
+                                                                             a.get("reached_end")),
     "cicada_reading_queue": lambda c, a: mcp_tools.reading_queue(c, a.get("limit"), a.get("unattended")),
     "cicada_record_read": lambda c, a: mcp_tools.record_read(
         c, _s(a, "url"), _s(a, "outcome"), a.get("summary"), a.get("excerpts"), a.get("via"), a.get("note"),

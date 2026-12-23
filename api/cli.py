@@ -984,6 +984,20 @@ def _quiet(enabled: bool):
             os.close(devnull)
 
 
+#: Commands whose text is a stored page, a conversation or an agent's instructions: printed as it is, days included.
+_AS_STORED = frozenset({"get", "continue", "handshake", "commands", "skill show"})
+
+
+def _spoken(text: str, command: str | None, stream) -> str:
+    """``text`` with its dates as a person says them, only on a terminal: a pipe, a file and ``--json`` get the exact
+    days a script or an agent reads (owner 2026-12-22)."""
+    if not text or command in _AS_STORED or not getattr(stream, "isatty", lambda: False)():
+        return text
+    from api.services import day_words
+
+    return day_words.for_terminal(text)
+
+
 def _emit(as_json: bool, *, command, ok, code, bank, data, text, warnings) -> None:
     if as_json:
         sys.stdout.write(json.dumps({"schema": SCHEMA, "command": command, "ok": ok, "code": code, "bank": bank,
@@ -993,11 +1007,11 @@ def _emit(as_json: bool, *, command, ok, code, bank, data, text, warnings) -> No
         return
     if ok:
         if text:
-            sys.stdout.write(text.rstrip("\n") + "\n")
+            sys.stdout.write(_spoken(text, command, sys.stdout).rstrip("\n") + "\n")
         for w in warnings:
             sys.stderr.write(f"cicada: warning: {w}\n")
     else:
-        sys.stderr.write(f"cicada: {text}\n")
+        sys.stderr.write(f"cicada: {_spoken(text, command, sys.stderr)}\n")
         for w in warnings:
             sys.stderr.write(f"cicada: warning: {w}\n")
 

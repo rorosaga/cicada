@@ -14,7 +14,7 @@ the reason is read from three places, all deterministic and all already in the b
   episode — read through closed keyword families (English and Spanish), so "love how every page looks" means the
   design, across the site, and "their docs are great" names the docs page.
 * **What they said about it in conversations** — the current claims on the saved page whose evidence is the person's
-  own turn (``evidence.kind == "user"``) or that are ``user_stated``, read through the same families.
+  own turn (``evidence.whose_now``) or that are ``user_stated``, read through the same families.
 * **One ask on the link** (looks v2, 2026-10-15) — the queue row's ``asked``: ``look`` is the person's "Save its look"
   click (or a trusted agent they asked), a design reason whose landing picture becomes a Look even when the look has
   not changed since the last visit (``save_look``).
@@ -172,7 +172,7 @@ def focus_terms(texts: list[str]) -> list[str]:
 def said_in_conversations(memory_path: Path, entity_id: str) -> list[str]:
     """The person's own words about a saved page from their conversations: the current claims on its page whose
     evidence is the person's turn, or that the person stated. Read-only; [] when the page has none or is unreadable."""
-    from api.services import claims, markdown_parser
+    from api.services import claims, evidence, markdown_parser
 
     if not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,120}", str(entity_id or "")):
         return []
@@ -189,7 +189,8 @@ def said_in_conversations(memory_path: Path, entity_id: str) -> list[str]:
         # Current beliefs only, and never an event (a dated happening says what was done, not why it was saved).
         if claims.is_event(claim) or not claims.is_current(claim):
             continue
-        persons = claim.source_trust == "user_stated" or any(e.kind == "user" for e in claim.evidence or [])
+        persons = claim.source_trust == "user_stated" or any(
+            evidence.whose_now(memory_path, e) == "user" for e in claim.evidence or [])
         if persons and str(claim.text or "").strip():
             out.append(" ".join(str(claim.text).split())[:400])
     return out[:MAX_SAID]

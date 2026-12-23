@@ -346,7 +346,7 @@ struct CitationSourceRow: View {
                                                  correspondent: d.correspondent))
         who.foregroundColor = CicadaTheme.textSecondary
         guard let title = d.title, !title.isEmpty else { return who }
-        var rest = AttributedString(" · \(title)")
+        var rest = AttributedString(" · \(DayWords.inText(title))")
         rest.foregroundColor = CicadaTheme.textPrimary
         return who + rest
     }

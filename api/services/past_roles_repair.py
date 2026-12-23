@@ -47,6 +47,7 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
+from api.services import page_ledgers
 from api.services import (claim_recovery, decay_policy, evidence, git_service, markdown_parser, page_lock, predicates,
                           write_admission)
 from api.services.claim_reconciler import ended_since, is_human, open_, same_object
@@ -324,11 +325,11 @@ def _apply_locked(bank: Path, plan: Plan, today: date) -> ApplyResult:
         by_page.setdefault(item.page, []).append(item)
     if not by_page:
         return result
-    dirty = git_service.dirty_paths_sync(bank, *by_page, *(_ledger_rel(p) for p in by_page))
+    dirty = git_service.dirty_paths_sync(bank, *by_page, *(r for p in by_page for r in page_ledgers.rels(p)))
     written: dict[str, tuple[int, int]] = {}
     try:
         for rel, items in sorted(by_page.items()):
-            if rel in dirty or _ledger_rel(rel) in dirty:
+            if rel in dirty or any(r in dirty for r in page_ledgers.rels(rel)):
                 result.skipped_dirty.append(rel)
                 continue
             path = bank / rel

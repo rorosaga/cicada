@@ -6,8 +6,8 @@ How a version of Cicada gets from `dev` to a tester's Mac (G182). Plan and rulin
 **Two channels.** `dev` is the developer channel: the owner's Mac follows it through `scripts/dev/auto-update.sh`, and
 every build from a checkout (`make dev`, `make install-app`) is a *developer build* that never updates itself. `main`
 holds only releases (TODO ruling 19): **a release is a pull request from `dev` to `main`, and merging it is the
-release.** CI then tags `vX.Y.Z` at the merge commit, builds, verifies and publishes the GitHub Release. Nobody tags by
-hand. Installed release apps update themselves from it.
+release.** CI then builds and verifies it, waits for the owner's approval, tags `vX.Y.Z` at the merge commit and
+publishes the GitHub Release. Nobody tags by hand. Installed release apps update themselves from it.
 
 **`VERSION` is the one version.** It is plain semver (`0.4.0`), and everything that stamps a version must equal it:
 `api/pyproject.toml`, uv.lock's `cicada-api` entry, the Homebrew formula's tag (`Formula/cicada.rb`'s
@@ -45,7 +45,16 @@ CI, the release PR check and `make release` all ask it — and any disagreement 
 4. **Merge it with *Create a merge commit*.** That is the release. (A squash or rebase would give `main` commits `dev`
    does not have, and the next release PR would carry them back.)
 5. **Watch CI:** `gh run watch $(gh run list --workflow=release.yml -L1 --json databaseId -q '.[0].databaseId')`.
-   About 10 minutes, plus Apple's notary wait. Then check what a visitor gets: once the website's button is live, push
+   About 10 minutes, plus Apple's notary wait.
+6. **Approve the release.** This is the owner's step, with one exception (2026-12-21): when the owner explicitly tells
+   an agent to release, that agent may approve that one release's deployment itself. Without that instruction no agent
+   approves; it asks the owner. When the build is green the run stops at *publish*,
+   "Waiting for review": open the run (Actions → Release; GitHub also sends a notification) → **Review deployments** →
+   tick `release` → **Approve and deploy**. Nothing is public before that; *publish* then takes about a minute.
+   **Reject** fails the run and publishes nothing. **If nobody answers,** the version stays unpublished and testers keep
+   the one they have; GitHub fails the job after 30 days. Approve within 14 days, though: the built files are kept that
+   long, and after it *publish* has nothing to download, so use *Re-run all jobs*, which builds again and asks again.
+7. **After it is public,** check what a visitor gets: once the website's button is live, push
    any commit to `ci/published-check`; the same first-launch workflow downloads the build through the website's own
    link (it must be the latest release's zip), checks Gatekeeper, opens it, and has an older signed build's own
    checker find the release on GitHub and download it. Then send testers the install line (next section). Installed apps pick the release up within six
@@ -69,12 +78,15 @@ step below keeps that safe.
    `/healthz` must report `VERSION` too) → zip → Ed25519 signature (checked against the committed public key) →
    `latest.json` (checked against `VERSION`) → `Cicada-macos-arm64.zip`, the same bytes under a name that never
    changes. Beside it, the **DMG** people download from the website (`scripts/release/make-dmg.sh`, from 0.9.2):
-   the stapled app and a link to `/Applications` over a background picture of the bookworm's room, built with
+   the stapled app and a link to `/Applications` over a background picture (the website's green light behind Cicada), built with
    dmgbuild (pinned by hash in `scripts/release/dmg/requirements.lock`, run in a throwaway venv; it writes the window's
    layout into `.DS_Store` itself, so no Finder scripting and no prompt), signed with the same identity, notarized and
    stapled on its own (`notarize.sh` takes a `.dmg`), as `Cicada-X.Y.Z.dmg` and `Cicada-macos-arm64.dmg`. The zip stays
    the updater's and the cask's file. Uploaded as a run artifact.
-3. **Publish** (ubuntu, the only job with write access; `scripts/release/publish.sh`): judges `VERSION` again against
+3. **Publish** (ubuntu, the only job with write access; `scripts/release/publish.sh`): first waits for the owner's
+   approval. The job names the GitHub environment `release`, whose settings hold the gate: required reviewer `rorosaga`,
+   *Prevent self-review* off (releases are merged from the same account), deployments from `main` only. The environment
+   holds no secrets, and the job uses only the run's own token. Plan, build and every dry run never enter it. Then it judges `VERSION` again against
    the live tags (a re-run reuses the plan job's answer, and a newer release may exist by then), and checks that its
    commit is still **main's tip** — only the commit at main's tip may publish. Then it creates the GitHub Release as a
    **draft** at the merged commit, titled `Cicada X.Y.Z`, and owns it by the id GitHub returns (never by looking it up
@@ -84,7 +96,7 @@ step below keeps that safe.
    draft back (tag, target, every asset's name and size), checks main's tip once more, and only then publishes it,
    spelling out the tag and the commit — which is when GitHub creates the tag. Finally the release must read back
    public under `vX.Y.Z`, and the repo's real `vX.Y.Z` tag must point at the merged commit.
-   A run whose commit was superseded on `main` publishes nothing, deletes only the draft it made, and ends green
+   A run whose commit was superseded on `main`, while it waited for approval too, publishes nothing, deletes only the draft it made, and ends green
    ("superseded by <sha> — that run releases main").
 
 **Only the newest release merge ships.** If two release merges land on `main` before the first one publishes, the
@@ -99,7 +111,7 @@ either.
 **The other install lines follow the release with no edit either (G181).** `scripts/install-server.sh` (Linux,
 `curl … | bash`) installs the newest `vX.Y.Z` tag, and the tap (`brew tap rorosaga/cicada
 https://github.com/rorosaga/cicada`) reads `Formula/cicada.rb` from `main`, whose tag the bump stamped. Between the
-merge and CI publishing the tag (~10 minutes) `brew install rorosaga/cicada/cicada` cannot fetch it yet. The website's own
+merge and the approved publish `brew install rorosaga/cicada/cicada` cannot fetch it yet, so approve soon after the build. The website's own
 `install.sh` (a separate repo) should hand off by platform: on macOS to
 `https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh`, on Linux to
 `https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-server.sh` — never to a copy of either.
@@ -134,6 +146,29 @@ tags say. `ci/first-launch` then also checks the DMG: Gatekeeper accepts it as a
 (`spctl -t open --context context:primary-signature`), its ticket validates, and mounted it holds the zip's very app
 (notarized) beside the Applications link over its background; `first-launch-evidence` keeps a screenshot of the
 window. To redraw the picture: `uv run --no-project --with pillow==11.3.0 python scripts/release/dmg/make_background.py`.
+Finder always draws icon names black over a picture (a custom background pins the icon view to the light appearance), so
+the picture carries the white names itself; check the mounted window in both modes after changing icon size, text size
+or positions.
+
+## The rules on `dev` and `main`
+
+Two repository rulesets (Settings → Rules → Rulesets), with nobody on their bypass list, the owner included:
+
+| | `dev` | `main` |
+|---|---|---|
+| Force push, deletion | refused | refused |
+| A change arrives by | a pull request, squash-merged | the release pull request, *Create a merge commit* |
+| Approving reviews | none (one account) | none; the approval comes at *publish* |
+| Checks that must be green | `crucial-backend`, `crucial-windows`, `web-ui-windows`, `tailnet-node`, `swift-lint` | the same without `swift-lint`, which runs on pull requests to `dev` only, plus `release-pr` |
+
+Only checks that report on every pull request are required; a skipped job counts as passing. **Never require a job whose
+workflow has a `paths` filter** (`desktop.yml`): where it doesn't start it never reports, and the pull request waits
+forever. **Renaming or removing a required job** needs the ruleset changed with it, or every pull request waits for the
+old name. A pull request opened before a required job existed needs a new push. On the release pull request the `dev`
+checks are the ones `dev`'s own last push ran, so wait for that run. `ci/*` and feature branches have no rules.
+
+**If CI itself is broken** and the fix can't go green: the owner opens the branch's ruleset, sets *Enforcement status* to
+Disabled, merges the fix, and sets it back to Active. No agent does this.
 
 ## What testers run
 
@@ -142,6 +177,10 @@ Apple silicon (M1 or later), macOS 14 or later. In Terminal:
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash
 ```
+
+The script uses only what every Mac has (`plutil` reads the JSON; no `python3` or `git`, which open Apple's install window
+on a Mac without the developer tools), refuses an app Apple has not notarized unless `CICADA_RELEASE_API` names a test
+server, and returns once `~/.cicada/bin/cicada` and the backend answer, so an agent can go on at once.
 
 It finds the latest release, downloads the zip with `curl`, checks its sha256 against `latest.json` and its signature
 with `codesign --verify`, puts Cicada.app in `~/Applications` (or `/Applications`), moves an older copy to the Trash,
@@ -156,11 +195,11 @@ System Settings → Privacy & Security → Open Anyway.)
 **Where things live on a tester's Mac:** the app in `~/Applications/Cicada.app`; memory in `~/cicada/memory`; Cicada's
 own files in `~/.cicada` (the launchers in `~/.cicada/bin`, logs in `~/.cicada/logs` — `backend.log`, `update.log` —,
 the bytecode cache in `cache/pycache`, the optional larger search model's runtime in `extras/` and weights in
-`models/`, and the updater's one-shot notes `update-failed.json` / `update-deferred.json`). Agents and hooks run `~/.cicada/bin/cicada-*` (and agents with a shell, `~/.cicada/bin/cicada`, G180), which the app re-points at
+`models/`, the updater's one-shot notes `update-failed.json` / `update-deferred.json`, and an update still downloading in `updates/`). Agents and hooks run `~/.cicada/bin/cicada-*` (and agents with a shell, `~/.cicada/bin/cicada`, G180), which the app re-points at
 itself each time it opens, so moving or updating the app never breaks them.
 
 **Updates.** A release app checks GitHub's latest release on launch and every six hours while Settings → General →
-*Install updates automatically* is on (the default). It downloads the new zip, verifies its sha256 and its Ed25519
+*Install updates automatically* is on (the default). It downloads the new zip (a dropped download goes on from where it stopped), verifies its sha256 and its Ed25519
 signature against the key built into the app, and installs it when you quit (or at once with *Restart to update*):
 the old copy goes to the Trash, the background service is restarted on the new copy. While Sleep is reading, or the
 backend answers too slowly to say, a quit waits for the next quit and the button says what restarting now costs (at most
@@ -240,6 +279,13 @@ It reads GitHub's own download counts: for each release, the update checks made 
 `latest.json`) and the app downloads (its zips). Nothing new is sent by any app, and no id, address or machine is
 learned. It does not say which version a checking Mac runs, and it counts every fetch, so it is a ceiling, not a head
 count. One running app checks at launch and every six hours.
+
+## Naming a sponsor
+
+A sponsor is named only once they said yes, by GitHub name alone: add their line to
+[`sponsors.txt`](../app/CicadaApp/Sources/CicadaApp/Resources/credits/sponsors.txt) (`app`, `readme` or `app readme`), run
+`python3 scripts/sponsors.py`, and commit both files with no name in the message; it shows with the next release.
+To take a name out, delete its line and run the script again. Git's history keeps an old line: say so when you ask.
 
 ## Where Report a problem sends (owner 2026-10-26)
 

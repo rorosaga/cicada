@@ -73,7 +73,7 @@ enum ChatGroups {
 
     /// The card's second line: how many messages wait and how long ago. Never how many sittings: that is how the chat
     /// is stored, not something the person reads (owner 2026-11-23).
-    static func meta(_ group: ChatGroup, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> [String] {
+    static func meta(_ group: ChatGroup, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> [String] {
         var parts: [String] = []
         if group.messages > 0 { parts.append(Copy.chatMessages(group.messages, locale: locale)) }
         if let latest = group.latest, let date = parseEpisodeTimestamp(latest) {

@@ -73,6 +73,13 @@ test_server_readers.py::test_with_the_switch_a_scheduled_run_uses_the_claude_pla
 test_server_readers.py::test_the_switch_is_stored_beside_the_reading_options_and_reads_off_when_corrupt
 test_sleep_scheduled_drain.py::test_a_scheduled_drain_reads_every_batch_but_never_selects_a_plan
 
+## What Sleep read is never lost: a failed step is owed, said, and written once by the next run (G286)
+test_facts_owed.py::test_a_failed_fact_step_is_said_and_paid_by_the_next_run_once
+test_facts_owed.py::test_one_page_that_cannot_be_written_is_owed_alone
+test_facts_owed.py::test_a_disk_that_cannot_keep_the_promise_stops_the_batch_before_it_writes
+test_facts_owed.py::test_a_failed_commit_loses_nothing_and_the_next_run_commits_it
+test_facts_owed.py::test_a_run_killed_in_the_fact_step_is_finished_by_the_next
+
 ## Ruling 62: a save with no reason is indexed with no engine, found, and read once when the person talks about it
 test_lean_pass.py::test_a_first_run_commits_alone_with_no_engine_and_no_model_ever_sees_a_save
 test_lean_pass.py::test_a_batch_wakes_what_its_conversation_named_and_the_next_run_reads_it
@@ -127,6 +134,11 @@ test_plan_first_inbox.py::test_the_sweep_settles_each_with_a_citation_one_commit
 test_fading_close.py::test_a_persons_check_closes_after_30_days_with_the_page_as_it_is_and_undo_brings_it_back
 test_fading_close.py::test_a_closed_check_is_asked_again_only_when_the_page_fades_further_or_after_a_new_mention
 test_fading_close.py::test_a_name_said_lately_asked_lately_a_relations_name_or_an_unsaid_label_is_never_dropped
+test_silence_close.py::test_the_persons_own_words_beat_silence
+test_silence_close.py::test_the_first_run_waits_for_a_go_where_old_questions_were_already_open
+test_silence_close.py::test_a_conflict_keeps_the_value_said_last_marked_unsure_and_undo_holds
+test_silence_close.py::test_only_the_person_saying_it_again_since_clears_the_mark
+test_whose_words.py::test_a_value_silence_kept_is_confirmed_by_the_persons_words_as_they_read_now
 
 ## Temporal decay: evergreen never decays or is proposed; a mention never lowers; age counts from when it was said
 test_decay_policy.py::test_agent_producible_set_excludes_evergreen
@@ -164,6 +176,12 @@ test_claim_recovery.py::test_every_reopen_in_the_code_consults_the_recovered_his
 ## A page's claims ledger: a write never drops a ledger line; git commits and restores a page with its ledger
 test_hub_pages.py::test_a_write_from_the_page_alone_never_drops_a_ledger_line
 test_hub_pages.py::test_a_commit_naming_the_page_takes_its_ledger_and_a_checkout_puts_it_back
+
+## A page's facts ledger: no fact lost, doubled or moved before the person runs it; one list of a page's files (G290)
+test_facts_ledger.py::test_a_long_list_splits_and_reads_back_whole_in_order_with_its_sources
+test_facts_ledger.py::test_a_writer_that_read_the_page_alone_never_drops_an_older_fact
+test_facts_ledger.py::test_an_existing_memory_moves_nothing_until_the_person_runs_it
+test_facts_ledger.py::test_every_module_that_names_the_claims_ledger_file_is_known
 
 ## The telemetry ledger is ids and enums only, never text
 test_cycle_usage.py::test_the_llm_call_ledger_row_stays_ids_enums_and_numbers
@@ -414,8 +432,31 @@ test_reminders.py::test_held_by_an_assistant_is_never_alerted_by_cicada
 test_reminders.py::test_the_reminders_scope_alone_reaches_todays_list_and_nothing_else
 test_reminders.py::test_a_due_reminder_gets_one_line_in_its_own_harness_once_per_occurrence
 
+## Ruling 98: every file that can hold a conversation says what a deletion does with it; none keeps a trace (G255)
+test_forget_reach.py::test_every_file_a_memory_holds_says_what_a_deletion_does_with_it
+test_forget_reach.py::test_every_file_marked_forget_has_a_rule_and_no_other_does
+test_forget_reach.py::test_every_store_of_cicadas_own_says_what_an_emptying_does_with_it
+test_forget_reach.py::test_forget_then_empty_leaves_no_trace_in_any_file_version_or_store
+
+## Two people who share a surname are never one person, whatever a model says (G209)
+test_given_names.py::test_a_judge_that_always_says_same_never_joins_two_relatives
+
 ## Backups: only the backup computer changes a version; a hard delete reaches every one (G282)
 test_backup.py::test_the_home_has_no_route_that_changes_or_removes_a_version
 test_backup.py::test_a_rewritten_or_emptied_home_arrives_as_one_more_version_and_old_ones_stay_whole
 test_backup.py::test_an_emptying_reaches_every_version_through_its_commit_map
 test_backup.py::test_a_device_token_may_not_choose_the_backup_or_restore_but_the_backup_computer_may_report
+
+## Rulings: every one has its row in the index (docs/goals/TODO.md)
+test_rulings_index.py
+
+## Sponsors: named only in the one file, in its format, and the README agrees (G268)
+test_sponsors.py
+
+## Docs a worker is told to read stay short enough to read, and their links resolve (G287)
+test_area_docs.py
+
+## A fact closes another only when the person's words say it changed, on yes answers alone, undoably (G289)
+test_replaced_relations.py::test_a_change_said_closes_the_old_line_keeps_the_rest_and_deletes_nothing
+test_replaced_relations.py::test_only_mentioned_said_by_the_assistant_pasted_or_refused_once_both_stay
+test_replaced_relations.py::test_the_undo_reopens_it_and_sleep_never_closes_it_again

@@ -175,7 +175,7 @@ final class SayItOnceTests: XCTestCase {
         XCTAssertEqual(older.first?.hasPrefix("Last said "), true)
         XCTAssertFalse(older.first?.contains("ago") ?? true, "older: the day alone")
         XCTAssertEqual(Copy.Inbox.Review.lastSaid(day: nil, age: "today"), "Last said today")
-        XCTAssertEqual(Copy.People.knownSinceValue("Oct 18", days: 1), "Oct 18")
-        XCTAssertEqual(Copy.People.knownSinceValue("Oct 1", days: 20), "Oct 1 · 2 weeks")
+        XCTAssertEqual(Copy.People.knownSinceValue("Oct 18th", days: 1), "Oct 18th")
+        XCTAssertEqual(Copy.People.knownSinceValue("Oct 1st", days: 20), "Oct 1st · 2 weeks")
     }
 }

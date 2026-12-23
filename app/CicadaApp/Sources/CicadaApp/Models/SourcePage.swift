@@ -108,7 +108,7 @@ enum SourcePageStatus: Equatable {
 
     /// What follows the word on the same line — never a sentence about the source (DR-38): the last item's day, the
     /// run's own progress, or the one action. Off says only what it still holds (the settings below hold the switch).
-    func detail(today: ISODay, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String? {
+    func detail(today: ISODay, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String? {
         switch self {
         case .checked(let check):
             let checked = Copy.SourcePage.checked(SourceCatalog.ago(check.at, now: now, locale: locale))
@@ -143,7 +143,7 @@ enum SourcePageStatus: Equatable {
         }
     }
 
-    /// #561 review — the backend dates by the UTC day (and caps there), so west of UTC in the evening the newest
+    /// #561 review — a backend from before 2026-12-23 dates by the UTC day, so west of UTC in the evening the newest
     /// item's day is already "tomorrow" on the server. Something that came in is never ahead of the person's own today:
     /// the line clamps to the local day, so it reads "last item today", never "Tomorrow".
     static func cameIn(_ day: ISODay, today: ISODay) -> ISODay { min(day, today) }
@@ -155,7 +155,7 @@ enum SourcePageStatus: Equatable {
     }
 
     /// The line spoken and shown: "Connected · last item today".
-    func line(today: ISODay, now: Date = Date(), locale: Locale = .autoupdatingCurrent) -> String {
+    func line(today: ISODay, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent) -> String {
         [word, detail(today: today, now: now, locale: locale)].compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -212,12 +212,6 @@ enum SourceItemsRules {
     static func byMonth(_ items: [ChannelItem], today: ISODay,
                         locale: Locale = .autoupdatingCurrent) -> [(title: String?, items: [ChannelItem])] {
         var groups: [(key: String?, title: String?, items: [ChannelItem])] = []
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? .current
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
         for item in items {
             let day = ISODay(item.day)
             let key = day.map { "\($0.civil.year)-\($0.civil.month)" }
@@ -225,10 +219,9 @@ enum SourceItemsRules {
                 groups[groups.count - 1].items.append(item)
                 continue
             }
-            var title: String?
-            if let day {
-                formatter.setLocalizedDateFormatFromTemplate(day.civil.year == today.civil.year ? "LLLL" : "LLLL yyyy")
-                title = formatter.string(from: day.date(in: calendar))
+            let title = day.map {
+                $0.civil.year == today.civil.year ? RelativeDay.fullMonth($0, locale: locale)
+                                                  : RelativeDay.fullMonthYear($0, locale: locale)
             }
             groups.append((key, title, [item]))
         }

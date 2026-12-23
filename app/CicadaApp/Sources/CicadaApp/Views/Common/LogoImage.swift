@@ -26,7 +26,9 @@ struct LogoImage: View {
     let source: Source
     var size: CGFloat = 28
 
-    @Environment(Store.self) private var store
+    /// Optional: a notch panel is a window of its own with no store in it, and a mark that ships in the app needs none.
+    /// Required, a sign-in's code typed in the notch ended the app (2026-12-21).
+    @Environment(Store.self) private var store: Store?
     @State private var image: NSImage?
 
     init(name: String, size: CGFloat = 28) {
@@ -53,7 +55,7 @@ struct LogoImage: View {
     }
 
     private var entityImageNow: NSImage? {
-        guard case let .entity(id, _, _, _) = source else { return nil }
+        guard case let .entity(id, _, _, _) = source, let store else { return nil }
         return LogoStore.cachedImage(entityId: id, bank: store.bank)
     }
 
@@ -65,7 +67,7 @@ struct LogoImage: View {
         // bare name repaints nothing — the `.task` never re-runs and the
         // previous theme's `NSImage` stays on screen.
         case let .bundled(name): "bundled:\(Self.resolvedName(for: name) ?? name)"
-        case let .entity(id, _, _, _): "entity:\(id):\(store.bank)"
+        case let .entity(id, _, _, _): "entity:\(id):\(store?.bank ?? "")"
         }
     }
 
@@ -119,6 +121,7 @@ struct LogoImage: View {
         case let .bundled(name):
             image = await Self.bundledImage(for: name)
         case let .entity(id, _, _, _):
+            guard let store else { return }
             image = await LogoStore.shared.image(entityId: id, bank: store.bank)
         }
     }
@@ -254,11 +257,9 @@ struct LogoImage: View {
     // MARK: - Platform tile (Task 13)
 
     /// Linear-style "Connected accounts" tile: a rounded-square card with a
-    /// subtle background and a hairline border, the brand mark centered, inset
-    /// and clipped to the card's curvature so a full-bleed source PNG
-    /// (`hermes` is the one full-bleed plate; R-AG8 retired the two Claude
-    /// rasters) and a transparent-cornered one (Instagram, Reddit, …) read the
-    /// same. Radius scales proportionally with `size` (8pt
+    /// subtle background and a hairline border, the brand mark on it as `MarkOnTile`
+    /// decides: an app icon that is a tile already fills the card, any other mark is
+    /// centered with its margin. Radius scales proportionally with `size` (8pt
     /// at the reference 40pt).
     ///
     /// Missing-logo fallback is `systemFallback` — the tile's OWN existing SF
@@ -301,28 +302,8 @@ private struct PlatformTile: View {
         ZStack {
             CicadaTheme.shape(cornerRadius)
                 .fill(CicadaTheme.surfaceElevated)
-            CicadaTheme.shape(cornerRadius)
-                .stroke(CicadaTheme.border, lineWidth: 1)
-            if let bundleId, let icon = InstalledAppIcon.image(bundleId: bundleId, size: markSize) {
-                Image(nsImage: icon)
-                    .resizable().interpolation(.high).scaledToFit()
-                    .frame(width: markSize, height: markSize)
-            } else if LogoImage.exists(name: name) {
-                // The clip stays, at the CARD's own curvature scaled to the
-                // mark (`cornerRadius * markSize / size` — a constant 0.2 of
-                // whatever it is drawn at). R-L5 dropped it on a premise that
-                // measurement disproved: `hermes` is a black plate with only a
-                // 1-px feathered edge (corner 0.02, 0.91 one pixel in) and drew
-                // hard corners inside a rounded card. `hermes` is the one
-                // full-bleed plate; R-AG8 retired the two opaque Claude
-                // rasters (Claude Code is now the plain `claude.png`). The
-                // radius is the card's own ratio so the mark and the card curve
-                // alike, and it is a no-op for every mark whose corners are
-                // already transparent — which is why it costs nothing to apply
-                // unconditionally rather than maintaining a list of which
-                // rasters are opaque.
-                LogoImage(name: name, size: markSize)
-                    .clipShape(CicadaTheme.shape(cornerRadius * (markSize / size)))
+            if let picture = MarkPicture.mark(bundleId: bundleId, logo: name, tile: size) {
+                MarkOnTile(picture: picture, tile: size, radius: cornerRadius, mark: markSize)
             } else {
                 Image(systemName: systemFallback)
                     .font(CicadaTheme.font(size: size * 0.42, weight: .medium))
@@ -330,6 +311,8 @@ private struct PlatformTile: View {
             }
         }
         .frame(width: size, height: size)
+        // Over the mark: one that fills the tile would hide a ring drawn under it.
+        .overlay(CicadaTheme.shape(cornerRadius).stroke(CicadaTheme.border, lineWidth: 1))
         .accessibilityHidden(true)
     }
 }

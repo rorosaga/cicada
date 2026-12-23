@@ -136,7 +136,7 @@ struct MeetingRow: View {
                     .foregroundStyle(CicadaTheme.textTertiary)
                     .frame(width: CicadaTheme.scaled(24))
                     .accessibilityHidden(true)
-                Text(item.title)
+                Text(DayWords.inText(item.title))
                     .font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(1)
@@ -171,17 +171,10 @@ enum MeetingRowText {
         let length = SourceBrowserText.duration(item.durationS)
         guard let day = ISODay(item.day) else { return (length ?? "", length ?? "") }
         let date = day.date(in: calendar)
-        let short = DateFormatter()
-        short.locale = locale
-        short.calendar = calendar
-        short.timeZone = calendar.timeZone
-        short.setLocalizedDateFormatFromTemplate("EEEMMMd")
-        let full = DateFormatter()
-        full.locale = locale
-        full.calendar = calendar
-        full.timeZone = calendar.timeZone
-        full.dateStyle = .full
-        return ([short.string(from: date), length].compactMap { $0 }.joined(separator: " · "),
-                [full.string(from: date), length].compactMap { $0 }.joined(separator: " · "))
+        func words(_ length: DayWords.Length) -> String {
+            DayWords.day(date, length, locale: locale, timeZone: calendar.timeZone)
+        }
+        return ([words(.weekday), length].compactMap { $0 }.joined(separator: " · "),
+                [words(.full), length].compactMap { $0 }.joined(separator: " · "))
     }
 }

@@ -649,10 +649,14 @@ struct MediaBlock: Codable, Equatable {
     /// plays or shows and draws its words by, and the item's own date. nil for every other media page.
     var fileId: String?
     var recordedAt: String?
+    /// G245 — the site's own folders the save is in, the day it was posted, and the day it was saved when that is known.
+    var folders: [String] = []
+    var posted: String?
+    var savedDay: String?
 
     enum CodingKeys: String, CodingKey {
         case url, mediaType, site, channel, thumbnail, preview, savedAt, urlHash
-        case provider, durationS, kind, fileId, recordedAt
+        case provider, durationS, kind, fileId, recordedAt, folders, posted, savedDay
     }
 
     init(
@@ -696,6 +700,9 @@ struct MediaBlock: Codable, Equatable {
         kind = try c.decodeIfPresent(String.self, forKey: .kind)
         fileId = try? c.decodeIfPresent(String.self, forKey: .fileId)
         recordedAt = try? c.decodeIfPresent(String.self, forKey: .recordedAt)
+        folders = (try? c.decodeIfPresent([String].self, forKey: .folders)) ?? []
+        posted = try? c.decodeIfPresent(String.self, forKey: .posted)
+        savedDay = try? c.decodeIfPresent(String.self, forKey: .savedDay)
     }
 
     var isPaper: Bool { kind == "paper" }
@@ -746,6 +753,12 @@ struct EntityDecay: Codable, Equatable {
 }
 
 /// F4 — `GET /entities/{id}/raw`.
+/// `GET /entities/{id}/facts/older`: a part of the facts a very long page keeps beside it, newest first (G290).
+struct OlderFacts: Decodable, Equatable {
+    var total: Int
+    var facts: [String]
+}
+
 struct EntityRaw: Decodable {
     let id: String
     let rawMarkdown: String
@@ -778,6 +791,8 @@ struct Entity: Identifiable, Codable {
     /// F4 — the server left `rawMarkdown` out because the page is larger than its inline bound (an owner-sized page:
     /// ~2.6 MB, nearly all claims fence). A full page either way; never a graph stub.
     var rawOmitted: Bool = false
+    /// How many older facts a very long page keeps beside it (G290); `GET /entities/{id}/facts/older` serves them.
+    var olderFacts: Int = 0
 
     /// The graph node's preview, not the page: no verbatim file and none withheld.
     var isStub: Bool { rawMarkdown.isEmpty && !rawOmitted }
@@ -866,7 +881,7 @@ struct Entity: Identifiable, Codable {
     enum CodingKeys: String, CodingKey {
         case id, name, type, status, confidence, created, lastReferenced
         case decayRate, decayClass, decay, sourceEpisodes, tags, related, version
-        case markdownContent, rawMarkdown, rawOmitted, path, media, history, historyTruncated, isOwner
+        case markdownContent, rawMarkdown, rawOmitted, olderFacts, path, media, history, historyTruncated, isOwner
         case pictureURL = "picture", pictureSource, pictureInputs, quiet, relevance, blocks
         case qualifier, displayName
     }
@@ -892,6 +907,7 @@ struct Entity: Identifiable, Codable {
         markdownContent = try c.decodeIfPresent(String.self, forKey: .markdownContent) ?? ""
         rawMarkdown = try c.decodeIfPresent(String.self, forKey: .rawMarkdown) ?? ""
         rawOmitted = try c.decodeIfPresent(Bool.self, forKey: .rawOmitted) ?? false
+        olderFacts = try c.decodeIfPresent(Int.self, forKey: .olderFacts) ?? 0
         path = try c.decodeIfPresent(String.self, forKey: .path)
         // Prefer the backend-surfaced `media` block; if absent (older backend
         // that drops the nested block), reconstruct it from the `media:` YAML

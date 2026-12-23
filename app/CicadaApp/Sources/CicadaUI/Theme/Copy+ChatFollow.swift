@@ -55,12 +55,20 @@ extension Copy {
 
         // The WhatsApp and Messages chats Cicada cannot look at yet.
         public static func cannotRead(_ source: String) -> String { "Waiting: Cicada can't read \(source) on this Mac yet" }
+        // A followed chat that sends nothing says why (21 Dec 2026).
+        public static func chatNotFound(_ source: String) -> String { "Cicada can't find this chat in \(source) on this Mac" }
+        public static func nothingSince(_ day: String, newest: String?, app: String) -> String {
+            guard let newest else { return "\(app) on this Mac has no messages in this chat" }
+            return "Its newest message is from \(newest). Cicada reads from \(day)."
+        }
+        public static let readEarlier = "Read earlier messages"
+        public static let readEarlierHelp = "Read this chat back to its first message on this Mac"
         public static let telegramNotConnected = "Waiting: Telegram isn't connected"
 
         // Allow all.
         public static let allowAllTitle = "Read chats without asking"
-        public static let allowAllHelp = "Dangerous. When a conversation is about someone you message here, Cicada reads that "
-            + "chat without asking you first: two weeks back, then every new message, for a "
+        public static let allowAllHelp = "Dangerous. When a conversation is about someone you messaged here in the last two weeks, Cicada "
+            + "reads that chat without asking you first: two weeks back, then every new message, for a "
             + "week (you can extend it). It reads other people's messages without their having agreed. Each one is listed here, and you "
             + "can stop it any time."
         public static let allowAllOnLine = "On: Cicada reads the chats it would have asked about, and lists them here."
@@ -86,7 +94,7 @@ extension Copy {
             }
         }
         public static let failedTitle = "That didn't go through"
-        public static let failedLine = "The question is still in your Inbox."
+        public static let failedLine = "The question is still in Not sure yet."
         public static let failed = "That didn't go through. Try again."
         public static let working = "Saving your answer…"
         public static let detailsHelp = "What Cicada reads, and for how long"

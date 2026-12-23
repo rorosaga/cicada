@@ -281,7 +281,7 @@ def _persons_own(memory_path: Path, fm: dict) -> bool:
     except Exception:  # noqa: BLE001
         return True
     ids = [str(o.get("claim_id")) for o in inbox_questions.normalize_options(fm.get("options")) if o.get("claim_id")]
-    return any(inbox_tend.persons_words(claims[i]) for i in ids if i in claims)
+    return any(inbox_tend.persons_words(claims[i], Path(memory_path)) for i in ids if i in claims)
 
 
 def candidates(memory_path: Path, *, today: date | None = None) -> list[tuple[Path, dict]]:
@@ -513,6 +513,14 @@ def episode_ids_for(memory_path: Path, kind: str, fm: dict) -> list[str]:
     return seen
 
 
+def copy_text(fm: dict, body: str) -> str:
+    """A conversation as a copy says it: a turn another agent typed (`who_typed`) opens ``assistant:``, since the copy is
+    all a session and :func:`_in_person_turn` have to tell whose words a line is."""
+    from api.services import authorship, evidence
+
+    return evidence.relabel_agent_turns(body, authorship.of(fm), "assistant")
+
+
 def copies_for(memory_path: Path, kind: str, fm: dict) -> dict[str, str]:
     """``{conversation id: its text as an engine would read it}``: masked by value (`sensitive_hold`), only the conversations
     that bear on the question, never an index-only record, a locked note, a saved page or an agent's note; never a page of
@@ -531,7 +539,7 @@ def copies_for(memory_path: Path, kind: str, fm: dict) -> dict[str, str]:
             continue
         if not _eligible(dict(parsed.frontmatter)):
             continue
-        text = parsed.body[:MAX_COPY_CHARS]
+        text = copy_text(dict(parsed.frontmatter), parsed.body)[:MAX_COPY_CHARS]
         held = sensitive_hold.hold_back([{"role": "user", "content": text}], Path(memory_path))
         text = str((held[0] if held else {}).get("content") or text)
         out[eid] = text
@@ -1122,6 +1130,7 @@ async def _session(memory_path: Path, settings, path: Path, fm: dict, compartmen
                                           expected_tools=ha.COMPARTMENT_TOOLS[compartment], compartment=compartment,
                                           folders=grant.roots, copies_dir=files_dir)
         session.compartment = compartment
+        ha.keep_for_training(memory_path, session, brief.prompt, question=path.stem)
         if setup is not None:
             session.daemon = browse.daemon if browse is not None else ""
             session.opened = hb.opened_addresses(setup.state)      # the helper's own record of what it opened, in order
@@ -1316,6 +1325,13 @@ async def session_engine(settings, *, user_triggered: bool) -> tuple[object | No
     return beside, engine_select.engine_label(beside), "plan"
 
 
+def switched_on(settings) -> bool:
+    """``CICADA_HARNESS_AGENT`` and the person's switch in Settings → Privacy & data (``outbound``), read each time."""
+    from api.services import outbound
+
+    return bool(getattr(settings, "harness_agent", True)) and outbound.chosen(outbound.AGENT)
+
+
 async def run_tail(memory_path: Path, settings, *, user_triggered: bool, today: date | None = None, per_run: int = PER_RUN,
                    runner=None, env: dict | None = None, roots: tuple[str, ...] | None = None,
                    browse: Browse | None = None) -> Report:
@@ -1328,8 +1344,8 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, today: 
     report = Report()
     today = today or date.today()
     try:
-        if not getattr(settings, "harness_agent", True) or demo_guard.is_demo(memory_path):
-            report.skip("off" if not getattr(settings, "harness_agent", True) else "demo")
+        if not switched_on(settings) or demo_guard.is_demo(memory_path):
+            report.skip("off" if not switched_on(settings) else "demo")
             return report
         await asyncio.to_thread(ha.reap_orphans)
         rows = await asyncio.to_thread(candidates, memory_path, today=today)
@@ -1352,6 +1368,9 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, today: 
             path, fm = planned.path, planned.fm
             if report.worked >= per_run:
                 report.skip("per_run")
+                break
+            if not switched_on(settings):    # turned off while it worked: the question under way was the last
+                report.skip("off")
                 break
             report.looked += 1
             if write_admission.probe():
@@ -1404,7 +1423,7 @@ def start_run(memory_path, settings, *, user_triggered: bool, delay_s: float = 5
     """After a cycle, outside its window: one background run per bank at a time. Never raises."""
     try:
         memory_path = Path(memory_path)
-        if not getattr(settings, "harness_agent", True) or not (memory_path / ".git").exists():
+        if not switched_on(settings) or not (memory_path / ".git").exists():
             return False
         key = str(memory_path.resolve())
         with _GUARD:

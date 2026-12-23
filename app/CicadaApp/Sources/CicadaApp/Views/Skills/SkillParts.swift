@@ -127,7 +127,7 @@ struct SkillChangesPopover: View {
                                 Text(change.title).font(CicadaTheme.bodyFont)
                                 Spacer(minLength: CicadaTheme.spacingSM)
                                 if let date = change.date {
-                                    Text(date).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
+                                    Text(DayWords.day(iso: date) ?? date).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                                         .monospacedDigit()
                                 }
                             }

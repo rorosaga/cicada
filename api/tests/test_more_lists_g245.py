@@ -249,7 +249,7 @@ def test_the_queue_says_which_page_and_what_to_read_for_each_new_list(reading):
     assert "bookmark folders" not in out                                          # likes has no folders
     reading_settings.update(saved_lists_={"x-likes": False, "instagram-likes": True})
     out = _queue(server)
-    assert "your_activity/interactions/likes" in out and "send the link and author only" in out
+    assert "your_activity/interactions/likes" in out and "never by opening the post" in out
     reading_settings.update(saved_lists_={"instagram-likes": False, "reddit-upvoted": True})
     assert "https://www.reddit.com/user/me/upvoted/" in _queue(server)
 
@@ -355,8 +355,9 @@ def test_a_row_may_carry_the_day_the_post_was_posted_and_only_a_real_day_is_kept
     _record(server, "x", items=[{"url": POST_A, "posted": "2026-11-20"}, {"url": POST_B, "posted": "3 days ago"},
                                 {"url": POST_C, "posted": "2026-02-30"}, {"url": POST_D}])
     assert _episode(memory, POST_A).frontmatter["posted"] == "2026-11-20"
+    # A phrase or an impossible day is never kept: the post's own id says when it was posted (2026-12-21).
     for url in (POST_B, POST_C, POST_D):
-        assert "posted" not in _episode(memory, url).frontmatter, url
+        assert _episode(memory, url).frontmatter["posted"] == "2018-05-25", url
     assert porcelain(memory) == ""
 
 
@@ -365,6 +366,10 @@ def test_a_post_kept_before_its_list_showed_a_day_gains_it_once_in_place(reading
     _on("x")
     _seed(memory, POST_A, origin="x-bookmarks", folder="Bookmarks")
     before = _entry(memory, POST_A)["episode_id"]
+    # A save written before its post's id was read for the day (2026-12-21).
+    held = _episode(memory, POST_A)
+    markdown_parser.write(memory / "episodes" / f"{before}.md",
+                          {k: v for k, v in held.frontmatter.items() if k != "posted"}, held.body)
     out = _record(server, "x", items=[{"url": POST_A, "posted": "2026-11-20"}])
     assert "0 new post(s) saved; 1 already in memory" in out
     assert _entry(memory, POST_A)["episode_id"] == before
@@ -378,7 +383,9 @@ def test_a_post_kept_before_its_list_showed_a_day_gains_it_once_in_place(reading
 # --- the folder pass -------------------------------------------------------------------------------------------------
 
 
-def test_one_pass_is_the_all_page_then_its_folders_and_counts_once(reading):
+def test_one_pass_is_the_all_page_then_its_folders_and_counts_once(reading, monkeypatch):
+    # The list pages are written by a timer 3 s after a read; on a busy machine that landed inside this test.
+    monkeypatch.setattr("api.services.list_pages.start_sync", lambda *_a, **_kw: False)
     server, memory = reading
     _on("x")
     out = _record(server, "x", items=[{"url": POST_A}, {"url": POST_B}], folder_names=["Reading", "Cooking"])

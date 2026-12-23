@@ -591,7 +591,7 @@ def _step_pages(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: di
                 continue
             raise ApplyRefused("page_taken", "A page here took a name the plan had kept free; plan again.")
         parsed = markdown_parser.parse(b / "entities" / f"{row['b']}.md")
-        fm = {k: v for k, v in (parsed.frontmatter or {}).items() if k != "claims_ledger"}
+        fm = {k: v for k, v in (parsed.frontmatter or {}).items() if k not in ("claims_ledger", "facts_ledger")}
         fm = maps.value(fm)
         fm["id"] = row["import_id"]
         fm["merged_from"] = key

@@ -83,10 +83,9 @@ enum MessagesRowText {
     /// "Oct 14" for this year, "Oct 14, 2025" before — the list's last activity. Every chat picker reads it (Messages,
     /// WhatsApp, Telegram); 2026-11-03: a date more than a day ahead is no last activity and says nothing
     /// (`ChatDates.plausible`) — "3 Nov 8026" was a sort key, not a date.
-    static func lastActivity(_ date: Date?, now: Date = .now, calendar: Calendar = .current) -> String? {
+    static func lastActivity(_ date: Date?, now: Date = DayWords.today, calendar: Calendar = .current) -> String? {
         guard let date = ChatDates.plausible(date, now: now) else { return nil }
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        return date.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+        return DayWords.day(date, now: now, timeZone: calendar.timeZone)
     }
 }
 

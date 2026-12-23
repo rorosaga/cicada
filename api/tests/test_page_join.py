@@ -484,3 +484,30 @@ def test_undoing_the_merge_takes_back_a_yes_kept_after_it(bank):
     page_join.undo(bank, sha)
     assert (bank / "entities" / "tool-x-app.md").is_file()
     assert merge_rejections.said_same(bank, "tool-x-app") is None and _clean(bank)
+
+
+def test_every_door_reads_a_merged_away_id_as_the_page_it_became(bank):
+    """The app's card followed the redirect; ``cicada_recall_detail``, ``cicada_sources``, ``cicada_repo_context``'s
+    page read and the CLI's page commands answered "not found"."""
+    from types import SimpleNamespace
+
+    from api import cli_app
+    from api.services import entity_merge, mcp_tools, repo_context
+    from api.cli_types import Refusal
+
+    _page(bank, "tool-x-app", {"name": "Tool X App", "type": "tool", "source_episodes": ["ep_2026-07-01_001"]},
+          "## Summary\nThe desktop build.\n")
+    markdown_parser.write(bank / "episodes" / "ep_2026-07-01_001.md",
+                          {"id": "ep_2026-07-01_001", "source": "claude-code"}, "user: the desktop build is out")
+    entity_merge.merge_entities(bank, "tool-x-app", "tool-x")
+    bank_index.invalidate()
+    ctx = _ctx(bank)
+
+    read = mcp_tools.recall_detail(ctx, "tool-x-app")
+    assert getattr(read, "code", None) is None and read.data["entity_id"] == "tool-x"
+    assert "ep_2026-07-01_001" in mcp_tools.sources(ctx, "tool-x-app")
+    assert repo_context.declared_repos(bank, "tool-x-app")[0] == "tool-x"
+    boot = SimpleNamespace(pin=SimpleNamespace(path=bank))
+    assert cli_app._page_exists(boot, "tool-x-app") == "tool-x"
+    with pytest.raises(Refusal):
+        cli_app._page_exists(boot, "never-a-page")

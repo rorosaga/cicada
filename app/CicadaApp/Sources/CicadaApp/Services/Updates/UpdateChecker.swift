@@ -29,8 +29,7 @@ struct UpdateChecker: Sendable {
         case insecureURL
         /// The manifest's zip isn't one of the same release's own assets.
         case foreignURL
-        case offline
-        case unreachable
+        case network(UpdateNetworkProblem)
         case other(String)
 
         /// A phrase that follows "Couldn't check for updates: ".
@@ -44,8 +43,7 @@ struct UpdateChecker: Sendable {
             case .badVersion: Copy.Updates.reasonBadVersion
             case .insecureURL: Copy.Updates.reasonInsecure
             case .foreignURL: Copy.Updates.reasonForeignURL
-            case .offline: Copy.Updates.reasonOffline
-            case .unreachable: Copy.Updates.reasonUnreachable
+            case .network(let problem): problem.message
             case .other(let s): s
             }
         }
@@ -53,15 +51,10 @@ struct UpdateChecker: Sendable {
         /// A transport error in the same plain words.
         static func from(_ error: Error) -> Failure {
             if let f = error as? Failure { return f }
-            if let u = error as? URLError {
-                switch u.code {
-                case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed: return .offline
-                case .timedOut, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed: return .unreachable
-                default: break
-                }
-            }
-            return .other(error.localizedDescription)
+            return UpdateNetworkProblem(error).map { .network($0) } ?? .other(error.localizedDescription)
         }
+
+        static func status(_ code: Int) -> Failure { UpdateNetworkProblem(status: code).map { .network($0) } ?? .http(code) }
     }
 
     let repo: String?
@@ -117,7 +110,7 @@ struct UpdateChecker: Sendable {
             let (releaseData, releaseResponse) = try await fetch(
                 Self.request(api, version: currentVersion, accept: "application/vnd.github+json"))
             if releaseResponse.statusCode == 404 { throw Failure.noRelease }
-            guard releaseResponse.statusCode == 200 else { throw Failure.http(releaseResponse.statusCode) }
+            guard releaseResponse.statusCode == 200 else { throw Failure.status(releaseResponse.statusCode) }
             guard let release = try? JSONDecoder().decode(Release.self, from: releaseData) else { throw Failure.badManifest }
             guard let asset = release.assets.first(where: { $0.name == Self.manifestAssetName }) else {
                 throw Failure.noManifestAsset
@@ -125,7 +118,7 @@ struct UpdateChecker: Sendable {
             guard asset.browserDownloadURL.scheme == "https" else { throw Failure.insecureURL }
             let (manifestData, manifestResponse) = try await fetch(Self.request(asset.browserDownloadURL,
                                                                                 version: currentVersion))
-            guard manifestResponse.statusCode == 200 else { throw Failure.http(manifestResponse.statusCode) }
+            guard manifestResponse.statusCode == 200 else { throw Failure.status(manifestResponse.statusCode) }
             guard let manifest = try? UpdateManifest.decode(manifestData) else { throw Failure.badManifest }
             // The zip must be this release's own file: an https address equal to one of its assets' download URLs, so
             // a manifest can never point the download somewhere else (the signature would refuse it anyway; this

@@ -131,11 +131,32 @@ struct EpisodeSpan: Codable, Hashable {
     /// ROR-16 (G235) — the words are held back: `text`, `before` and `after` are empty.
     var held = false
 
-    enum CodingKeys: String, CodingKey { case episode, text, before, after, start, end, length, stale, grown, kind, held }
+    /// 2026-12-21 — who the words are from, as the whole document's header has it; nil against an older backend.
+    var harness: String?
+    var origin: String?
+    var source: String?
+    var correspondent: String?
+    var turnSpeaker: String?
+    /// The turn stands on the person's side, but another agent typed it: `harness` is the app that received it.
+    var typedByAgent = false
+    /// The day the words were said, as the answer above them counts it (`yyyy-MM-dd`); nil for a page or an older backend.
+    var day: String?
+
+    enum CodingKeys: String, CodingKey {
+        case episode, text, before, after, start, end, length, stale, grown, kind, held
+        case harness, origin, source, correspondent, turnSpeaker, typedByAgent, day
+    }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         held = try c.decodeIfPresent(Bool.self, forKey: .held) ?? false
+        harness = try c.decodeIfPresent(String.self, forKey: .harness)
+        origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        source = try c.decodeIfPresent(String.self, forKey: .source)
+        correspondent = try c.decodeIfPresent(String.self, forKey: .correspondent)
+        turnSpeaker = try c.decodeIfPresent(String.self, forKey: .turnSpeaker)
+        typedByAgent = try c.decodeIfPresent(Bool.self, forKey: .typedByAgent) ?? false
+        day = try c.decodeIfPresent(String.self, forKey: .day)
         episode = try c.decodeIfPresent(String.self, forKey: .episode) ?? ""
         text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
         before = try c.decodeIfPresent(String.self, forKey: .before) ?? ""
@@ -184,13 +205,20 @@ struct EpisodeTurn: Codable, Hashable, Identifiable {
     /// says what a missing name is — `group` (a track of several people) or `unknown`. Nil on every other turn and
     /// against an older backend.
     var speakerKind: String? = nil
+    /// G253 — a `user:` line another agent typed: its role is `assistant`, but this conversation's own agent did not write
+    /// it. `sender` is the harness that sent it, nil when no record names one. False against an older backend.
+    var typedByAgent = false
+    var sender: String? = nil
 
     var id: Int { index }
 
     init(index: Int, start: Int, contentStart: Int, end: Int, role: String = "user",
          marker: String? = nil, speaker: String? = nil, ts: String? = nil,
          model: String? = nil, effort: String? = nil, t: Int? = nil, fidelity: VideoFidelity? = nil,
-         extras: EpisodeTurnExtras? = nil, speakerKind: String? = nil) {
+         extras: EpisodeTurnExtras? = nil, speakerKind: String? = nil,
+         typedByAgent: Bool = false, sender: String? = nil) {
+        self.typedByAgent = typedByAgent
+        self.sender = sender
         self.extras = extras
         self.speakerKind = speakerKind
         self.index = index
@@ -209,6 +237,7 @@ struct EpisodeTurn: Codable, Hashable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case index, start, contentStart, end, role, marker, speaker, ts, model, effort, t, fidelity, extras, speakerKind
+        case typedByAgent, sender
     }
 
     init(from decoder: Decoder) throws {
@@ -227,6 +256,8 @@ struct EpisodeTurn: Codable, Hashable, Identifiable {
         fidelity = ((try? c.decodeIfPresent(String.self, forKey: .fidelity)) ?? nil).flatMap(VideoFidelity.init(rawValue:))
         extras = (try? c.decodeIfPresent(EpisodeTurnExtras.self, forKey: .extras)) ?? nil
         speakerKind = (try? c.decodeIfPresent(String.self, forKey: .speakerKind)) ?? nil
+        typedByAgent = ((try? c.decodeIfPresent(Bool.self, forKey: .typedByAgent)) ?? nil) ?? false
+        sender = (try? c.decodeIfPresent(String.self, forKey: .sender)) ?? nil
     }
 }
 

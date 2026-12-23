@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 import CicadaUI
 
-/// What Settings → Devices → Connected apps, the Connect sheet and the guide all read: the connector's status, the
+/// What the Agents page's connected apps, the Connect sheet and the guide all read: the connector's status, the
 /// public address as Tailscale says it is now (ruling 59), the connectors, and the sign-ins waiting for a code. One
 /// instance for the app's life, so a sheet and the page it sits on never disagree. Not a sync domain (R-R33): it
 /// fetches when a view appears, after every change, every 30 s while the connector is on, and the waiting sign-ins
@@ -27,6 +27,9 @@ final class RemoteConnectModel {
     var switchNote: String?
     /// The last link connector a Rotate made: shown once.
     var rotated: RemoteConnectorCreated?
+
+    /// A sign-in approved in the notch while a Connect sheet waited for it: the sheet shows it as done.
+    var approvedInNotch: RemoteConnector?
 
     private var finishTask: Task<Void, Never>?
 

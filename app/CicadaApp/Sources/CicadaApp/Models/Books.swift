@@ -192,11 +192,8 @@ struct GoodreadsWaiting: Decodable, Equatable, Sendable {
 enum BooksRowText {
     /// How a book came in, as one small label: "Scanned 5 Nov", "Apple Books", "Goodreads".
     static func way(_ way: BookCard.Way, locale: Locale = .autoupdatingCurrent) -> String {
-        guard let day = way.day, let date = dayParser.date(from: day) else { return way.label }
-        let f = DateFormatter()
-        f.locale = locale
-        f.setLocalizedDateFormatFromTemplate("dMMM")
-        return "\(way.label) \(f.string(from: date))"
+        guard let day = DayWords.day(iso: way.day, locale: locale) else { return way.label }
+        return "\(way.label) \(day)"
     }
 
     /// The Add's result line under the title: the authors, and "Already in your books" when the page was there before.
@@ -206,14 +203,7 @@ enum BooksRowText {
         return who.isEmpty ? "Already in your books" : Copy.bookAddAlready(who)
     }
 
-    private static let dayParser: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
-    /// "Finished · 20 Oct 2026 · you said so" — `books.STATUS_WORDS`, the day it is dated by, and whose word it is when
+    /// "Finished · 20 Oct · you said so" — `books.STATUS_WORDS`, the day it is dated by, and whose word it is when
     /// it came from a conversation rather than a door.
     static func status(_ record: BookStatusRecord, locale: Locale = .autoupdatingCurrent) -> String {
         let word = Copy.bookStatusWords[record.status] ?? record.status

@@ -45,6 +45,8 @@ GATED = {
     ("POST", "/sources/save-folder-reason"): "/sources/save-folder-reason",   # G221: a folder's reason
     ("PUT", "/sources/save-folder-reason"): "/sources/save-folder-reason",
     ("POST", "/sources/bookmarks/remove"): "/sources/bookmarks/remove",   # G191 v3: Remove on a bookmark's page
+    ("POST", "/sources/saves/remove"): "/sources/saves/remove",           # G245: many at once
+    ("POST", "/sources/saves/restore"): "/sources/saves/restore",         # G245: its Undo
     ("POST", "/sources/upload"): "/sources/upload",
     ("POST", "/sources/rss"): "/sources/rss",
     ("POST", "/sources/streams/check"): "/sources/streams/check",     # G245: a connector's sync, a list's check stamp
@@ -94,7 +96,9 @@ GATED = {
     ("POST", "/sources/chat-follow/{key}/chat"): "/sources/chat-follow/whatsapp:zed/chat",
     ("POST", "/sources/chat-follow/{key}/unmatched"): "/sources/chat-follow/whatsapp:zed/unmatched",
     ("POST", "/sources/chat-follow/{key}/stop"): "/sources/chat-follow/whatsapp:zed/stop",
+    ("POST", "/sources/chat-follow/{key}/earlier"): "/sources/chat-follow/whatsapp:zed/earlier",
     ("POST", "/sources/chat-follow/{key}/extend"): "/sources/chat-follow/whatsapp:zed/extend",
+    ("POST", "/sources/chat-follow/{key}/live"): "/sources/chat-follow/whatsapp:zed/live",
     ("PUT", "/sources/chat-follow/allow-all"): "/sources/chat-follow/allow-all",
     ("POST", "/sources/telegram/qr"): "/sources/telegram/qr",
     ("POST", "/sources/telegram/connect"): "/sources/telegram/connect",
@@ -123,6 +127,9 @@ GATED = {
 }
 #: The rest of the prefixes, each with the reason it is not the dependency's.
 HANDLED_ELSEWHERE = {
+    ("POST", "/capture/pages/check"): "reads only: which kept pages changed (test_capture_detail.py)",
+    ("POST", "/capture/ask"): "a phone's question: reads only, in a demo bank too (test_phone_memory.py)",
+    ("POST", "/capture/find"): "a phone's search: reads only, in a demo bank too (test_phone_memory.py)",
     ("POST", "/capture/transcript"): "redirects to the real bank left last (test_demo_capture.py)",
     ("POST", "/capture/turn"): "redirects to the real bank left last, like the Stop hook (test_turn_capture.py)",
     ("POST", "/capture/session"):

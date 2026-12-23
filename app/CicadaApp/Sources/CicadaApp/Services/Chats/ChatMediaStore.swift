@@ -110,7 +110,7 @@ final class ChatMediaStore {
             switch source.channel {
             case .whatsApp:
                 let reader = WhatsAppReader(store: store)
-                guard let chat = try? reader.chats(ids: [source.chat]).first else { return [] }
+                guard let chat = try? reader.chats(ids: [source.chat], lids: reader.lidAccounts()).first else { return [] }
                 return (try? reader.media(chat)) ?? []
             case .messages:
                 return (try? MessagesReader(database: database).media(conversation: source.chat)) ?? []

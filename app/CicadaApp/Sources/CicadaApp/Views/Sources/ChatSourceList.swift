@@ -51,25 +51,40 @@ struct ChatSourceRow: View {
         }
     }
 
+    private var read: ChatRead? {
+        switch channel {
+        case WhatsAppWatcher.channel: whatsApp?.chatRead(item.id)
+        case MessagesWatcher.channel: messages?.chatRead(item.id)
+        default: nil
+        }
+    }
+
+    private var problem: Bool {
+        switch read {
+        case .failed, .notFound: item.ticked == true
+        case .read, nil: false
+        }
+    }
+
     private var selected: Bool { panel?.target?.item.id == item.id && panel?.target?.channel == channel }
 
     var body: some View {
         let pinned = item.pinned == true
-        let sync = ChatSourcePage.syncLine(item, check: check, now: now)
+        let sync = ChatSourcePage.syncLine(item, check: check, read: read, now: now)
         let recency = ChatSourcePage.recency(item, now: now)
         Button(action: open) {
             HStack(spacing: CicadaTheme.scaled(10)) {
                 face
                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
                     HStack(spacing: CicadaTheme.spacingSM) {
-                        Text(item.title)
+                        Text(DayWords.inText(item.title))
                             .font(CicadaTheme.bodyFont)
                             .foregroundStyle(CicadaTheme.textPrimary)
                             .lineLimit(1)
                             .truncationMode(.tail)
                         if item.group == true { Tag(text: Copy.Chats.group) }
                     }
-                    StatusWord(word: sync.text, tone: sync.synced ? .on : .off)
+                    StatusWord(word: sync.text, tone: problem ? .attention : sync.synced ? .on : .off)
                 }
                 Spacer(minLength: CicadaTheme.spacingSM)
                 VStack(alignment: .trailing, spacing: CicadaTheme.scaled(3)) {
@@ -150,6 +165,7 @@ struct ChatConversationColumn: View {
     let onClose: () -> Void
 
     @Environment(ChannelItemsCache.self) private var cache: ChannelItemsCache?
+    @Environment(ChatFollowModel.self) private var follow: ChatFollowModel?
     @State private var docs: [String: EpisodeText] = [:]
     @State private var failed: Set<String> = []
     @State private var pages = 1
@@ -193,7 +209,7 @@ struct ChatConversationColumn: View {
                 ChatFace(chat: chat, side: CicadaTheme.scaled(28))
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
+                Text(DayWords.inText(item.title))
                     .font(CicadaTheme.displayFont(size: 20))
                     .tracking(CicadaTheme.displayTracking(size: 20))
                     .foregroundStyle(CicadaTheme.textPrimary)
@@ -224,7 +240,7 @@ struct ChatConversationColumn: View {
                 InPlaceNote(text: Copy.ChatPage.notTicked).padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
                 Spacer(minLength: 0)
             } else if shown.isEmpty {
-                InPlaceNote(text: Copy.ChatPage.empty).padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
+                emptyNote.padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
                 Spacer(minLength: 0)
             } else {
                 ScrollView {
@@ -256,6 +272,29 @@ struct ChatConversationColumn: View {
         } else {
             InPlaceNote(text: Copy.ChatPage.loading).padding(.horizontal, CicadaTheme.scaled(ReaderColumn.inset))
             Spacer(minLength: 0)
+        }
+    }
+
+    /// A followed chat with nothing in its window says why, as its Followed row does, and offers what came before.
+    @ViewBuilder
+    private var emptyNote: some View {
+        if let follow, let row = follow.following(ChatFollowPage.source(forEntry: target.channel), chat: item.id), let note = follow.readNote(for: row) {
+            VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                InPlaceNote(text: note.text)
+                if note.earlier {
+                    NeutralButton(title: Copy.ChatFollow.readEarlier, size: .compact,
+                                  isDisabled: follow.working.contains(row.key), help: Copy.ChatFollow.readEarlierHelp) {
+                        Task {
+                            await follow.readEarlier(row)
+                            await cache?.refreshSittings(item.id)
+                            await loadShown()
+                        }
+                    }
+                }
+                if let error = follow.errors[row.key] { InPlaceNote(text: error) }
+            }
+        } else {
+            InPlaceNote(text: Copy.ChatPage.empty)
         }
     }
 

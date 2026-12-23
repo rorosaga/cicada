@@ -29,6 +29,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from api.services import page_ledgers
 from api.services import bank_index, claims_ledger, episode_ids, evidence, section_provenance, source_spans
 from api.services import private_store
 from api.services import sensitive_titles
@@ -111,7 +112,8 @@ def _stat(path: Path) -> str:
 
 def _stamp(memory_path: Path, entity_id: str) -> str:
     entities = memory_path / "entities"
-    return "|".join((_stat(entities / f"{entity_id}.md"), _stat(entities / f"{entity_id}.claims.jsonl"),
+    page = entities / f"{entity_id}.md"
+    return "|".join((_stat(page), *map(_stat, page_ledgers.paths(page)),
                      _stat(private_store.folder(memory_path))))
 
 
@@ -211,8 +213,11 @@ def inferred(claim) -> bool:
 
 def _belief_rows(claims, sources: _Sources, *, faded_only: bool = False,
                  cap: int = MAX_BELIEFS) -> tuple[list[dict], int, dict[str, dict[int, list]]]:
-    from api.services.claims import Evidence, is_current, is_event, is_faded, is_mark, is_persons_words, is_record
+    from api.services import page_relevance
+    from api.services.claims import (Evidence, is_current, is_event, is_faded, is_mark, is_persons_words, is_record,
+                                     unsure_note)
 
+    names = page_relevance.page_names(sources._memory_path)
     kept = []
     for c in claims or []:
         # A passage the person marked is the `marks` block's (`book_marks`), never a belief of the page.
@@ -232,11 +237,12 @@ def _belief_rows(claims, sources: _Sources, *, faded_only: bool = False,
         evs += [Evidence(episode=e) for e in (c.source_episodes or []) if e and e not in cited]
         grouped = _group(sources, evs)
         evidence_by[c.id] = grouped
-        rows.append({"claimId": c.id, "text": str(c.text or "").strip(), "refs": list(grouped),
+        rows.append({"claimId": c.id, "text": page_relevance.said(c, names), "refs": list(grouped),
                      "until": str(c.valid_to)[:10] if c.valid_to else None, "inferred": inferred(c),
                      "verbatim": bool(is_persons_words(c)),
                      # ROR-129: a fact that has faded is drawn dimmed in the page's older part (never hidden).
-                     "faded": bool(is_current(c) and is_faded(c))})
+                     "faded": bool(is_current(c) and is_faded(c)),
+                     "unsure": bool(unsure_note(c))})   # ruling 105 amended: silence kept it, nobody confirmed it
     return rows, len(kept), evidence_by
 
 

@@ -48,7 +48,7 @@ def test_the_card_has_the_address_and_code_alone_on_their_lines_and_a_local_time
     flat = " ".join(" ".join(lines).split())
     assert "good for 10 minutes, until 02:19" in flat
     assert "{" not in flat and "/pair" not in flat and "+00:00" not in flat and "—" not in flat
-    assert "  • read every page" in lines
+    assert "  • read and search every page" in lines
 
 
 @pytest.mark.parametrize("columns", [50, 44, 120])
@@ -120,8 +120,8 @@ def test_a_busy_backend_is_called_busy(monkeypatch):
 @pytest.mark.parametrize("stamp, said", [
     ("2026-12-11T01:19:00+00:00", "today 02:19"),
     ("2026-12-10T20:40:00Z", "yesterday 21:40"),
-    ("2026-12-04T17:05:00+00:00", "4 Dec 18:05"),
-    ("2025-12-04T17:05:00+00:00", "4 Dec 2025"),
+    ("2026-12-04T17:05:00+00:00", "Dec 4th 18:05"),
+    ("2025-12-04T17:05:00+00:00", "Dec 4th, 2025"),
     ("not a time", "not a time"),
 ])
 def test_a_stored_time_is_said_on_this_computers_clock(stamp, said):

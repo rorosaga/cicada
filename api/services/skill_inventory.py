@@ -525,9 +525,14 @@ def weight(rows: list[dict], plugins: list[dict], agents: list) -> dict:
     return {"agents": out, "basis": WEIGHT_BASIS, "estimate": True}
 
 
-async def check_updates(*, base: Path | None = None) -> dict:
+async def check_updates(*, base: Path | None = None, auto: bool = False) -> dict:
     """Ask upstream about every installed skill that has one (the person's click or the open page). Saves and
-    returns ``{checkedAt, results}``."""
+    returns ``{checkedAt, results}``. ``auto`` (the page opening) asks nothing while the person's switch in Settings →
+    Privacy & data is off (``outbound``); their click on Check for updates is theirs."""
+    from api.services import outbound
+
+    if auto and not outbound.allowed(outbound.SKILLS):
+        return {**skill_store.updates(), "skipped": True}
     base = base or skill_folders.home()
     copies = skill_folders.scan(base)
     lib = skill_store.library()

@@ -94,8 +94,9 @@ from typing import Any
 
 from loguru import logger
 
+from api.services import page_ledgers
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
-from api.services import private_store
+from api.services import name_or_thing, private_store, silence_close, training_record
 
 GROUP = "sleep"
 #: ``claim_reconciler.SAID_LATER``.
@@ -178,6 +179,8 @@ RULES: dict[str, str] = {
     "fading_closed": "Not answered in 30 days; the page stays as it is, and it is asked again if it fades further",
     "fading_archived": "Faded with nothing new said about it; archived, and a later mention brings it back",
     "name_quiet": "Not said in 30 days; the name is still findable, and it is asked again if it comes up",
+    # Ruling 105 amended (owner 2026-12-21, `silence_close`): a conflict, a "same as?" and a page edit nobody answered.
+    **silence_close.RULES,
 }
 #: What the settled list says each retired "same as?" question became (owner 2026-11-04, `pair_evidence`).
 RETIRED = {"owner_unsaid": "Not asked: nothing you said names you that",
@@ -194,7 +197,7 @@ ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed
                          "already_known", "same_value", "moved_on",
                          "own_bookkeeping", "prose_compare", "already_described", "not_fading", "source_corrected",
                          "already_one_page", "already_a_name", "names_one_page", "which_one_folded",
-                         "fading_closed", "fading_archived", "name_quiet"})
+                         "fading_closed", "fading_archived", "name_quiet", *silence_close.RULES})
 #: The judged kinds (owner, 2026-10-17: the inbox keeps only what genuinely needs the person). Not ``decay`` since ruling
 #: 105 (owner 2026-12-07): every fading check is settled by a rule (archived, or closed after 30 days) or waits for the
 #: person, so the judge's reads go to the questions it can close (24 of a night's 30 had gone to fading checks).
@@ -276,6 +279,8 @@ class Decision:
     #: ``found_by_agent`` only (ruling 84): ``{"episode": the citations' episode, "evidence": [{where, quote}], "trail": [the
     #: audit of the session]}``. The claim's span points into the episode; the record keeps the evidence and the trail.
     found: dict | None = None
+    #: ``silence_newest`` only: the value kept is marked unsure (``Claim.unsure``).
+    unsure: bool = False
     #: G118 slice 4: the judging model's own one line, when ``reason`` is a template built from the person's words (a
     #: join's, a revisit's). Empty: a model's decision keeps ``reason`` as its why; an engine-free rule keeps none.
     why: str = ""
@@ -290,6 +295,7 @@ class Report:
     by_kind: dict[str, dict[str, int]] = field(default_factory=dict)
     stopped: str | None = None
     engine: str | None = None
+    run_read: bool = False   # `run_pass` got to the end of what its run's conversations touched
 
     def count(self, kind: str, outcome: str) -> None:
         row = self.by_kind.setdefault(kind or "unknown", {})
@@ -418,9 +424,9 @@ def _guard(memory_path: Path, *entity_ids: str) -> dict:
         rel_path = page[0] if page is not None else Path(memory_path) / "entities" / f"{eid}.md"
         rel = rel_path.relative_to(memory_path).as_posix()
         out[rel] = _hash(rel_path)
-        ledger = rel_path.with_name(f"{rel_path.stem}.claims.jsonl")
-        if ledger.exists():
-            out[ledger.relative_to(memory_path).as_posix()] = _hash(ledger)
+        for ledger in page_ledgers.paths(rel_path):
+            if ledger.exists():
+                out[ledger.relative_to(memory_path).as_posix()] = _hash(ledger)
     return out
 
 
@@ -617,7 +623,7 @@ def _decay_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = N
         except MalformedClaimsBlockError:
             claims = None
         if claims is not None and not (cls.value == "durable" or decay_policy.conversations(pfm.get("source_episodes")) > 1
-                                       or any(persons_words(c) for c in claims)):
+                                       or any(persons_words(c, memory_path) for c in claims)):
             return Decision(item_id, "decay", "one_off", {"action": "archive"}, answer="Archived", guard=guard), ""
         # Ruling 105 (2): never asked; a later mention brings the page back (`conflict_resolver`'s recovery).
         return Decision(item_id, "decay", fading_close.ARCHIVED, {"action": "archive"}, answer="Archived",
@@ -628,22 +634,26 @@ def _decay_rule(memory_path: Path, item_id: str, fm: dict, today: str | None = N
     return None, "needs_person"
 
 
-def persons_words(claim) -> bool:
+def persons_words(claim, memory_path: Path | None) -> bool:
     """Does the claim rest on the person's own words — their inbox answer (``is_human``), or a span in one of their
-    own turns (evidence kind ``user``)? Such a claim is closed only by another that does too (review 2026-10-17)."""
+    own turns? Such a claim is closed only by another that does too (review 2026-10-17). Whose turn it is, is judged now
+    (`evidence.whose_now`), never read off the claim: the label there is from the night it was written. ``memory_path`` is
+    required so no caller forgets it; ``None`` is a caller with no bank, for which the label is all there is."""
+    from api.services import evidence
     from api.services.claim_reconciler import is_human
 
-    return is_human(claim) or any(getattr(ev, "kind", "") == "user" and ev.is_span() for ev in claim.evidence or [])
+    return is_human(claim) or any(ev.kind == "user" and ev.is_span() and evidence.whose_now(memory_path, ev) == "user"
+                                  for ev in claim.evidence or [])
 
 
-def may_close(winner, losers) -> bool:
+def may_close(winner, losers, memory_path: Path | None) -> bool:
     """The owner's-words rail: the winner may close the others only when no loser rests on the person's own words,
     or the winner does too, or it is a tracked source's dated re-check (ruling 26: the newest evidence wins)."""
     from api.services import source_refresh
 
-    if persons_words(winner) or str(winner.origin or "") == source_refresh.ORIGIN:
+    if persons_words(winner, memory_path) or str(winner.origin or "") == source_refresh.ORIGIN:
         return True
-    return not any(persons_words(c) for c in losers)
+    return not any(persons_words(c, memory_path) for c in losers)
 
 
 def _said(claim) -> str:
@@ -804,7 +814,7 @@ def _conflict_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision 
     newest, rest = picked[0], picked[1:]
     if any(said >= newest[2] for _, _, said in rest):
         return None, "needs_judge"
-    if not may_close(newest[1], [c for _, c, _ in rest]):
+    if not may_close(newest[1], [c for _, c, _ in rest], memory_path):
         return None, "needs_judge"    # the judge may still keep the person's own words; nothing closes them
     return Decision(item_id, "conflict", "newest_evidence",
                     {"action": "resolve", "option_key": str(newest[0].get("key"))},
@@ -834,7 +844,7 @@ def _value_rule(memory_path: Path, item_id: str, fm: dict, predicate: str, page)
     if not value_words.same_value(labels):
         return None
     mine = next((o for o in options if on_page[str(o["key"])] is not None
-                 and persons_words(on_page[str(o["key"])])), None)
+                 and persons_words(on_page[str(o["key"])], memory_path)), None)
     kept = mine or max(options, key=lambda o: (len(value_words.fold(o["label"])), on_page[str(o["key"])] is not None))
     return Decision(item_id, "conflict", "same_value", {"action": "resolve", "option_key": str(kept["key"])},
                     answer=str(kept["label"]), guard=_guard(memory_path, page[0].stem))
@@ -881,7 +891,7 @@ def said_later_decision(memory_path: Path, item_id: str, fm: dict) -> Decision |
     def where(value: str) -> list[Evidence]:
         found = evidence._pattern(value, whole_word=True, flags=re.IGNORECASE).finditer(text) if value else ()
         return [Evidence(episode=episode, start=m.start(), end=m.end(), hash="",
-                         kind=evidence.kind_for(episode, text, m.start(), override=ep_fm.get("evidence_kind"), gaps=gaps))
+                         kind=evidence.kind_for(episode, text, m.start(), override=authorship.of(ep_fm), gaps=gaps))
                 for m in found]
 
     hits = where(label)
@@ -1763,7 +1773,7 @@ def _evidence_lines(memory_path: Path, claim, limit: int = MAX_EVIDENCE_LINES) -
         text = evidence.source_text(Path(memory_path), ev.episode) or ""
         line = " ".join(text[ev.start:ev.end].split())[:240]
         if line:
-            out.append(f"{ev.kind or 'text'} said: {line}")
+            out.append(f"{evidence.whose_now(Path(memory_path), ev) or 'text'} said: {line}")
     return out
 
 
@@ -1801,7 +1811,7 @@ async def judge_conflict(memory_path: Path, path: Path, fm: dict, llm_fn) -> tup
     for key, label, found in rows:
         if not label_only:
             claim = found[0]
-            who = "the person's own words" if persons_words(claim) else "read from elsewhere"
+            who = "the person's own words" if persons_words(claim, memory_path) else "read from elsewhere"
             lines.append(f"- option {key}: {label} (first said {claim.valid_from or 'unknown'}, last said "
                          f"{_said(claim) or 'unknown'}; {who})")
             lines += [f"    {ln}" for ln in _evidence_lines(memory_path, claim)]
@@ -1810,7 +1820,7 @@ async def judge_conflict(memory_path: Path, path: Path, fm: dict, llm_fn) -> tup
         if not found:
             lines.append("    (no belief on the record states this option)")
         for claim in found[:MAX_EVIDENCE_LINES]:
-            who = "the person's own words" if persons_words(claim) else "read from elsewhere"
+            who = "the person's own words" if persons_words(claim, memory_path) else "read from elsewhere"
             lines.append(f"    belief: {' '.join(str(claim.text or claim.object or '').split())[:240]} (first said "
                          f"{claim.valid_from or 'unknown'}, last said {_said(claim) or 'unknown'}; {who})")
             lines += [f"      {ln}" for ln in _evidence_lines(memory_path, claim)]
@@ -1846,7 +1856,7 @@ async def judge_conflict(memory_path: Path, path: Path, fm: dict, llm_fn) -> tup
     if not chosen[2] and quote is None:
         return None, "unsure"     # a side nothing on the record states is never picked
     losers = [c for k, _, found in rows if k != chosen[0] for c in found]
-    if quote is None and not any(may_close(w, losers) for w in chosen[2]):
+    if quote is None and not any(may_close(w, losers, memory_path) for w in chosen[2]):
         return None, "person"     # nothing but the person's own words overrules the person's own words
     return Decision(path.stem, "conflict", "judged_conflict", {"action": "resolve", "option_key": chosen[0]},
                     answer=chosen[1], quote=quote, model=model, guard=guard, reason=_reason(verdict)), ""
@@ -2000,9 +2010,10 @@ def _followup_choices(memory_path: Path, fm: dict) -> tuple[dict[str, str], str,
 
 
 def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
-                     tagged: bool = False) -> tuple[str, dict[str, str]]:
+                     tagged: bool = False, latest: bool = False) -> tuple[str, dict[str, str]]:
     """The engine's prompt for one question over the person's own lines, and the option keys it may answer with.
-    ``tagged``: each line starts with its conversation's tag (``[C1, <day>]``) and the reply names the tag."""
+    ``tagged``: each line starts with its conversation's tag (``[C1, <day>]``) and the reply names the tag. ``latest``: the
+    lines are in the order said, and where two disagree the later one is the answer."""
     kind = str(fm.get("kind") or "")
     name = str(fm.get("entity_name") or fm.get("entity_mention") or fm.get("entity_id") or "")
     choices: dict[str, str] = {}
@@ -2037,6 +2048,8 @@ def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
     numbered = "\n".join(lines if tagged else [f"{i + 1}. {ln}" for i, ln in enumerate(lines)])
     where = ("one line per turn, each tagged with its conversation and the day it was said"
              if tagged else "one line per turn")
+    if latest:
+        where += ", oldest first; where two disagree, answer from the later one"
     reply = ("{\"answered\": true|false, \"option\": \"<key>\"|null, \"answer\": \"<short>\"|null, "
              + ("\"conversation\": \"<the tag of the line you quote, e.g. C1>\", " if tagged else "")
              + "\"quote\": \"<the exact words from one line that answer it, copied character for character, at most "
@@ -2137,7 +2150,8 @@ def answer_supported(memory_path: Path, fm: dict, request: dict, quote: str, *, 
         if not wanted:
             return False   # an answer of fillers alone ("the") says nothing
         if str(fm.get("asks") or "") == "name":
-            return _phrase_in(" ".join(wanted), said) and written_as_name(request.get("answer"), quote)
+            return (_phrase_in(" ".join(wanted), said) and written_as_name(request.get("answer"), quote)
+                    and not name_or_thing.names_a_thing(memory_path, str(request.get("answer") or ""), quote))
         return all(w in words for w in wanted)
     if action != "resolve":
         return True
@@ -2193,6 +2207,8 @@ def _answer_decision(memory_path: Path, path: Path, fm: dict, reply: dict, choic
     answer = " ".join(str(reply.get("answer") or "").split())[:MAX_ANSWER_CHARS]
     if not answer:
         return None, "no_answer"
+    if str(fm.get("asks") or "") == "name" and name_or_thing.names_a_thing(memory_path, answer, quote):
+        return None, "names_a_thing"   # a company's or a product's name is nobody's: the question stays open
     if str(fm.get("asks") or "") == "name" and answer_supported(
             memory_path, {**fm, "asks": ""}, {"action": "answer", "answer": answer}, quote) and (
             reply.get("nickname") is True or not written_as_name(answer, quote)):
@@ -2233,6 +2249,8 @@ async def _confirmed(llm_fn, fm: dict, d: Decision | None, why: str) -> tuple[De
         f"Proposed answer: {d.answer}\n\n"
         "Does that line, by itself, plainly state the answer to the question: what or who it is, in the line's own "
         "terms? A line that only mentions the subject, or from which the answer would have to be guessed, does not. "
+        + ("The question asks for a person's own name: the name of a company, a product, a project or a place, or of "
+           "somebody else in the line, does not answer it. " if str(fm.get("asks") or "") == "name" else "") +
         "Reply JSON {\"states\": true|false}."
     )
     reply, _model = await _ask(llm_fn, prompt)
@@ -2401,7 +2419,8 @@ def _record_key(memory_path: Path, path: Path) -> tuple[str, str]:
 
 
 async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *, lines: list | None = None,
-                              memory: dict | None = _RECORD_READ) -> tuple[Decision | None, str]:
+                              memory: dict | None = _RECORD_READ, rule: str = "said_on_record",
+                              latest: bool = False) -> tuple[Decision | None, str]:
     """Move 3 for one question: the person's own lines about it across the record, one engine call, and a decision
     only on their words located exactly in the conversation the reply names. ``not_on_record``: no engine call
     (nothing names it, or the same lines were already read without an answer)."""
@@ -2422,13 +2441,13 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *,
     key = _record_key(memory_path, path)
     if memory is not None and memory.get(key) == seen:
         return None, "not_on_record"
-    prompt, choices = _question_prompt(memory_path, fm, lines, tagged=True)
+    prompt, choices = _question_prompt(memory_path, fm, lines, tagged=True, latest=latest)
     reply, model = await _ask(llm_fn, prompt)
     d, why = None, "not_answered"
     if reply.get("answered") is True:
         episode_id = episodes.get(str(reply.get("conversation") or "").strip().strip("[]").split(",")[0].strip(), "")
         d, why = ((None, "quote_not_found") if not episode_id else
-                  _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, "said_on_record"))
+                  _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, rule))
         d, why = await _confirmed(llm_fn, fm, d, why)
     if d is not None:
         d.guard = guard
@@ -2477,6 +2496,9 @@ def decision_why_of(d: Decision, *, engine: str | None = None) -> dict | None:
         # The same ``closed_why`` Stage 3 leaves when it closes a value this way, the conversation as ``ref``.
         return decision_why.make(RULES[SAID_LATER], by=decision_why.RULE, at=date.today().isoformat(), rule=SAID_LATER,
                                  what="close", ref=d.spans[0]["episode"])
+    if d.rule == silence_close.NEWEST:
+        return decision_why.make(d.reason or RULES[d.rule], by=decision_why.RULE, at=date.today().isoformat(), rule=d.rule,
+                                 what="close")
     if not d.model:
         return None
     return decision_why.make(d.why or d.reason, by=d.model, at=_now(), rule=d.rule, engine=engine)
@@ -2493,6 +2515,8 @@ def still_holds(memory_path: Path, d: Decision) -> bool:
     rule decides the same again. Asked inside the settle's own hold (Sleep's window or the tidy's admission)."""
     if not guard_holds(memory_path, d):
         return False
+    if d.rule in silence_close.RULES:
+        return silence_close.still_holds(memory_path, d)
     if d.rule == "full_name_one":
         # Ruling 74b (2026-11-24): a model read twice; what is re-checked here is everything that is not a reading.
         from api.services import full_name_join
@@ -2580,7 +2604,7 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
                                                    if found_rel else [])],
                               record=(record_path, {**fm, "settled": _record(fm, d, authors[0], span,
                                                                              engine if d.model else None)}, body),
-                              fold_pages=bool(d.request and d.request.get("action") == "merge"),
+                              fold_pages=bool(d.request and d.request.get("action") == "merge"), unsure=d.unsure,
                               why=decision_why_of(d, engine=engine if d.model else None))
     held = _BATCH.get()
     joins = False
@@ -2600,8 +2624,8 @@ async def apply(memory_path: Path, settings, d: Decision, *, engine: str | None 
     token = inbox_actor.set_actor(actor)
     found_quote = ([{"episode": d.found["episode"], "quote": d.found["evidence"][0]["quote"]}]
                    if d.found and d.found.get("evidence") else None)
-    if d.rule == SAID_LATER:
-        # Where the later value was said: the kept claim's evidence span, and the day the earlier one closes.
+    if d.rule in (SAID_LATER, silence_close.NEWEST) and d.spans:
+        # Where the kept value was said: the kept claim's evidence span, and the day the earlier one closes.
         said = d.spans[0]
         text = evidence.source_document(memory_path, said["episode"])[1]
         found_quote = [{"episode": said["episode"], "quote": text[said["start"]:said["end"]],
@@ -2862,7 +2886,7 @@ def _joins(held: _Batch, d: Decision, fm: dict, actor: inbox_actor.Actor) -> boo
     if d.found or d.model or actor.engine or not d.request or (d.kind, d.request.get("action")) not in _JOIN_ACTIONS:
         return False
     page = str(fm.get("entity_id") or "")
-    return not page or not ({f"entities/{page}.md", f"entities/{page}.claims.jsonl"} & set(held.paths))
+    return not page or not (set(page_ledgers.files(page)) & set(held.paths))
 
 
 def _resolve_batched(held: _Batch, actor: inbox_actor.Actor, mine: list[str], fm: dict, d: Decision, settings) -> str:
@@ -3103,6 +3127,9 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
     searched = 0
     seen = 0
     judge_seen = _load_judged(memory_path) if judge_cap is not None and not dry_run else {}
+    silence = silence_close.Pass(memory_path, today=today, dry_run=dry_run)
+    rows = await asyncio.to_thread(pending, memory_path)
+    silent = await asyncio.to_thread(silence.start, rows)
     judge_dirty = False
     verdicts: list[dict] = []
     call_fn = llm_fn
@@ -3113,7 +3140,7 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             resp = llm_fn(*args, **kwargs)
             verdicts.append(json_parse.parse_json_object_or(_content(resp), {}))
             return resp
-    for path, _fm, _body in await asyncio.to_thread(pending, memory_path):
+    for path, _fm, _body in rows:
         if kinds is not None and str(_fm.get("kind") or "") not in kinds:
             continue
         if limit is not None and seen >= limit:
@@ -3144,7 +3171,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                 judged += 1
                 report.judged += 1
                 try:
-                    d, why = await _off_loop(judge_item, memory_path, path, fm, body, call_fn)
+                    with training_record.about(questions=[path.stem]):
+                        d, why = await _off_loop(judge_item, memory_path, path, fm, body, call_fn)
                 except Exception as exc:  # noqa: BLE001
                     paused = _plan_paused(exc)
                     if paused:
@@ -3160,7 +3188,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                 report.stopped = "sleep_running"
                 break
             try:
-                found, rwhy = await _off_loop(read_record_answer, memory_path, path, fm, call_fn)
+                with training_record.about(questions=[path.stem]):
+                    found, rwhy = await _off_loop(read_record_answer, memory_path, path, fm, call_fn)
             except Exception as exc:  # noqa: BLE001
                 paused = _plan_paused(exc)
                 if paused:
@@ -3174,6 +3203,12 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
                 d, why = found, ""
             elif rwhy not in ("not_on_record",):
                 why = f"{why}+record:{rwhy}" if why else f"record:{rwhy}"
+        owed = judge and llm_fn is not None and any(w in why for w in ("needs_judge", "judge_failed", "record_failed"))
+        if d is None and silent and kind in silence_close.KINDS and not report.stopped and not owed:
+            # Ruling 105 amended (2026-12-21): last, once nothing on the record could close it. A question the judge has not
+            # come to yet, or failed on, waits for it.
+            d, quiet = await asyncio.to_thread(silence.decide, path, fm)
+            why = "" if d is not None else why if quiet == "waiting" else f"{why}+silence:{quiet}"
         if trace is not None:
             trace(trace_row(memory_path, path.stem, fm, d, why, verdicts, fingerprint, engine=engine))
         if d is None:
@@ -3212,7 +3247,8 @@ async def conversation_pass(memory_path: Path, settings, episodes: list[dict], r
         report.read += 1
         try:
             fingerprint = path.read_bytes()
-            d, why = await _off_loop(read_answer, memory_path, path, fm, eid, lines, llm_fn)
+            with training_record.about(questions=[path.stem], episodes=[eid]):
+                d, why = await _off_loop(read_answer, memory_path, path, fm, eid, lines, llm_fn)
         except Exception as exc:  # noqa: BLE001
             paused = _plan_paused(exc)
             if paused:
@@ -3228,6 +3264,90 @@ async def conversation_pass(memory_path: Path, settings, episodes: list[dict], r
             report.count(kind, d.rule)
         else:
             await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False)
+
+
+#: The person's lines one question is read over when a whole run is read at once: the newest that fit.
+MAX_RUN_LINES = 48
+
+
+def touched_in_run(memory_path: Path, batches: list[list[str]], items: list[tuple[Path, dict, str]],
+                   *, today: str | None = None) -> list[tuple[Path, dict, list[tuple[str, str, str]]]]:
+    """:func:`touched` over a whole run (`run_finish`): ``(item path, frontmatter, [(tag, conversation, line)])`` once per
+    question, with the person's lines about it from every conversation of the run, in the order said.
+
+    A conflict is answered only by a conversation read after the batch that raised it, as when each batch was read alone:
+    an earlier one holds the older side, not the answer. Who or what something is does not go stale."""
+    from api.services import evidence, inbox_ask_gate
+
+    today = today or date.today().isoformat()
+    batch_of = {eid: at for at, ids in enumerate(batches) for eid in ids}
+    convos = []
+    for eid in sorted(batch_of, key=lambda e: (_day(e), e)):
+        doc = evidence.source_document(Path(memory_path), eid)
+        if doc is None:
+            continue
+        ep_fm, text = doc
+        lines = person_turns({"content": text, authorship.KEY: authorship.of(ep_fm),
+                              "gaps": evidence.gap_ranges(ep_fm, text), "source": ep_fm.get("source")})
+        if lines:
+            convos.append((eid, lines))
+    out = []
+    for path, fm, _body in items:
+        kind = str(fm.get("kind") or "")
+        if kind not in CONVERSATION_KINDS or _blocked(fm, today) or str(fm.get("asks") or "") in ("sources", "speaker"):
+            continue
+        full = inbox_ask_gate.with_page_names(memory_path, fm)
+        cited = None
+        found: list[list[tuple[str, str, str]]] = []
+        for eid, lines in convos:
+            if not inbox_ask_gate.relevant(full, "\n".join(lines))[0]:
+                continue
+            cited = _cited_episodes(memory_path, fm) if cited is None else cited
+            if eid in cited or (kind == "conflict"
+                                and batch_of[eid] <= max((batch_of[c] for c in cited if c in batch_of), default=-1)):
+                continue
+            about = [ln for ln in lines if inbox_ask_gate.named_in(full, ln)] or lines
+            tag = f"C{len(found) + 1}"
+            found.append([(tag, eid, " ".join(ln.split())[:MAX_LINE_CHARS]) for ln in about[-MAX_LINES:]])
+        rows = [row for convo in found for row in convo][-MAX_RUN_LINES:]
+        if rows:
+            out.append((path, fm, rows))
+    return out
+
+
+async def run_pass(memory_path: Path, settings, batches: list[list[str]], report: Report, *, llm_fn,
+                   engine: str | None = None) -> None:
+    """Move 1 once for a whole run: each question its conversations touched is read once, over all of them.
+    ``report.run_read`` says it got to the end, so what is still owed is known."""
+    if llm_fn is None:
+        return
+
+    def _touched():
+        return touched_in_run(memory_path, batches, pending(memory_path))[:CONVERSATION_CAP * len(batches)]
+    for path, fm, rows in await asyncio.to_thread(_touched):
+        kind = str(fm.get("kind") or "")
+        report.read += 1
+        try:
+            fingerprint = path.read_bytes()
+            with training_record.about(questions=[path.stem], episodes=list(dict.fromkeys(eid for _t, eid, _l in rows))):
+                d, why = await _off_loop(_read_rows, memory_path, path, fm, rows, llm_fn)
+        except Exception as exc:  # noqa: BLE001
+            paused = _plan_paused(exc)
+            if paused:
+                report.stopped = paused
+                return
+            d, why = None, "read_failed"
+        if d is None:
+            report.count(kind, f"conversation:{why}")
+            continue
+        d.fingerprint = fingerprint
+        await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False)
+    report.run_read = True
+
+
+async def _read_rows(memory_path: Path, path: Path, fm: dict, rows, llm_fn) -> tuple[Decision | None, str]:
+    return await read_record_answer(memory_path, path, fm, llm_fn, lines=rows, memory=None, rule="said_in_conversation",
+                                    latest=True)
 
 
 async def corrected_pass(memory_path: Path, settings, corrected: dict[str, str], report: Report, *,
@@ -3259,10 +3379,12 @@ async def corrected_pass(memory_path: Path, settings, corrected: dict[str, str],
 
 
 async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy: bool, llm_fn=None,
-               engine: str | None = None, corrected: dict[str, str] | None = None) -> Report:
+               engine: str | None = None, corrected: dict[str, str] | None = None,
+               batches: list[list[str]] | None = None) -> Report:
     """One Sleep batch's tending, inside Sleep's own write window, after the batch's commit: move 1 for what its
     conversations touched, and (once per drain) move 2 over the whole inbox. The retires share one commit
-    (:func:`batch`); a settle that writes pages commits alone. The state projection is left to the run's tail."""
+    (:func:`batch`); a settle that writes pages commits alone. ``batches`` (`run_finish`): a whole run's conversations, by
+    the batch they were read in, each question read once over all of them. The state projection is left to the run's tail."""
     memory_path = Path(memory_path)
     report = Report(engine=engine)
     if not (memory_path / ".git").exists() or not _inbox(memory_path).is_dir():
@@ -3277,6 +3399,8 @@ async def tend(memory_path: Path, settings, *, episodes: list[dict], run_policy:
         if corrected:
             await corrected_pass(memory_path, settings, corrected, report, engine=engine)
         await conversation_pass(memory_path, settings, episodes, report, llm_fn=llm_fn, engine=engine)
+        if batches and not report.stopped:
+            await run_pass(memory_path, settings, batches, report, llm_fn=llm_fn, engine=engine)
         if run_policy and not report.stopped:
             await policy_pass(memory_path, settings, report, llm_fn=llm_fn, engine=engine, record_cap=RECORD_CAP)
     # The state projection is refreshed by Sleep's own tail at the end of the run, once.
@@ -3696,6 +3820,8 @@ def vetted_decision(memory_path: Path, row: dict) -> tuple[Decision, str | None]
 
     if rule == SAID_LATER:
         fresh = said_later_decision(memory_path, item_id, fm)
+    if rule in silence_close.RULES and fresh is None:
+        fresh = silence_close.Pass(memory_path, today=today).decide(path, fm)[0]
     if rule in ENGINE_FREE or rule == SAID_LATER:
         if fresh is None or fresh.rule != rule or fresh.request != request:
             raise Unvetted("changed")

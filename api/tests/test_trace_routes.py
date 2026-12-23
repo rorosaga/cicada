@@ -361,13 +361,23 @@ def test_no_agent_door_reads_the_traces_store():
                             check=True).stdout.decode("utf-8").split("\0")
     sources = [ROOT / rel for rel in listed if rel.endswith(".py")]
     assert any(p.name == "mcp_tools.py" for p in sources) and any(p.parent.name == "remote" for p in sources)
-    readers = set()
+    readers, sealers = set(), set()
     for path in sources:
         if "tests" in path.parts or path.name.startswith("trace_") or path.name == "traces.py" or not path.is_file():
             continue
-        if {"trace_store", "trace_memory", "trace_keys", "trace_seal"} & {n.split(".")[-1] for n in _imports(path)}:
+        if "trace_" not in path.read_text(encoding="utf-8"):
+            continue            # it cannot import one: not parsed (this runs before every push)
+        names = {n.split(".")[-1] for n in _imports(path)}
+        if {"trace_store", "trace_memory"} & names:
             readers.add(path.relative_to(ROOT).as_posix())
+        if {"trace_keys", "trace_seal"} & names:
+            sealers.add(path.relative_to(ROOT).as_posix())
     assert readers == {"api/main.py"}, readers   # main.py: the router include and the retention sweep only
+    # The cipher and the key holder, never the traces: the training record (G283) seals its own file under its own key.
+    assert sealers <= {"api/main.py", "api/services/training_record.py"}, sealers
+    from api.services import trace_keys, training_record
+
+    assert training_record.KEY_NAME != trace_keys.KEY_FILE_NAME.removesuffix(".key")
 
 
 def test_the_traces_body_limits_are_bounded():

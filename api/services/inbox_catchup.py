@@ -43,7 +43,7 @@ from loguru import logger
 
 from api.services import (bank_index, episode_time, inbox_wording, markdown_parser, page_use, question_order,
                           same_name)
-from api.services import private_store
+from api.services import private_store, same_name_pick
 
 LIMIT = 3
 CURSOR_HOURS = 12
@@ -276,6 +276,8 @@ def propose_nicknames(memory_path: Path, today: date, *, budget: Budget, skip: f
     """Ask "Are A and B the same person?" for pairs spelling alone suggests, within the drain's budget and
     :data:`NICKNAME_MAX_OPEN`. Writes ordinary ``merge_suggestion`` questions (the shape ``ClarificationManager``
     writes, marked ``detected: spelling``), the less-used page as the one asked about. Files only."""
+    from api.services import silence_close
+
     memory_path = Path(memory_path)
     report = NicknameReport()
     found = nickname_candidates(memory_path, report)
@@ -289,6 +291,9 @@ def propose_nicknames(memory_path: Path, today: date, *, budget: Budget, skip: f
             continue
         if f"entities/{a}.md" in skip or f"entities/{b}.md" in skip:
             report.skip("page_dirty")
+            continue
+        if silence_close.asked_and_quiet(memory_path, a, b):
+            report.skip("not_answered")
             continue
         if not budget.take("nickname"):
             report.skip("drain_budget")
@@ -444,8 +449,8 @@ def spoken_for(memory_path: Path, entry: Entry, fm: dict, today: str) -> inbox_w
 
     same = same_name.qualifiers(memory_path)
     titled = []
-    for pid in fm.get("same_title") or []:
-        if isinstance(pid, str) and (p := page(pid)) is not None:
+    for pid in same_name_pick.offered(fm, page):
+        if (p := page(pid)) is not None:
             titled.append({"id": pid, "name": str(p.get("name") or pid), "type": str(p.get("type") or ""),
                            "qualifier": same.get(pid), "roles": p.get("owner_roles")})
     owner_id = everyday_names.owner_id(memory_path)

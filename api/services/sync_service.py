@@ -266,6 +266,8 @@ def _builders(mp: Path, sleep_state, reuse: dict) -> dict:
             # G191 v4: the bookmark seen-set carries which links left a browser (`leftBrowser` on `/sources`, `left`
             # on a bookmark channel's items); the directory fingerprint reads only `*.md`, so it rides by its mtime.
             f":{file_mtime(mp / 'sources' / 'bookmark_seen.json'):.6f}"
+            # G245: a list read again can move a save's place and nothing else (`save_dates.FILE`).
+            f":{file_mtime(mp / 'sources' / 'list_order.json'):.6f}"
             # 2026-11-03: the chat sources' settings carry each chat's tick and pin, which a chat source's page lists
             # (`channel_items._chat_rows`): a pin moves no other component.
             + "".join(f":{file_mtime(mp / 'sources' / name):.6f}" for name in CHAT_SETTINGS_FILENAMES)

@@ -41,7 +41,7 @@ final class FeedViewModel {
         // timestamp, falling back to it only when no source date parsed.
         // Compared as real Dates (review finding), not raw strings — see
         // MediaFeedItem.recencyDate's doc for the same-day tie-break rule.
-        case .recent: return base.sorted { $0.recencyDate > $1.recencyDate }
+        case .recent: return MediaFeedItem.newestFirst(base)
         }
     }
 

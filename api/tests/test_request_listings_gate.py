@@ -129,7 +129,7 @@ def test_a_ledger_changing_alone_moves_the_entities_stamp_and_the_built_inbox_ke
     today = "2026-10-29"
     key = inbox_service._built_inputs(bank, today)
     stamp = sync_service.components(bank, keys=("entities",))["entities"]
-    ledger = bank / "entities" / f"alpha-project{bank_index.LEDGER_SUFFIX}"
+    ledger = bank / "entities" / f"alpha-project{bank_index.LEDGER_SUFFIXES[1]}"
     ledger.write_text('{"id": "clm_x"}\n', encoding="utf-8")   # what a page write's after-step does to a ledger
     assert inbox_service._built_inputs(bank, today) != key
     moved = sync_service.components(bank, keys=("entities",))["entities"]

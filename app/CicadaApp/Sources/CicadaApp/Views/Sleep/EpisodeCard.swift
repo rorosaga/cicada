@@ -48,12 +48,12 @@ enum EpisodeChange: String, Equatable {
 
 /// A queued or read episode's words, pure (`SleepDetailsTests`).
 enum EpisodeRowText {
-    /// "Nov 3, 2026 14:02" — the year kept (a queue can span years after a bulk import); "—" for an
+    /// "Nov 3, 14:02", with the year when it is another one (a queue can span years after a bulk import); empty for an
     /// empty stamp; the raw start of anything that does not parse, rather than a blank.
     static func time(_ raw: String) -> String {
         guard !raw.isEmpty else { return "" }
         guard let date = parse(raw) else { return String(raw.prefix(16)) }
-        return display.string(from: date)
+        return DayWords.dayAndTime(date)
     }
 
     /// What a copy from the row's context menu takes, named for the row's second line when a person can use the name:
@@ -96,7 +96,7 @@ enum EpisodeRowText {
     /// names it once (DR-38), and the mark carries it at a glance.
     /// `machine` (2026-11-24): the name of the machine it came from, said only when it is another one (two machines or
     /// more, no machine chosen as the filter) — after its age, so the line still reads where, when, who.
-    static func footer(_ item: EpisodeQueueItem, target: String?, now: Date = Date(),
+    static func footer(_ item: EpisodeQueueItem, target: String?, now: Date = DayWords.today,
                        showsState: Bool = true, machine: String? = nil) -> [String] {
         // A meeting says its length where a file would say its name (its call app's mark leads the footer).
         var parts = item.meeting != nil ? (MeetingApp.length(seconds: item.meeting?.durationS).map { [$0] } ?? [])
@@ -127,11 +127,11 @@ enum EpisodeRowText {
     }
 
     /// What VoiceOver reads for a card: the title, then the footer's words.
-    static func cardLabel(_ item: EpisodeQueueItem, target: String?, now: Date = Date(),
+    static func cardLabel(_ item: EpisodeQueueItem, target: String?, now: Date = DayWords.today,
                           showsState: Bool = true, machine: String? = nil) -> String {
         // The others are footer words.
         let marker = showsState ? EpisodeChange.of(item).flatMap { $0 == .new ? $0.spoken : nil } : nil
-        return ([item.title ?? Copy.SleepDetailsWords.untitled]
+        return ([DayWords.inText(item.title ?? Copy.SleepDetailsWords.untitled)]
                 + footer(item, target: target, now: now, showsState: showsState, machine: machine)
                 + [marker].compactMap { $0 }).joined(separator: ", ")
     }
@@ -145,12 +145,6 @@ enum EpisodeRowText {
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: raw)
     }
-
-    private static let display: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "MMM d, yyyy HH:mm"
-        return f
-    }()
 }
 
 /// What a row does (owner 2026-10-19), pure so `SleepDetailsTests` holds it: a click opens the stored episode in the
@@ -230,7 +224,7 @@ struct EpisodeCard: View {
                         // G249 — a saved post's compact card: who posted it and its words, the stored picture beside.
                         PostCardCompact(brief: post, title: item.title, faded: faded)
                     } else {
-                        Text(item.title ?? Copy.SleepDetailsWords.untitled)
+                        Text(DayWords.inText(item.title ?? Copy.SleepDetailsWords.untitled))
                             .font(CicadaTheme.rowFont)
                             .foregroundStyle(faded ? CicadaTheme.textSecondary : CicadaTheme.textPrimary)
                             .lineLimit(1)

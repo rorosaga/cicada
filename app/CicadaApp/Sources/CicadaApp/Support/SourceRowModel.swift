@@ -49,16 +49,9 @@ enum SourceRowText {
                          timeZone: TimeZone = .autoupdatingCurrent) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = locale
-        formatter.timeZone = timeZone
-        if calendar.isDate(date, inSameDayAs: now) {
-            formatter.dateStyle = .none
-            formatter.timeStyle = .short
-        } else {
-            formatter.setLocalizedDateFormatFromTemplate("MMMd")
-        }
-        return Copy.importedAt(formatter.string(from: date))
+        return Copy.importedAt(calendar.isDate(date, inSameDayAs: now)
+            ? DayWords.time(date, locale: locale, timeZone: timeZone)
+            : DayWords.day(date, now: now, locale: locale, timeZone: timeZone))
     }
 
     static func trailing(_ status: SourceRowStatus, now: Date, locale: Locale = .autoupdatingCurrent) -> String? {

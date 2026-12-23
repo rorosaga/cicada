@@ -222,10 +222,10 @@ final class GitHubReposTests: XCTestCase {
         var r = repo(owned: false)
         r.starred = true
         r.starredAt = "2026-09-12T08:30:00+00:00"
-        XCTAssertEqual(RepositoryText.relation(r, today: today, locale: locale), "You starred it Sep 12")
+        XCTAssertEqual(RepositoryText.relation(r, today: today, locale: locale), "You starred it Sep 12th")
         r.starred = false
         r.unstarredOn = "2026-10-30"
-        XCTAssertEqual(RepositoryText.relation(r, today: today, locale: locale), "No longer starred since Oct 30")
+        XCTAssertEqual(RepositoryText.relation(r, today: today, locale: locale), "No longer starred since Oct 30th")
         r.unstarredOn = nil
         r.added = true
         XCTAssertEqual(RepositoryText.relation(r, today: today, locale: locale), Copy.GitHub.youAdded)

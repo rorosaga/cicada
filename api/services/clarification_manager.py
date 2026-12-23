@@ -78,6 +78,12 @@ class ClarificationManager:
             _DUPLICATE_PREFIX
         )
         kind = "merge_suggestion" if is_duplicate else "clarification"
+        if is_duplicate and same_title:
+            # 2026-12-21: Stage 2 finds a title's pages whatever their status (a name said again may bring one back), but a
+            # question never offers one nobody sees any more.
+            from api.services import which_one
+
+            same_title, target_id = which_one.offerable(self.memory_path, same_title, target_id)
         # §2.2 dedup key: (entity_id, uncertainty_type) for a clarification,
         # the sorted entity pair for a merge suggestion. A collision is a
         # RE-ASK of the same question — bump `updated_date` and write nothing.
@@ -98,6 +104,11 @@ class ClarificationManager:
                     "clarification: merge pair (%s, %s) was rejected by the user, not re-proposing",
                     entity_name, second,
                 )
+                return None
+            from api.services import silence_close
+
+            if silence_close.asked_and_quiet(self.memory_path, sanitize_id(entity_name), second, source_episode):
+                logger.info("clarification: merge pair went unanswered and nothing new was said, not proposing")
                 return None
             own = self.memory_path / "entities" / f"{sanitize_id(entity_name)}.md"
             if not own.is_file() and merge_rejections.said_same(self.memory_path, entity_name) == second:

@@ -58,12 +58,13 @@ class KeyProvider(Protocol):
 class FileKeyProvider:
     """INTERIM (G218): a 0600 file. See the module docstring for what it protects and what it does not."""
 
-    def __init__(self, path: Path | None = None):
+    def __init__(self, path: Path | None = None, name: str = "traces"):
         self._path = path
+        self._name = name       # "traces" (G218) or the training record's own key (G283)
 
     @property
     def path(self) -> Path:
-        return self._path or (runtime_layout.cicada_home() / KEY_FILE_NAME)
+        return self._path or (runtime_layout.cicada_home() / f"{self._name}.key")
 
     def load(self) -> bytes | None:
         path = self.path
@@ -142,14 +143,15 @@ class CredentialKeyProvider:
     file there keeps no mode bits. One credential per Cicada home. ``create`` refuses a key that exists, as the file's
     ``link()`` does; the read before the write is not atomic, and the store's own lock serialises the callers."""
 
-    def __init__(self, home: Path | None = None):
+    def __init__(self, home: Path | None = None, name: str = "traces"):
         self._home = home
+        self._name = name
 
     @property
     def target(self) -> str:
         from api.services import wincred
 
-        return wincred.prefix(self._home or runtime_layout.cicada_home(), "key") + "traces"
+        return wincred.prefix(self._home or runtime_layout.cicada_home(), "key") + self._name
 
     def load(self) -> bytes | None:
         from api.services import wincred
@@ -185,12 +187,12 @@ class CredentialKeyProvider:
         return "a key in Windows Credential Manager, kept apart from the traces"
 
 
-def provider() -> KeyProvider:
-    """The custody in force. INTERIM (G218): the 0600 file until the owner rules on the Keychain or Secure Enclave;
+def provider(name: str = "traces") -> KeyProvider:
+    """The custody in force, one key per store (``name``). INTERIM (G218): the 0600 file until the owner rules on the Keychain or Secure Enclave;
     on Windows, Credential Manager (a file there keeps no mode bits)."""
     if os.name == "nt":
-        return CredentialKeyProvider()
-    return FileKeyProvider()
+        return CredentialKeyProvider(name=name)
+    return FileKeyProvider(name=name)
 
 
 _BACKUP_XATTR = b"com.apple.metadata:com_apple_backup_excludeItem"

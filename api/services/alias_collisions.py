@@ -42,6 +42,17 @@ ruling 4's switch (`same_name_tend.main_engine`): both pages (name, type, other 
 or put off is theirs: this step reads, closes, rewrites and counts none of them, asks no second question beside one, and
 leaves the pair alone until they answer or the day passes (`person_holds`).
 
+**Cicada's own open suggestions to remove a wrong name** (`wrong_aliases.propose`; the owner's yes, 2026-12-22, amending "the
+person applies or leaves it") are settled here too, first (:func:`suggestion`, :func:`_tend_suggestions`): the name comes off
+as the same undoable ``alias_apart`` settle. The proof is read again when it acts, and every part must hold: the suggestion is
+Cicada's and removes one name; both pages are still there (an archived page is; its name is still that thing's); the record
+holds them as two things (never a model's read of the pages: that is the pair rule's, below its own limits); and Sleep added
+the name itself (:func:`added_by_sleep`), so never one the person typed, never one they kept, never the page's own title. The
+person's own words saying the name do not stop it here: they were asked about this very name, and naming a library in a
+conversation about its language is no sign the language is called that. A suggestion the record does not prove, or whose pair
+has an open "same as?", stays open for the person: silence never drops it (:func:`stays_open`), and no later step of the run
+takes that name.
+
 Sleep never folds two pages here: the fold stays the person's call. A person page on either side, or the owner's, is never
 read (ruling 74). What a read stood on is kept outside every bank, ids and a hash only (`_seen`).
 """
@@ -395,6 +406,191 @@ async def assess(memory_path: Path, pair: Pair, judge) -> Plan:
     return plan
 
 
+# --------------------------------------------------------------------------- Cicada's own suggestions to remove a name
+
+
+@dataclass
+class Suggestion:
+    """One open ``wrong_alias`` suggestion: ``proven`` (Cicada may carry it out), else ``why`` it is left."""
+
+    path: Path
+    fm: dict
+    body: str
+    pair: Pair | None = None
+    proven: bool = False
+    why: str = ""
+
+
+def added_by_sleep(memory_path: Path, page_id: str, alias: str) -> bool:
+    """Does the page's history say Sleep put ``alias`` there? The commit that last added it is a Sleep cycle's, with Sleep's own
+    line for the page: ``create`` (no page before it, so nobody else's edit can be in it), or ``update`` when a conversation
+    that commit read says the name (a hand edit swept up by an old Sleep commit has none). An inbox answer, a hand edit, an
+    agent, a join, or a history that cannot be read is not Sleep's. Who added a name is stored nowhere but git."""
+    from api.services import git_service, markdown_parser, private_store
+
+    rel, want = f"entities/{page_id}.md", wrong_aliases._fold(alias)
+
+    def lists(rev: str) -> bool:
+        try:
+            split = markdown_parser.split_frontmatter(git_service._git_sync(memory_path, "show", f"{rev}:{rel}"))
+            names = (markdown_parser.load_yaml(split[0]) or {}).get("aliases") if split else None
+        except Exception:  # noqa: BLE001 - not there yet, or unreadable: it lists nothing
+            return False
+        return isinstance(names, list) and any(isinstance(n, str) and wrong_aliases._fold(n) == want for n in names)
+
+    try:
+        # Only the commits that wrote or took the name as a list line of its own, as a page's header holds it: the word is
+        # in the prose of a hundred others. A header written some other way is not found, and the name stays.
+        spelt = "".join(ch if ch.isalnum() else "." for ch in alias)
+        shas = git_service._git_sync(memory_path, "log", "--format=%H", f"-G^ *- .?{spelt}.?$", "--", rel).split()
+        sha = next((h for h in shas if lists(h) and not lists(f"{h}^")), None)
+        if sha is None or not lists("HEAD"):
+            return False
+        subject, body = git_service._git_sync(memory_path, "log", "-1", "--format=%s%x1f%b", sha).split("\x1f", 1)
+    except git_service.GitError:
+        return False
+    if git_service._cycle_kind(subject) != "sleep":
+        return False
+    lines = [ln.strip() for ln in body.splitlines()]
+    if any(ln.startswith(f"{rel}: create (source: ep_") for ln in lines):
+        return True
+    if not any(ln.startswith(f"{rel}: update (source: ep_") for ln in lines):
+        return False
+    # The page's line names one conversation; the name may come from any the batch read.
+    for episode in dict.fromkeys(re.findall(r"\bep_\d{4}-\d{2}-\d{2}_\d+\b", body)):
+        try:
+            if _whole_word(alias, private_store.read_text(private_store.path(memory_path, episode))):
+                return True
+        except Exception:  # noqa: BLE001 - deleted since: it cannot vouch for the name
+            continue
+    return False
+
+
+def _title_holders(entries) -> dict[str, list[str]]:
+    """Every page a name is the title of, an archived one too: a thing that faded is still that thing."""
+    index: dict[str, list[str]] = {}
+    for f in entries:
+        fm = f.frontmatter or {}
+        if fm.get("status") != "dropped" and not _is_media(fm):
+            for key in {_key(fm.get("name") or f.stem), _key(f.stem.replace("-", " "))} - {""}:
+                index.setdefault(key, []).append(f.stem)
+    return index
+
+
+def asked_pairs(memory_path: Path) -> set[str]:
+    """The pair keys with an open "same as?" question, the person's own among them: one scan of the inbox."""
+    return {key for _p, _fm, key in _questions(memory_path)}
+
+
+def suggestion(memory_path: Path, path: Path, fm: dict, body: str = "", *, today: str | None = None,
+               asked: set[str] | None = None) -> Suggestion:
+    """May Cicada remove the name this suggestion is about by itself, as the bank stands now? ``asked``: :func:`asked_pairs`,
+    when the caller has it. Engine-free: reads files and the page's history."""
+    from api.services import bank_index
+
+    s = Suggestion(Path(path), dict(fm), body)
+    edit = fm.get("edit") if isinstance(fm.get("edit"), dict) else {}
+    names = edit.get("remove_aliases") if isinstance(edit.get("remove_aliases"), list) else []
+
+    def left(why: str) -> Suggestion:
+        s.why = why
+        return s
+
+    if (fm.get("kind") != "page_edit" or fm.get("origin") != wrong_aliases.ORIGIN
+            or fm.get("proposed_by") != wrong_aliases.AUTHOR or set(edit) != {"remove_aliases"} or len(names) != 1):
+        return left("not_cicadas")
+    if _held(fm, today or date.today().isoformat()):
+        return left("person_holds")
+    holder = str(fm.get("entity_id") or "")
+    page = bank_index.file(memory_path, "entities", f"{holder}.md") if holder else None
+    hfm = (page.frontmatter or {}) if page is not None else {}
+    if not hfm or str(hfm.get("status") or "") == "dropped":
+        return left("page_gone")
+    alias = next((a for a in hfm.get("aliases") or [] if isinstance(a, str)
+                  and wrong_aliases._fold(a) == wrong_aliases._fold(names[0])), None)
+    if alias is None:
+        return left("name_gone")
+    if wrong_aliases._fold(alias) in wrong_aliases.kept(hfm):
+        return left("kept")
+    if _key(alias) in (_key(hfm.get("name") or holder), _key(holder.replace("-", " "))):
+        return left("own_title")
+    index = bank_index.derived(Path(memory_path), "entities", "alias_collisions.title_holders", _title_holders)
+    others = [p for p in index.get(_key(alias), ()) if p != holder]
+    if len(others) != 1:
+        return left("other_page_gone" if not others else "several_pages")
+    other = others[0]
+    if "person" in (_kind(hfm), _kind(bank_index.file(memory_path, "entities", f"{other}.md").frontmatter or {})):
+        return left("person")
+    s.pair = Pair(*sorted((holder, other)), listed={holder: alias})
+    if not added_by_sleep(memory_path, holder, alias):
+        return left("not_sleeps")
+    if s.pair.key in (asked_pairs(memory_path) if asked is None else asked):
+        return left("asked")   # whether they are one thing is still open
+    if not _two_things(memory_path, holder, other):
+        return left("unproven")
+    s.proven = True
+    return s
+
+
+def suggestions(memory_path: Path, *, today: str | None = None) -> list[Suggestion]:
+    """Every open suggestion of Cicada's to remove a name, with what may be done about it."""
+    from api.services import bank_index, inbox_tend
+
+    rows = [row for row in inbox_tend.pending(Path(memory_path))
+            if row[1].get("kind") == "page_edit" and row[1].get("origin") == wrong_aliases.ORIGIN]
+    if not rows:
+        return []
+    with bank_index.shared_scans():
+        asked = asked_pairs(memory_path)
+        return [suggestion(memory_path, path, fm, body, today=today, asked=asked) for path, fm, body in rows]
+
+
+#: Left for the person: the record does not prove it, or whether the two are one thing is still open.
+_STAYS = frozenset({"unproven", "asked"})
+
+
+def stays_open(memory_path: Path, path: Path, fm: dict, *, asked: set[str] | None = None) -> bool:
+    """May silence not drop this suggestion (owner, 2026-12-22)? Cicada will carry it out itself, or it waits for the person."""
+    s = suggestion(memory_path, path, fm, asked=asked)
+    return s.proven or s.why in _STAYS
+
+
+def _settle_suggestions(memory_path: Path, day: str, report: Report) -> set[tuple[str, str]]:
+    """Carries out what the record proves; returns the ``(page, name)`` left to the person, which no later step of the run takes."""
+    theirs: set[tuple[str, str]] = set()
+    for s in suggestions(memory_path, today=day):
+        if not s.proven:
+            report.skip(s.why)
+            if s.why in _STAYS or s.why == "not_sleeps":
+                theirs |= set(s.pair.listed.items())
+            continue
+        try:
+            ok = _settle_suggestion(memory_path, s, day)
+        except Exception as exc:  # noqa: BLE001 - one that will not settle never stops the others
+            logger.info(f"Wrong name not removed: {type(exc).__name__}")
+            ok = False
+        report.removed += ok
+        if not ok:
+            report.skip("not_applied")
+    return theirs
+
+
+def _settle_suggestion(memory_path: Path, s: Suggestion, day: str) -> bool:
+    """The settle, on the proof as it stands under the page lock."""
+    from api.services import markdown_parser, page_lock
+
+    with page_lock.page_lock(memory_path):
+        try:
+            fm = dict(markdown_parser.parse(s.path).frontmatter)
+        except Exception:  # noqa: BLE001 - answered or withdrawn meanwhile
+            return False
+        now = suggestion(memory_path, s.path, fm, s.body, today=day)
+        if not now.proven:
+            return False
+        plan = Plan(now.pair, APART, "record_says_two", sorted(now.pair.listed.items()))
+        return _settle_sync(memory_path, plan, day, item=(s.path, fm, s.body))
+
+
 # --------------------------------------------------------------------------- what was read, outside every bank
 
 
@@ -497,16 +693,17 @@ def open_questions(memory_path: Path, pair: Pair, today: str | None = None) -> l
 # --------------------------------------------------------------------------- the writers
 
 
-def _settle_sync(memory_path: Path, plan: Plan, today: str) -> bool:
+def _settle_sync(memory_path: Path, plan: Plan, today: str, *, item: tuple[Path, dict, str] | None = None) -> bool:
     """One pair's settle as ONE Sleep commit: the aliases removed (``aliases_removed``, through the page edit writer), every
     open question about the pair closed, and the settle's record (``inbox/settled/<id>.md``, so the Inbox lists it and
-    undoes it like any other). The caller holds Sleep's window. False when nothing was written."""
+    undoes it like any other). ``item``: the suggestion this settles, whose own record it is; no other question is touched.
+    The caller holds Sleep's window. False when nothing was written."""
     from api.services import bank_index, git_service, page_edits, page_lock
 
     pair = plan.pair
     if plan.rule not in (APART, QUIET) or person_holds(memory_path, pair, today):
         return False   # a doubt closes nothing; a question the person holds is theirs
-    questions = open_questions(memory_path, pair, today)
+    questions = [] if item else open_questions(memory_path, pair, today)
     with page_lock.page_lock(memory_path):
         if plan.rule == APART:
             for holder, alias in plan.removals:   # the pair must still be what it was read as
@@ -530,7 +727,7 @@ def _settle_sync(memory_path: Path, plan: Plan, today: str) -> bool:
                 backups[path] = path.read_bytes() if path.is_file() else None
 
         try:
-            return _write_settle(memory_path, plan, today, questions, edits, before, paths, backup)
+            return _write_settle(memory_path, plan, today, questions, edits, before, paths, backup, item)
         except Exception:
             for path, data in backups.items():   # a settle that fails halfway leaves the bank as it was
                 if data is None:
@@ -541,7 +738,7 @@ def _settle_sync(memory_path: Path, plan: Plan, today: str) -> bool:
             raise
 
 
-def _write_settle(memory_path: Path, plan: Plan, today: str, questions, edits, before, paths: list[str], backup) -> bool:
+def _write_settle(memory_path: Path, plan: Plan, today: str, questions, edits, before, paths: list[str], backup, item=None) -> bool:
     from api.services import bank_index, git_service, inbox_service, inbox_tend, markdown_parser, page_edits
 
     pair = plan.pair
@@ -554,7 +751,11 @@ def _write_settle(memory_path: Path, plan: Plan, today: str, questions, edits, b
             backup(memory_path / rel)
             (memory_path / rel).unlink(missing_ok=True)
             paths.append(rel)
-    if questions:
+    if item:
+        # Its own file is among the moot proposals above. An undo puts back everything but the question itself, so taking
+        # the removal back leaves the name kept and nothing asked.
+        item_id, qfm, qbody = item[0].stem, dict(item[1]), item[2]
+    elif questions:
         item_id, qfm, qbody = questions[0][0].stem, dict(questions[0][1]), ""
         for path, _fm in questions:
             qbody = qbody or markdown_parser.parse(path).body
@@ -581,7 +782,8 @@ def _write_settle(memory_path: Path, plan: Plan, today: str, questions, edits, b
     answer = (f"Removed {', '.join('“' + a + '”' for _h, a in plan.removals)} from "
               f"{' and '.join(sorted({names[h] for h, _a in plan.removals}))}" if plan.removals else
               "Not a question: nothing was changed")
-    d = inbox_tend.Decision(item_id, "merge_suggestion", plan.rule, None, answer=answer, reason=plan.reason)
+    kind = str(qfm.get("kind") or "merge_suggestion")
+    d = inbox_tend.Decision(item_id, kind, plan.rule, None, answer=answer, reason=plan.reason)
     rec = inbox_tend._record(qfm, d, plan.model or "cicada", None)
     if plan.removals:
         rec["alias_apart"] = [{"page": h, "alias": a} for h, a in plan.removals]
@@ -593,7 +795,7 @@ def _write_settle(memory_path: Path, plan: Plan, today: str, questions, edits, b
     bank_index.invalidate(memory_path)
     lines = [f"{rel}: updated (source: {item_id}, trigger: {inbox_tend.TRIGGER}:{plan.rule})"
              for rel in dict.fromkeys(paths)]
-    message = git_service.build_commit_message(f"Inbox settled by Sleep (merge_suggestion) {today}", lines,
+    message = git_service.build_commit_message(f"Inbox settled by Sleep ({kind}) {today}", lines,
                                                authors=[plan.model] if plan.model else ["cicada"])
     git_service.commit_touched_sync(memory_path, message, list(dict.fromkeys(paths)), before=before,
                                     kept_subject=f"Uncommitted edit kept apart {today}",
@@ -626,8 +828,10 @@ def ask_sync(memory_path: Path, pair: Pair, today: str) -> str | None:
     """The ONE question for a pair read as one thing under two names (``alias_collision``, ``fold_page``): an open "same
     as?" about the pair is rewritten into it, else it is written new; committed as Cicada's own file. ``None`` when a
     question of this kind is already open or nothing needed writing."""
-    from api.services import (bank_index, git_service, inbox_service, markdown_parser, page_lock, page_use)
+    from api.services import (bank_index, git_service, inbox_service, markdown_parser, page_lock, page_use, silence_close)
 
+    if silence_close.asked_and_quiet(memory_path, pair.a, pair.b):
+        return None
     if person_holds(memory_path, pair, today):
         return None   # the person took one back or put it off: never a second question beside it
     questions = open_questions(memory_path, pair, today)
@@ -690,6 +894,7 @@ async def tend(memory_path: Path, settings, judge, *, today: date | None = None,
     memory_path = Path(memory_path)
     day = (today or date.today()).isoformat()
     report = Report()
+    theirs = await asyncio.to_thread(_settle_suggestions, memory_path, day, report)
     seen = _seen(memory_path)
     found = [p for p in await asyncio.to_thread(pairs, memory_path)]
     held = await asyncio.to_thread(held_pairs, memory_path, day)
@@ -700,6 +905,9 @@ async def tend(memory_path: Path, settings, judge, *, today: date | None = None,
             continue
         if pair.key in held:   # the person took a settle back or put the question off: it is theirs until they answer
             report.skip("person_holds")
+            continue
+        if theirs & set(pair.listed.items()):
+            report.skip("left_to_person")
             continue
         plan = await asyncio.to_thread(triage, memory_path, pair)
         mark = await asyncio.to_thread(digest, memory_path, pair)
@@ -764,7 +972,8 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, judge=N
     report = Report()
     try:
         found = await asyncio.to_thread(pairs, memory_path)
-        if not any(not p.skip for p in found):
+        asked = await asyncio.to_thread(suggestions, memory_path, today=(today or date.today()).isoformat())
+        if not any(not p.skip for p in found) and not any(s.proven for s in asked):
             return report
         no_model = False
         if judge is None:

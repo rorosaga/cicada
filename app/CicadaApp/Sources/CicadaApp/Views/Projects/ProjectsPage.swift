@@ -14,7 +14,7 @@ struct ProjectsPage: View {
     @Environment(BacklogCache.self) private var backlogCache
     @Environment(AppRouter.self) private var router
     @Environment(ProvenanceRouter.self) private var provenance
-    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    private var labelledSidebar: Bool { SidebarFold.shared.labelled }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var columns = ListColumns<String>()
@@ -73,7 +73,8 @@ struct ProjectsPage: View {
         let counts = ProjectsModel.counts(rows, today: today)
         let openId = columns.openId
         ProgressiveColumns(panel: "projects", hasDetail: openId != nil, hasTrailing: provenance.isPresented || trailing != nil,
-                           navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
+                           navWidth: ShellMetrics.navWidth(labelled: labelledSidebar),
+                           detailWants: ProjectKnowledgeLayout.columnWants) { plan in
             EyebrowRow(eyebrow: cache.list.map { ProjectsModel.eyebrow(partial: $0.partial) } ?? Copy.Projects.page,
                        horizontalPadding: openId == nil && !provenance.isPresented ? plan.gutter : CicadaTheme.spacingXL) {
                 HStack(spacing: CicadaTheme.spacingXS) {
@@ -150,6 +151,8 @@ struct ProjectsPage: View {
         .onRailReselect(.projects, router: router) { popToRoot() }
         .task { await cache.refreshList() }
         .onAppear { openPendingProject(); arrive() }
+        .onChange(of: columns.openId, initial: true) { _, id in cache.openId = id }   // the sidebar's selected row
+        .onDisappear { cache.openId = nil }
         .onChange(of: router.pendingProject) { _, _ in openPendingProject() }
         .onChange(of: cache.list?.projects.map(\.id)) { _, ids in
             guard let ids else { return }

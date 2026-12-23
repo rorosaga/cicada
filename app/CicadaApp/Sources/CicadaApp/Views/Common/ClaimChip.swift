@@ -56,7 +56,12 @@ struct ClaimChip: View {
                 }
             }
 
-            if !claim.isValid, let to = claim.validTo {
+            if claim.isValid, claim.unsure != nil {
+                Text(Copy.Pages.notConfirmed)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+            }
+            if !claim.isValid, let to = DayWords.day(iso: claim.validTo) {
                 Text("superseded \(to)")
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
@@ -241,8 +246,9 @@ private let wikilinkPattern = try? NSRegularExpression(pattern: "\\[\\[([^\\[\\]
 func renderWikilinks(_ text: String, links: PageLinkIndex? = nil) -> AttributedString {
     // Emphasis marks and code ticks are markup, not words (2026-11-23); a link reads as the page's own name when the
     // caller has the graph (`PageLineText`, `Store.links`), else as the words it was written under.
-    let text = text.contains(where: { "*_`".contains($0) })
-        ? ExcerptText.stripMarkup(text, keepLines: false, lines: false, underscores: true).text : text
+    let spoken = DayWords.inText(text)
+    let text = spoken.contains(where: { "*_`".contains($0) })
+        ? ExcerptText.stripMarkup(spoken, keepLines: false, lines: false, underscores: true).text : spoken
     var result = AttributedString()
     guard let regex = wikilinkPattern else {
         var plain = AttributedString(text)

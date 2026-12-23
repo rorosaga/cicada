@@ -286,6 +286,9 @@ def _translate(exc: Exception) -> engine_errors.EngineError:
         return engine_errors.EngineTimeout(TIMED_OUT)
     if isinstance(exc, (anthropic.APIConnectionError, httpx2.TransportError)):
         return engine_errors.EngineConnectionLost(LOST)
+    cause = engine_cause.classify(exc)
+    if cause == "network_blocked":
+        return engine_errors.EngineBlocked(engine_cause.sentence(cause))
     if isinstance(exc, WorkloadIdentityError):
         # The sign-in's renewal (`POST /v1/oauth/token`): an answer that refused it is an expired sign-in; no answer at
         # all is the network's doing, never the person's to fix by signing in.
@@ -296,9 +299,10 @@ def _translate(exc: Exception) -> engine_errors.EngineError:
         return engine_errors.EngineSignedOut(SIGNED_OUT)   # the profile went away or became unreadable mid-run
     if not isinstance(exc, anthropic.APIStatusError):
         return engine_errors.EngineConnectionLost(SERVICE_FAILED)
-    cause = engine_cause.classify(exc)
     if cause == "spending_limit" or status == 402:
         return _key_limit(engine_errors.EngineExhausted(engine_cause.sentence("spending_limit")))
+    if status == 403 and kind in (None, "forbidden"):   # not the key's own `permission_error`: the network was refused
+        return engine_errors.EngineBlocked(engine_cause.sentence("network_blocked"))
     if status in (401, 403) or cause == "auth":
         # 2026-12-05: a refused key read "isn't signed in" in Ask. Each credential says its own fix.
         if signin:
@@ -383,12 +387,20 @@ class _Usage:
     cache_write: int = 0
     cache_write_1h: int = 0
     searches: int = 0
+    #: The output that went to thinking, over every turn; ``None`` once any turn did not say.
+    thinking: int | None = None
+    turns: int = 0
     #: The price against a live call's: ``anthropic_batch.PRICE_SHARE`` for an answer a batch gave.
     price_share: float = 1.0
 
     def add(self, usage) -> None:
+        from api.services import telemetry
+
         self.input_tokens += int(getattr(usage, "input_tokens", 0) or 0)
         self.output_tokens += int(getattr(usage, "output_tokens", 0) or 0)
+        said = telemetry.thinking_of(usage)
+        self.thinking = None if said is None or (self.turns and self.thinking is None) else (self.thinking or 0) + said
+        self.turns += 1
         self.cache_read += int(getattr(usage, "cache_read_input_tokens", 0) or 0)
         self.cache_write += int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
         split = getattr(usage, "cache_creation", None)
@@ -432,6 +444,7 @@ def _shim(*, text: str, stop_reason: str | None, served: str, usage: _Usage, sea
             "cache_read_input_tokens": usage.cache_read,
             "cache_creation_input_tokens": usage.cache_write,
             "prompt_tokens_details": {"cached_tokens": usage.cache_read},
+            "completion_tokens_details": {"reasoning_tokens": usage.thinking},
         },
         "_hidden_params": {"response_cost": cost_usd(served, usage)},
     }

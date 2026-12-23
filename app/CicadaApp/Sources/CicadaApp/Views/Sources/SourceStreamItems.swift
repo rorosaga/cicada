@@ -39,7 +39,7 @@ struct SourceItemCard: View {
         HStack(alignment: .center, spacing: CicadaTheme.scaled(12)) {
             if let still = SavedItemText.stillPath(item) { VideoStill(path: still) }
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(6)) {
-                Text(item.title)
+                Text(DayWords.inText(item.title))
                     .font(CicadaTheme.rowFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(1)

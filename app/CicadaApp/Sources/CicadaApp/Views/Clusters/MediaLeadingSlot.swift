@@ -7,7 +7,8 @@ import CicadaUI
 /// picture, only a source, or neither:
 ///   - a picture that arrived → the picture, with the source's mark as a small corner badge, so the origin is never lost
 ///     to a thumbnail;
-///   - no picture (or one that has not arrived), a source → the source's own mark centred in a ringed well of the same size (DR-48: a ring, not a shadow);
+///   - no picture (or one that has not arrived), a source → the source's own mark centred in a ringed well of the same size (DR-48: a ring, not a shadow), or a
+///     mark that is a tile already at the slot's height, with no well;
 ///   - neither → the well is held empty only while a neighbour draws one, else it takes no space at all.
 /// Nothing is fetched: the mark is the Sources page's own table (`OriginIconography`), and a type glyph is never drawn
 /// (owner 2026-10-28) — an origin with no known mark ("unknown") draws nothing rather than a stand-in.
@@ -43,9 +44,7 @@ struct MediaLeadingSlot: View {
         let showsImage = hasPicture && imageArrived
         ZStack {
             if let origin, !showsImage {
-                CicadaTheme.shape(well.height * 0.2).fill(CicadaTheme.bgBase)
-                    .overlay(CicadaTheme.shape(well.height * 0.2).stroke(CicadaTheme.ring(.resting), lineWidth: 1))
-                    .overlay { OriginMark(origin: origin, size: CicadaTheme.scaled(Self.units * 0.62)) }
+                sourceMark(origin)
                     .help(Copy.Lists.cameFrom(OriginIconography.label(for: origin)))
                     .accessibilityHidden(true)
             }
@@ -61,6 +60,22 @@ struct MediaLeadingSlot: View {
         .frame(width: well.width, height: well.height)
         // The gap to the title belongs to the slot, so a row with no slot has no gap either.
         .padding(.trailing, CicadaTheme.spacingMD)
+    }
+
+    /// The source's mark in place of a picture: centred in a ringed well, or, when it is a tile of its own (X, Cursor),
+    /// standing at the slot's height with no well behind it, so there is never a tile inside a tile (DR-52).
+    @ViewBuilder
+    private func sourceMark(_ origin: String) -> some View {
+        let radius = well.height * 0.2
+        if let picture = MarkPicture.origin(origin, tile: well.height), picture.shape != nil {
+            MarkOnTile(picture: picture, tile: well.height, radius: radius, mark: well.height)
+                .ringed(in: CicadaTheme.shape(radius))
+                .frame(width: well.width, height: well.height)
+        } else {
+            CicadaTheme.shape(radius).fill(CicadaTheme.bgBase)
+                .overlay(CicadaTheme.shape(radius).stroke(CicadaTheme.ring(.resting), lineWidth: 1))
+                .overlay { OriginMark(origin: origin, size: CicadaTheme.scaled(Self.units * 0.62)) }
+        }
     }
 
     private func badge(_ origin: String) -> some View {

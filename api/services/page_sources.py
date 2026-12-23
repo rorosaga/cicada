@@ -40,6 +40,7 @@ from api.services import (
     fact_sources,
     link_views,
     markdown_parser,
+    page_relevance,
     provenance,
     reading_hosts,
     section_provenance,
@@ -208,7 +209,7 @@ def overview(memory_path: Path, page: Path) -> SourcesOverview:
             site=_site(ref) if is_url else None,
             title=title,
             scope=_scope(s),
-            facts=[SourceFact(claim_id=c.id, text=c.text, predicate=c.predicate, context=c.context or "general")
+            facts=[SourceFact(claim_id=c.id, text=page_relevance.said(c, page_relevance.page_names(memory_path)), predicate=c.predicate, context=c.context or "general")
                    for c in facts[:MAX_FACTS]],
             fact_count=len(facts),
         ))

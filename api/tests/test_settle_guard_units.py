@@ -1,7 +1,7 @@
 """A partial restore is never worse than none (G98, `settle_guard`): a page and its claims ledger are one unit, a commit that
 landed is never taken back, and every writer a settle can reach says what it wrote.
 
-The cases are the second review's: a failure before the commit lost the loser page's claims ledger (``claims_ledger.remove`` said
+The cases are the second review's: a failure before the commit lost the loser page's claims ledger (``page_ledgers.remove`` said
 nothing, so the page came back without its claims); a failure after the commit put the settle back on top of the commit that
 holds it; the rename of a page reported neither what it left nor where. Synthetic banks, invented names, a scripted engine.
 """
@@ -11,7 +11,7 @@ import asyncio
 
 import pytest
 
-from api.services import (claims_ledger, entity_picture, git_service, inbox_actor, inbox_service, inbox_tend, merge_closes,
+from api.services import (claims_ledger, page_ledgers, entity_picture, git_service, inbox_actor, inbox_service, inbox_tend, merge_closes,
                           merge_rejections, predicates, same_name_doubts, settle_guard)
 from api.tests import settle_families
 from api.tests import test_inbox_tend as ti
@@ -323,7 +323,7 @@ def test_a_page_removed_by_git_in_a_failed_settle_is_back(memory):
 def _w_ledger_remove(memory):
     ti._entity(memory, "tool-bee", type="tool", body=ti._big_claims("tool-bee"))
     ti._commit(memory)
-    return lambda: claims_ledger.remove(memory / "entities" / "tool-bee.md")
+    return lambda: page_ledgers.remove(memory / "entities" / "tool-bee.md")
 
 
 def _w_ledger_move(memory):

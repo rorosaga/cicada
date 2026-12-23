@@ -21,7 +21,7 @@ now goes back") would revert their files, which is worse than the defect it clos
   :func:`writing` before (the exact bytes and mode the path holds then are its picture, taken once, at the settle's first
   word about it) and :func:`wrote` after (what it left, as git's blob hash; ``None``: absent), or :func:`renamed` for a move.
   The page writers' one funnel (``markdown_parser._replace`` and ``write_new``) does it for every page, ledger line, YAML
-  file and look record it writes; the writers that do not use it do it themselves (``claims_ledger.remove`` and ``move``,
+  file and look record it writes; the writers that do not use it do it themselves (``page_ledgers.remove``, ``claims_ledger.move``,
   ``merge_rejections``, ``same_name_doubts``, ``predicates.update_runtime_map``, ``pending_store.save``,
   ``entity_picture``'s moves and removal, ``merge_closes.close``, ``entity_merge``'s removal of the loser,
   ``role_people.rename``'s page move, ``inbox_service._git_move`` and ``_git_remove``, ``undo``'s writes), plus the settle's own
@@ -37,9 +37,9 @@ now goes back") would revert their files, which is worse than the defect it clos
   index entry set back to what it was (an earlier staged blob, or unstaged); nothing else in the index is touched. A
   restored file keeps the mode it has (the page writers keep a page's mode), or the mode it had when it is brought back.
 
-**A page and its claims ledger are one unit** (:func:`partner_of`: ``entities/<id>.md`` and ``entities/<id>.claims.jsonl``;
-a page write moves claims between them). A partial restore of the two is worse than none: a page back without its ledger has
-lost claims. So when one of them is put back, the other goes back with it if, at restore time, it differs from what it held
+**A page and its ledgers are one unit** (:func:`partners_of`: ``entities/<id>.md``, ``.claims.jsonl`` and ``.facts.jsonl``;
+a page write moves lines between them). A partial restore of them is worse than none: a page back without its ledger has
+lost claims or facts. So when one of them is put back, the other goes back with it if, at restore time, it differs from what it held
 before the settle (the person's own uncommitted bytes when it was dirty, else HEAD's) although no writer reported it; that is
 logged as an unreported write (ids only) and its index entry is set back too. When either half was changed by another writer
 since the settle left it, both are left. Anything else unreported stays untouched, as before.
@@ -103,17 +103,14 @@ def in_scope(rel: str) -> bool:
             or (rel.startswith(_LOOK_DIR) and rel.endswith(".md") and rel.count("/") == 1))
 
 
-def partner_of(rel: str) -> str | None:
-    """The other half of a page and its claims ledger: ``entities/<id>.claims.jsonl`` for ``entities/<id>.md`` and the
-    reverse, else ``None``. The two are one unit (``claims_ledger``): a page write moves claims between them."""
-    from api.services import claims_ledger
+def partners_of(rel: str) -> list[str]:
+    """The other files of the page ``rel`` belongs to: ``entities/<id>.md`` and its ledgers (``page_ledgers``), less ``rel``;
+    ``[]`` for any other path. They are one unit: a page write moves lines between them."""
+    from api.services import page_ledgers
 
-    ledger = claims_ledger.rel_for(rel)
-    if ledger is not None:
-        return ledger
-    if rel.startswith("entities/") and rel.endswith(claims_ledger.SUFFIX) and rel.count("/") == 1:
-        return rel[:-len(claims_ledger.SUFFIX)] + ".md"
-    return None
+    page = page_ledgers.page_of(rel) or rel
+    ledgers = page_ledgers.rels(page)
+    return [other for other in (page, *ledgers) if other != rel] if ledgers else []
 
 
 def blob_sha(data: bytes | None) -> str | None:
@@ -437,7 +434,7 @@ def put_back(mark: Mark) -> int:
     of each back to what it was. A path the settle did not write is never touched; one another writer changed since is left
     and counted. Returns how many paths could not be put back (logged as a count, never a name). Never raises.
 
-    **A page and its claims ledger are one unit** (:func:`partner_of`): when one of the two is put back, the other is put
+    **A page and its ledgers are one unit** (:func:`partners_of`): when one of them is put back, the other is put
     back with it if it differs from what it held before the settle (what the settle left it, written by a writer that did
     not report; logged as an unreported write, ids only); and when one of them was changed by another writer since, both
     are left. A path the settle's own commit (or one commit made apart) already holds is left as it is: only a path that
@@ -459,9 +456,8 @@ def put_back(mark: Mark) -> int:
                     left_alone.add(rel)
                     diverged += 1
             for rel in sorted(recs):
-                other = partner_of(rel)
-                if rel not in left_alone and other in left_alone:
-                    left_alone.add(rel)   # one unit: not put back when the other half is another writer's now
+                if rel not in left_alone and left_alone.intersection(partners_of(rel)):
+                    left_alone.add(rel)   # one unit: not put back when another of its files is another writer's now
                     diverged += 1
             staged_by_settle: list[str] = []
             for rel in sorted(recs):
@@ -487,10 +483,10 @@ def put_back(mark: Mark) -> int:
                     if rec.left is not _UNSET:
                         staged_by_settle.append(rel)
                     # The other half of a page and its ledger, written by a writer that did not say so.
-                    other = partner_of(rel)
-                    if other is not None and other not in recs and _put_back_partner(mark, other, moved):
-                        unreported.append(other)
-                        staged_by_settle.append(other)
+                    for other in partners_of(rel):
+                        if other not in recs and other not in unreported and _put_back_partner(mark, other, moved):
+                            unreported.append(other)
+                            staged_by_settle.append(other)
                 except (OSError, git_service.GitError):
                     failed += 1
             if staged_by_settle:

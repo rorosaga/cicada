@@ -40,7 +40,7 @@ def test_every_architecture_doc_it_links_exists_and_is_linked():
 
 
 # Rails a lint enforces, so CLAUDE.md need not carry a line for them: {rails.md section: count}.
-ENFORCED = {"Storage, claims and provenance": 4}   # Events (G141): test_event_claims_one_writer.py; Save groups (G260 S5): test_saved_groups.py; Reminders (G272): test_reminders.py; Backups (G282): test_backup.py
+ENFORCED = {"Storage, claims and provenance": 6}   # Events (G141): test_event_claims_one_writer.py; Save groups (G260 S5): test_saved_groups.py; Reminders (G272): test_reminders.py; Backups (G282): test_backup.py; Training record (G283): test_training_record.py; Facts ledger (G290): test_facts_ledger.py
 
 
 def _bullets_by_section(text: str, start: str) -> dict[str, int]:

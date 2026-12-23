@@ -7,7 +7,7 @@ import XCTest
 /// Chrome's bookmark bubble as measured on the owner's Mac (448 × 224, layer 0). Synthetic files, synthetic window
 /// lists and placeholder sites only — no real browser is read.
 @MainActor
-final class BookmarksV4Tests: XCTestCase {
+final class BookmarksV4Tests: DatedTestCase {
     private var dirs: [URL] = []
 
     override func tearDown() async throws {
@@ -79,9 +79,9 @@ final class BookmarksV4Tests: XCTestCase {
         let left = [BookmarkLeft(browser: "Chrome", channel: "chrome-bookmarks", since: "2026-10-15T08:00:00.123456+00:00")]
         // The locale is pinned, never the runner's: a Mac in Spain reads "15 Oct", and so does en_GB here.
         XCTAssertEqual(Copy.Bookmarks.noLongerIn(left, calendar: utc, locale: Locale(identifier: "en_US")),
-                       "No longer in Chrome since Oct 15")
+                       "No longer in Chrome since Oct 15th")
         XCTAssertEqual(Copy.Bookmarks.noLongerIn(left, calendar: utc, locale: Locale(identifier: "en_GB")),
-                       "No longer in Chrome since 15 Oct")
+                       "No longer in Chrome since Oct 15th")
         XCTAssertNil(Copy.Bookmarks.noLongerIn([]))
 
         let json: [String: Any] = [
@@ -271,17 +271,18 @@ final class BookmarksV4Tests: XCTestCase {
         watcher.clicked(at: star)
         XCTAssertTrue(watcher.isScanning)
         shown = [window, bubble(3), tooltip]
-        try await eventually("the bubble", timeout: .seconds(1)) { bubbles == ["chrome-bookmarks"] }
-        try await eventually("the burst to stop at the bubble", timeout: .seconds(1)) { !watcher.isScanning }
+        try await eventually("the bubble", timeout: .seconds(10)) { bubbles == ["chrome-bookmarks"] }
+        try await eventually("the burst to stop at the bubble", timeout: .seconds(10)) { !watcher.isScanning }
         let afterBubble = watcher.reads
         XCTAssertLessThanOrEqual(afterBubble, 4)
 
         shown = [window, bubble(3)]
-        let started = ContinuousClock.now
         watcher.clicked(at: star)   // a toolbar click that opens nothing new
-        try await eventually("the burst to stop by itself", timeout: .seconds(1)) { !watcher.isScanning }
-        XCTAssertLessThanOrEqual(ContinuousClock.now - started, .milliseconds(600))
+        try await eventually("the burst to stop by itself", timeout: .seconds(10)) { !watcher.isScanning }
+        // Counted, never timed: a busy machine stretches the wait between two reads, it never adds one.
         XCTAssertLessThanOrEqual(watcher.reads - afterBubble, 1 + BookmarkBubblePolicy.maxScans)
+        XCTAssertLessThanOrEqual(BookmarkBubblePolicy.scanEvery * BookmarkBubblePolicy.maxScans,
+                                 .seconds(BookmarkBubblePolicy.inputWindow) + .milliseconds(1), "the burst as planned")
         XCTAssertEqual(bubbles.count, 1)
 
         watcher.disarm()

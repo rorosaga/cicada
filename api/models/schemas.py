@@ -1,7 +1,7 @@
 from enum import Enum
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_serializer, model_validator
 from pydantic.alias_generators import to_camel
 
 
@@ -414,6 +414,9 @@ class SourceOverview(CamelModel):
     # renders a day short instead of a day shifted. Rides the existing
     # `episodes` ETag component; no `VersionVector` change is owed.
     activity: dict[str, int] = Field(default_factory=dict)
+    # The same captures by the person's own day (ruling 34's zone): what Home's "captured today" reads. ``activity`` keeps
+    # its UTC days for an app from before this field.
+    activity_days: dict[str, int] = Field(default_factory=dict)
     # Sources v3 (2026-10-19) — ``saved`` (the person saved each item on purpose) or ``captured`` (Cicada captures it
     # on its own); ``source_overview.intent_of``. The page's two groups.
     intent: str = "captured"
@@ -541,6 +544,11 @@ class EntityMedia(CamelModel):
     # and draws its words by this) and the item's own date. It has no link, so `url` is empty.
     file_id: Optional[str] = None
     recorded_at: Optional[str] = None
+    # G245 (2026-12-21) — the site's own folders the save is in (a collection, a bookmark folder), the post's own day, and
+    # the day it was saved when that is known (`save_dates`), never the day a list was read.
+    folders: list[str] = Field(default_factory=list)
+    posted: Optional[str] = None
+    saved_day: Optional[str] = None
 
 
 class EntityDecay(CamelModel):
@@ -819,6 +827,8 @@ class PageCitationBelief(CamelModel):
     verbatim: bool = False
     #: ROR-129: the fact has faded; the page draws it dimmed in its older part. It is never closed or hidden.
     faded: bool = False
+    #: Ruling 105 amended (2026-12-21): silence kept this value over another; the sentence says "not confirmed".
+    unsure: bool = False
 
 
 class PageBlockCitations(CamelModel):
@@ -914,6 +924,8 @@ class EntityResponse(CamelModel):
     # is the prose without the claims fence (the claims are ``/claims``).
     raw_markdown: str = ""
     raw_omitted: bool = False
+    #: Facts kept beside the page (``facts_ledger``), read with ``GET /entities/{id}/facts/older``.
+    older_facts: int = 0
     history: list[EntityHistoryEntry]
     # Review round 1: more touching commits than `MAX_PROVENANCE_COMMITS` — `history` is the newest ones plus every
     # commit whose lines survive; the rest via `GET /entities/{id}/history?skip=N`. Additive (an older client ignores it).
@@ -1426,6 +1438,8 @@ class ClaimModel(CamelModel):
     decay_class: Optional[str] = None
     class_by: Optional[str] = None
     faded: bool = False
+    # Ruling 105 amended (2026-12-21) — additive: the day silence kept this value over another (`claims.unsure_note`).
+    unsure: Optional[str] = None
     # G118 slice 3 — additive: the turn that made an agent write this claim (`write_trace`); null when the write named
     # no tool call (Sleep's, the person's, or an agent's from before the trace existed).
     trace: Optional[TraceModel] = None
@@ -1489,7 +1503,18 @@ class EpisodeSpan(CamelModel):
     turn_count: Optional[int] = None
     turn_ts: Optional[str] = None
     turn_speaker: Optional[str] = None
+    # The day these words were said, as the person counts days (ruling 34): the turn's own time, else the conversation's.
+    # Never the day in the id: a capture from before the ruling, or from another zone, carries another. Null for a page.
+    day: Optional[str] = None
     held: bool = False   # ROR-16 (G235): the words are held back; `text`, `before` and `after` are empty
+    # 2026-12-21: what names the speaker beside a quote, as `EpisodeText` has it, so a feed item is never "You said" and
+    # nobody fetches the whole document to learn it. ``typed_by_agent``: the turn stands on the person's side but another
+    # agent typed it (`who_typed`), so ``harness`` is the receiving app, not the speaker.
+    harness: Optional[str] = None
+    origin: Optional[str] = None
+    source: Optional[str] = None
+    correspondent: Optional[str] = None
+    typed_by_agent: bool = False
 
 
 class EpisodeTurn(CamelModel):
@@ -1513,6 +1538,10 @@ class EpisodeTurn(CamelModel):
     speaker: Optional[str] = None
     ts: Optional[str] = None
     t: Optional[int] = None
+    # G253: a `user:` line another agent typed (`who_typed`). `role` is then `assistant` though this conversation's own
+    # agent did not write it; `sender` is the harness that sent it, when its record names one.
+    typed_by_agent: bool = False
+    sender: Optional[str] = None
     # Round 4 C4: an agent turn's model and reasoning effort, from the episode's
     # `turns` sidecar entry at exactly this turn's start; null otherwise.
     model: Optional[str] = None
@@ -2894,6 +2923,8 @@ class SearchHit(CamelModel):
     valid_from: str | None = None
     valid_to: str | None = None
     superseded_by: str | None = None
+    # Ruling 105 amended (2026-12-21) — a current claim silence kept (`claims.unsure_note`): the day it did.
+    unsure: str | None = None
     # G141 — an event claim hit keeps its status, day and closure metadata.
     event_status: str | None = None
     event_day: str | None = None
@@ -2945,6 +2976,10 @@ class AskRequest(CamelModel):
     # The conversations' own words behind the claims shown (`ask_sources`); False for a caller that may not see the
     # person's verbatim words — a remote connector without `sources` (G135 R-R22).
     source_words: bool = True
+    # 2026-12-22 (ruling 120) — the caller shows an open question under the answer (`AskResponse.question`); off, so an
+    # agent's reply is what it was. `skip_questions`: the ids this conversation has shown already.
+    with_question: bool = False
+    skip_questions: list[str] = Field(default_factory=list, max_length=200)
 
 
 class AskCitation(CamelModel):
@@ -2964,6 +2999,12 @@ class AskCitation(CamelModel):
     # raw as stored; freshness is `/episodes/{id}/span`'s job. Additive.
     claim_id: Optional[str] = None
     evidence: list[EvidenceModel] = []
+    # 2026-12-21 (ruling 116) — the spans whose own words support THIS answer, best first (`ask_support`); empty when
+    # none does. `evidence` is the claim nearest the question, so only these may be quoted under an answer. Additive.
+    support: list[EvidenceModel] = []
+    # The day each conversation above was said, by its id (ruling 34, `ask_sources.said_day`), for the days a client shows
+    # beside the page: the id carries another day for a capture from before the ruling or another zone. Additive.
+    episode_days: dict[str, str] = Field(default_factory=dict)
 
 
 class AskConversation(CamelModel):
@@ -2972,6 +3013,16 @@ class AskConversation(CamelModel):
     episode_id: str
     title: str = ""
     day: str = ""
+    # 2026-12-21 (ruling 116) — its own sentences that support this answer, best first; as `AskCitation.support`. Additive.
+    support: list[EvidenceModel] = []
+
+
+class AskQuestion(CamelModel):
+    """The open question that belongs under an answer (ruling 120, `ask_question`): its inbox id and the `gaps` lines
+    that say the same thing, left out while it shows."""
+
+    id: str
+    gaps: list[str] = []
 
 
 class AskResponse(CamelModel):
@@ -2987,6 +3038,8 @@ class AskResponse(CamelModel):
     # is in ``answer``), and the vendor's own reset time when it gave one (unix seconds). Both absent on an answer.
     failure: Optional[str] = None
     resets_at: Optional[int] = None
+    # Additive (2026-12-22, ruling 120): only for a request `with_question`; None when no open question is about this.
+    question: Optional[AskQuestion] = None
 
 
 # --- Entity context (progressive disclosure) ---
@@ -3013,6 +3066,14 @@ class EntityRawResponse(CamelModel):
 
     id: str
     raw_markdown: str
+
+
+class OlderFactsResponse(CamelModel):
+    """``GET /entities/{id}/facts/older``: a part of the facts kept beside a very long page, newest first."""
+
+    id: str
+    total: int
+    facts: list[str] = []
 
 
 class EntityContextResponse(CamelModel):
@@ -5070,8 +5131,40 @@ class AgentFolder(CamelModel):
     reason: str = ""
 
 
+class OutboundSwitch(CamelModel):
+    """One thing Cicada asks for on its own (``services/outbound.py``): whether it is on, and what holds it off."""
+    id: str
+    on: bool
+    fixed: bool = False
+    off_with: str | None = None
+
+
+class OutboundResponse(CamelModel):
+    switches: list[OutboundSwitch] = Field(default_factory=list)
+
+
+class OutboundUpdate(CamelModel):
+    switches: dict[str, StrictBool] = Field(..., min_length=1, max_length=32)
+
+
 class AgentFoldersResponse(CamelModel):
     folders: list[AgentFolder] = Field(default_factory=list)
+
+
+class TrainingRecordStatus(CamelModel):
+    """``GET /settings/training-record`` (G283, ruling 115): counts and sizes, never a word of a record."""
+    on: bool = False
+    records: int = 0
+    since: str | None = None
+    bytes: int = 0
+    max_bytes: int = 0
+    #: ``full``, ``disk`` or ``key`` when nothing new is kept although it is on.
+    stopped: str | None = None
+    missed: int = 0
+
+
+class TrainingRecordUpdate(CamelModel):
+    on: bool
 
 
 class AgentFolderChange(CamelModel):
@@ -5352,7 +5445,9 @@ class AgentWiringStep(CamelModel):
     ``display == shlex.join(argv)`` so the disclosure can never show one thing
     and run another; ``touches`` are ``~/``-relative (R-IA15)."""
 
-    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md"]
+    #: ``plugin`` / ``plugin-off``: Antigravity, whose one plugin carries the server and the hooks. A step missing here
+    #: fails the whole answer, not its row, so ``test_agent_wiring`` runs every adapter's steps through this model.
+    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md", "plugin", "plugin-off"]
     display: str
     argv: list[str]
     touches: list[str] = []
@@ -5440,7 +5535,8 @@ class AgentLiveRow(CamelModel):
     connected. ``last_seen_at`` is the latest sighting, even while disconnected.
     ``last_called_at`` (onboarding v3, additive) is the latest tool call — the agent asking Cicada something, never
     a connect or a harness's wiring check; null until one (``agent_seen.CALL_VIAS``). ``configured`` (additive,
-    2026-12-01) is whether its own config names Cicada right now, apart from any sighting."""
+    2026-12-01) is whether its own config names Cicada right now, apart from any sighting. ``last_local_at`` (additive,
+    2026-12-22) is the latest sighting on one of the person's computers, never through the remote connector."""
 
     id: str
     connected: bool = False
@@ -5448,6 +5544,7 @@ class AgentLiveRow(CamelModel):
     via: Optional[Literal["mcp", "remote", "config"]] = None
     last_called_at: Optional[str] = None
     configured: bool = False
+    last_local_at: Optional[str] = None
 
 
 class AgentLiveResponse(CamelModel):
@@ -5626,6 +5723,12 @@ class MediaSourceItem(CamelModel):
     # (GET /sources ?sort=recent, the app's Recent toggle) should prefer this
     # and fall back to `saved_at`.
     content_saved_at: Optional[str] = None
+    # G245 (2026-12-21) — the day it was saved, only when that is known (null for a save a list held before Cicada first
+    # read it), the day the post itself was published, and where "newest saved" puts it (seconds, bigger is newer; a
+    # number to order by, never a date to show). A client that shows one day shows `day`, else `posted` as such, else none.
+    day: Optional[str] = None
+    posted: Optional[str] = None
+    saved_sort: float = 0.0
     # G191 — the person's answer to "What made you save this?", read from the link's episode (the one record of it),
     # with when they said it and when the browser says the bookmark was made. `None` when nobody was asked or the
     # person dismissed the question. Additive and defaulted: an older client is unaffected.
@@ -5947,6 +6050,49 @@ class BookmarkRemoveResponse(CamelModel):
     episode_id: str
     media_entity_id: str = ""
     status: str = "archived"
+
+
+class SavesFilter(CamelModel):
+    """Which saves, as ``GET /saved/items`` filters them (`saved_items.SavedFilter`)."""
+
+    model_config = ConfigDict(extra="forbid")
+    source: str | None = Field(None, max_length=120)
+    stream: str | None = Field(None, max_length=120)
+    folder: str | None = Field(None, max_length=200)
+    author: str | None = Field(None, max_length=80)
+    group: str | None = Field(None, max_length=80)
+    q: str | None = Field(None, max_length=200)
+
+
+class SavesRemoveRequest(CamelModel):
+    """G245 — remove many saves from Cicada in one step: ``ids`` (their pages) or everything a ``filter`` keeps.
+    ``expect`` is the number the person confirmed; without it, or when the number is another by now, nothing is
+    written and the answer says how many there are."""
+
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] | None = Field(None, max_length=10_000)
+    filter: SavesFilter | None = None
+    #: With ``filter``: the saves the person took out of "select all".
+    except_ids: list[str] = Field(default_factory=list, max_length=10_000, alias="except")
+    expect: int | None = Field(None, ge=1)
+
+
+class SavesRemoveResponse(CamelModel):
+    #: How many saves the request names now.
+    count: int
+    #: Nothing was written: ask the person about ``count``, then send it as ``expect``.
+    needs_confirm: bool = False
+    #: The saves removed, for an Undo (`POST /sources/saves/restore`).
+    removed: list[str] = Field(default_factory=list)
+
+
+class SavesRestoreRequest(CamelModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[str] = Field(..., min_length=1, max_length=10_000)
+
+
+class SavesRestoreResponse(CamelModel):
+    restored: int
 
 
 class SavedWhyOption(CamelModel):
@@ -7331,6 +7477,13 @@ class RemoteSignInWaitingOut(CamelModel):
     expires_at: str
 
 
+class RemoteEarlierConnectionOut(CamelModel):
+    id: str
+    label: str
+    app: str
+    created_at: str
+
+
 class RemoteSignInOut(CamelModel):
     """The waiting sign-in whose code the person typed. ``verified`` only for a metadata-document client, named with the
     host it was fetched from; a registered client shows no name, only when it registered. Never the code."""
@@ -7346,6 +7499,8 @@ class RemoteSignInOut(CamelModel):
     scopes_asked: list[str]
     created_at: str
     expires_at: str
+    #: Live connections an app signed in to from this same return address, which approving may end (`replaces`).
+    earlier: list[RemoteEarlierConnectionOut] = []
 
 
 class RemoteSignInCodeIn(CamelModel):
@@ -7359,6 +7514,14 @@ class RemoteSignInApproveIn(CamelModel):
     label: str = ""
     # The app the person says an unverified sign-in is (owner 2026-12-02), only from `oauth.PERSON_NAMES`.
     app: str = ""
+    # Connections this one takes the place of: ids from the sign-in's own `earlier`, ended once it is approved.
+    replaces: list[str] = []
+
+
+class RemoteScopesIn(CamelModel):
+    """What a live connection may do from now on. `widen`: the person confirmed that it gains a permission."""
+    scopes: list[str]
+    widen: bool = False
 
 
 class RemoteConnectorCreatedOut(CamelModel):
@@ -7395,6 +7558,8 @@ class RemoteStatusOut(CamelModel):
     ngrok_command: str
     #: Only on a `PUT /remote/settings` that turned the connector off: what became of its public address, in words.
     funnel_note: Optional[str] = None
+    #: That a sign-in waits for its code (never how many, whose or which): the phone shows its box on this.
+    sign_in_waiting: bool = False
 
 
 class RemoteFunnelIn(CamelModel):

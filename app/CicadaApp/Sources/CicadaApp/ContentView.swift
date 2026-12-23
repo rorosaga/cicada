@@ -12,8 +12,8 @@ struct ContentView: View {
     /// `AppTab.restored(from:)`: this string can name a tab that no longer
     /// exists (G68 retired five of them).
     @AppStorage("cicada.selectedTab") private var selectedTabRaw = AppTab.home.rawValue
-    /// R-DS15 — per viewer: the icon rail (default) or the labelled sidebar.
-    @AppStorage(ShellMetrics.labelledKey) private var labelledSidebar = false
+    /// R-DS15 — the sidebar with words (the default since 2026-12-21, ruling 116 (3)) or the icon rail (`SidebarFold`).
+    private var labelledSidebar: Bool { SidebarFold.shared.labelled }
     /// G218 (owner 2026-10-26) — the Traces page is on the rail (mirrored from the recorder's answer).
     @AppStorage(TracesPageVisibility.key) private var tracesPage = false
     @Environment(TraceRecorder.self) private var traceRecorder: TraceRecorder?
@@ -344,9 +344,8 @@ struct ContentView: View {
             NavRail(
                 selectedTab: $selectedTab,
                 labelled: labelledSidebar,
-                // Owner 2026-12-05 (G253, ruling 92 amendment): Home no longer draws an agent's decisions, so its
-                // badge counts only Sleep's questions, what Home shows. Decisions keep the Inbox and Chats.
-                inboxCount: inboxVM.badgeCount,
+                // Owner 2026-12-05 (G253, ruling 92 amendment): an agent's decisions never count here, so the
+                // Questions row's badge is Sleep's questions alone; the page still lists the decisions.
                 isSleeping: store.status.value?.sleep.status == "running" || sleepVM.isRunning,
                 needsAttention: connectionsVM.needsAttention(engine: sleepEngineVM.response)
             )
@@ -388,11 +387,13 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { DemoBanner() }
         }
         .toolbar {
-            ShellToolbar(labelled: $labelledSidebar, help: .page(selectedTab),
+            ShellToolbar(labelled: labelledSidebar, toggleSidebar: { SidebarFold.shared.toggle() }, help: .page(selectedTab),
                          chrome: ShellChrome(welcomeShowing: showFirstRun, settingsOpen: router.settingsOpen,
                                              tourActive: tour.isActive, locked: appLock?.isLocked == true),
                          quietSearch: selectedTab == .home && !tour.spotlights(.commandBar))
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { SidebarFold.shared.measured($0) }
+        .onChange(of: CicadaTheme.uiScale) { _, _ in SidebarFold.shared.measured(SidebarFold.shared.width) }
         // No `.id(colorSchemeRaw)` here any more. Keying this subtree on the
         // mode string used to be what repainted it, because the tokens were
         // static reads SwiftUI could not track — but it rebuilt the whole
@@ -737,7 +738,10 @@ struct ContentView: View {
 /// Track I part b (R-IB4): one build, two readers — the palette's model builds
 /// the index and Home's field installs the same value, so Home never pays for
 /// a second build or drifts from what ⌘K finds.
+///
+/// Built when a search is about to read it, not whenever a list moves (`FindPaletteModel.needsIndex`).
 private struct FindIndexTask: View {
+    private struct Wanted: Equatable { let token: String; let inUse: Bool }
     @Environment(Store.self) private var store
     @Environment(FindPaletteModel.self) private var find
     @Environment(HomeSearch.self) private var home
@@ -746,7 +750,9 @@ private struct FindIndexTask: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .task(id: QuickIndexInputs.token(store, askHistoryCount: find.ask.history.count)) {
+            .task(id: Wanted(token: QuickIndexInputs.token(store, askHistoryCount: find.ask.history.count),
+                             inUse: find.isInUse || home.model.isInUse)) {
+                guard find.needsIndex(inUse: find.isInUse || home.model.isInUse) else { return }
                 await find.rebuildIndex()
                 home.model.install(find.index)
             }

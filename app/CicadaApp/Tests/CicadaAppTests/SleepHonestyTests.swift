@@ -4,7 +4,7 @@ import XCTest
 
 /// Track Z, Z0 — the honesty fixes (design §13.1–§13.3) and the hoists later
 /// tasks read. Every case asserts an exact value.
-final class SleepHonestyTests: XCTestCase {
+final class SleepHonestyTests: DatedTestCase {
 
     private func status(_ json: String) throws -> SleepStatusResponse {
         try JSONDecoder().decode(SleepStatusResponse.self, from: Data(json.utf8))
@@ -58,9 +58,9 @@ final class SleepHonestyTests: XCTestCase {
     func test_nextRunSentence_namesTheDateTheBackendReported() {
         let daily = ScheduleConfig(mode: "daily", hour: 3, minute: 0)
         XCTAssertEqual(nextRunWhen(daily, nextSleepAt: "2026-09-24T03:00:00Z", locale: posix, timeZone: utc),
-                       "Sep 24, 3:00 AM")
+                       "Sep 24th, 3:00 AM")
         XCTAssertEqual(nextRunSentence(daily, nextSleepAt: "2026-09-24T03:00:00Z", locale: posix, timeZone: utc),
-                       "Next run Sep 24, 3:00 AM")
+                       "Next run Sep 24th, 3:00 AM")
     }
 
     /// A manual bank has no next run, whatever the snapshot carries — the

@@ -141,6 +141,10 @@ LATE_DAYS = 30
 #: ``processed_by`` of a save that holds nothing for a model to read (a title and a link on a site Sleep never reads a
 #: page of): written at capture, read when the person talks about it or their agent opens it.
 NO_WORDS_BY = "no-words"
+#: G245 (owner 2026-12-21, his yes to a whole read of an old list "kept and searchable, not queued for Sleep"): a save that
+#: holds words and is read by no model by itself. Found like any save; read when the person talks about it, says why they
+#: saved it, or gives its folder a reason. Written only by a list read asked for that way (``saved_lists.keeps_only``).
+KEPT_BY = "kept"
 #: Ruling 87 (owner 2026-11-30: "unsaves must be captured"): since when a save is off the list it was saved on (the
 #: person took the post off their list on the site, removed the bookmark from the browser, unstarred the repository).
 #: One key for every source, written by ``site_saves.mark_left`` alone and cleared when the thing is saved again. The
@@ -221,7 +225,7 @@ def save_shaped(fm: dict | None) -> str | None:
 
 def save_state(fm: dict | None) -> str | None:
     """Where a save stands (ruling 80): ``record`` (another service's record, never read), ``pile`` (waiting its turn),
-    ``waiting`` (for Sleep tonight), ``no-words`` (nothing for a model to read), ``read`` (a model or agent read it), or
+    ``waiting`` (for Sleep tonight), ``no-words`` (nothing for a model to read), ``kept`` (:data:`KEPT_BY`), ``read`` (a model or agent read it), or
     ``None`` when the episode is no save."""
     if save_shaped(fm) is None:
         return None
@@ -234,7 +238,7 @@ def save_state(fm: dict | None) -> str | None:
         return "pile"
     if by == UNSAVED_BY:
         return "unsaved"
-    return "no-words" if by == NO_WORDS_BY else "read"
+    return {NO_WORDS_BY: "no-words", KEPT_BY: "kept"}.get(by, "read")
 
 
 def unsaved_at(fm: dict | None) -> str | None:
@@ -265,7 +269,7 @@ def withdraw(fm: dict) -> bool:
     ``fm``; ``True`` when it changed. A save a model read, one with nothing to read and a record are left as they are
     (the mark alone says it). The caller writes under the episode lock."""
     state = save_state(fm)
-    if state not in ("waiting", "pile") or not unsaved_at(fm):
+    if state not in ("waiting", "pile", "kept") or not unsaved_at(fm):
         return False
     fm["processed"] = True
     fm["processed_by"] = UNSAVED_BY
@@ -284,7 +288,7 @@ def withdraw_unsaved(memory_path: Path, *, skip: frozenset[str] = frozenset()) -
     paths: list[str] = []
     for f in bank_index.files(memory_path, "episodes"):
         rel = private_store.rel(f.path.stem)
-        if not unsaved_at(f.frontmatter) or save_state(f.frontmatter) not in ("waiting", "pile") or rel in skip:
+        if not unsaved_at(f.frontmatter) or save_state(f.frontmatter) not in ("waiting", "pile", "kept") or rel in skip:
             continue
         with episode_ids.episode_lock(private_store.folder(memory_path)):
             try:
@@ -302,8 +306,8 @@ def put_back(fm: dict) -> bool:
     """The thing was saved again: a save :func:`withdraw` took out goes back where it waited. Mutates ``fm``."""
     if fm.get("processed_by") != UNSAVED_BY:
         return False
-    if fm.pop(UNSAVED_FROM_KEY, None) == "pile":
-        fm["processed_by"] = INDEXED_BY
+    if (held := fm.pop(UNSAVED_FROM_KEY, None)) in ("pile", "kept"):
+        fm["processed_by"] = INDEXED_BY if held == "pile" else KEPT_BY
     else:
         fm["processed"] = False
         fm.pop("processed_by", None)   # G114 R6: written only beside processed: true
@@ -313,7 +317,7 @@ def put_back(fm: dict) -> bool:
 def not_read(fm: dict | None) -> bool:
     """The one place "not read yet" comes from: a save no model has read — waiting for tonight, waiting its turn in the
     pile, or holding nothing to read. A record is no save and is never "not read yet"."""
-    return save_state(fm) in ("waiting", "pile", "no-words")
+    return save_state(fm) in ("waiting", "pile", "no-words", "kept")
 
 
 def shape(fm: dict | None) -> str | None:
@@ -376,7 +380,7 @@ def mentionable(fm: dict | None) -> bool:
     only the ask (``saved_mentions``)."""
     if not SAVES_READ:
         return kind(fm) in ("saved", "list") and not is_record(fm)
-    return save_state(fm) in ("pile", "waiting") and not (fm or {}).get(WOKEN_KEY)
+    return save_state(fm) in ("pile", "waiting", "kept") and not (fm or {}).get(WOKEN_KEY)
 
 
 def is_list_origin(fm: dict | None) -> bool:
@@ -431,10 +435,10 @@ def has_a_reason(body: str | None) -> bool:
 def mark_person_words(fm: dict) -> bool:
     """A list save just gained the person's own words: stamp it theirs (``has_note``) and, when the index had read it,
     queue it for Sleep again. Mutates ``fm``; ``True`` when it changed. The caller writes under the episode lock."""
-    if not (save_state(fm) in ("pile", "waiting", "no-words") if SAVES_READ else kind(fm) in ("list", "saved")):
+    if not (save_state(fm) in ("pile", "waiting", "no-words", "kept") if SAVES_READ else kind(fm) in ("list", "saved")):
         return False
     fm[NOTE_KEY] = True
-    if fm.get("processed_by") in (INDEXED_BY, NO_WORDS_BY):   # its words are something to read now
+    if fm.get("processed_by") in (INDEXED_BY, NO_WORDS_BY, KEPT_BY):   # its words are something to read now
         fm["processed"] = False
         fm.pop("processed_by", None)   # G114 R6: written only beside processed: true
     return True
@@ -617,11 +621,12 @@ def retire(memory_path: Path, *, skip: frozenset[str] = frozenset()) -> Retired:
 # ---- ruling 80: how a save is kept, released from the pile, and put back ---------------------------------------------
 
 
-def entry_stamp(fm: dict, *, has_words: bool, walled: bool, bulk: bool, late: bool) -> str | None:
+def entry_stamp(fm: dict, *, has_words: bool, walled: bool, bulk: bool, late: bool, keep: bool = False) -> str | None:
     """How capture stores a save it has just built (``fm`` as :func:`media_ingestor.write_media_episode` assembled it, not
     yet carrying the person's own note): ``None`` — waiting for Sleep tonight, ``processed: false`` — or the
     ``processed_by`` of a save written already settled: :data:`INDEXED_BY` (the pile: a bulk door, a save received long
     after it was saved, or a record), :data:`NO_WORDS_BY` (a title and a link on a site no page is read from).
+    ``keep``: a read the person asked to have kept and not read (:data:`KEPT_BY`).
     A feed item and everything that is no save: ``None``, as before. File I/O only: no model, no fetch."""
     if save_shaped(fm) is None:
         return None
@@ -631,6 +636,8 @@ def entry_stamp(fm: dict, *, has_words: bool, walled: bool, bulk: bool, late: bo
         return INDEXED_BY
     if walled and not has_words:
         return NO_WORDS_BY
+    if keep:
+        return KEPT_BY
     return INDEXED_BY if (bulk or late) else None
 
 
@@ -688,7 +695,7 @@ def take_turns(memory_path: Path, *, skip: frozenset[str] = frozenset(), today: 
     talked about (``saved_order``). A pile save that holds nothing to read is stamped :data:`NO_WORDS_BY` and costs no
     turn. A file dirty in git (``skip``), a save removed from its source and a record are left. Pure files under the
     episode lock, re-checked; the caller commits ``paths``. A no-op under ``SAVES_READ = False``."""
-    from api.services import bank_index, episode_ids, markdown_parser
+    from api.services import bank_index, episode_ids, markdown_parser, save_dates
 
     memory_path = Path(memory_path)
     out = Turns()
@@ -711,7 +718,9 @@ def take_turns(memory_path: Path, *, skip: frozenset[str] = frozenset(), today: 
     pile = [f for f in pile if (f.frontmatter or {}).get(TURN_KEY) != day]
     if out.budget <= 0 or not pile:
         return out
-    pile.sort(key=lambda f: (_saved_day(f.frontmatter or {}), str((f.frontmatter or {}).get("id") or f.stem)), reverse=True)
+    rank = save_dates.ranker(memory_path)
+    pile.sort(key=lambda f: rank(f.frontmatter, str((f.frontmatter or {}).get("id") or f.stem)),
+              reverse=True)
     episodes_dir = private_store.folder(memory_path)
     left = out.budget
     for f in pile:
@@ -766,7 +775,7 @@ def pile_report(memory_path: Path, *, today: str | None = None) -> dict:
     writes nothing. For ``api.scripts.history_index_dry_run``."""
     import math
 
-    from api.services import bank_index, link_enrichment, saved_reading
+    from api.services import bank_index, link_enrichment, save_dates, saved_reading
 
     day = today or _local_today()
     files = bank_index.files(Path(memory_path), "episodes")
@@ -782,7 +791,9 @@ def pile_report(memory_path: Path, *, today: str | None = None) -> dict:
             states[st] += 1
         if st == "pile":
             pile.append(f)
-    pile.sort(key=lambda f: (_saved_day(f.frontmatter or {}), str((f.frontmatter or {}).get("id") or f.stem)), reverse=True)
+    rank = save_dates.ranker(memory_path)
+    pile.sort(key=lambda f: rank(f.frontmatter, str((f.frontmatter or {}).get("id") or f.stem)),
+              reverse=True)
     budget = max(0, SAVES_PER_DAY - spent)
     readable = Counter()
     nothing = Counter()

@@ -88,6 +88,8 @@ class Platform:
     folder_words: str = "collections"
     #: What the agent reads of each post, when the list shows less or more than words (Instagram's grid).
     reads: str = "its author as the page shows it, and the words the post shows"
+    #: Does the page's list know whose post each row is? Then the record's reply says how many rows came without it.
+    names_author: bool = True
     #: What the list holds (:data:`LIST_KINDS`). The record tool and the queue branch on this, never on a key.
     kind: str = "posts"
     #: How often this list is offered again; ``None``: :data:`CADENCE`. :func:`cadence_of` backs it off further after
@@ -113,6 +115,12 @@ class Platform:
 #: that never makes a page), ``accounts`` (the accounts the person follows: never offered to an unattended read) or ``books``
 #: (shelves held for the person's choice).
 LIST_KINDS = ("posts", "people", "accounts", "books")
+
+#: G245 (owner 2026-12-21): a grid of pictures writes no words on the page, but the page that drew it holds whose post each
+#: tile is and what it says. The first reads were told to send the link alone, so thousands of saves had one title.
+GRID_READS = ("the account that posted it and the words of its caption. The grid writes neither as text, so take them from "
+              "what the page has already loaded for the list (a tile's alt text, the list data the page itself fetched as "
+              "you scrolled), never by opening the post or requesting anything; leave out what is not there, never guess")
 
 PLATFORMS: dict[str, Platform] = {
     # Seen live 2026-11-24: X now files Bookmarks under History, so this address redirects to ``/i/history``, a page titled
@@ -171,8 +179,7 @@ PLATFORMS: dict[str, Platform] = {
     "instagram": Platform("instagram", "Instagram", "Saved", "https://www.instagram.com/",
                           ": open the person's profile, then Saved, then All posts", "instagram-saved", "Saved",
                           "instagram.com", "to read your saved posts", ("instagram.com",), folders=True,
-                          reads="its author as the page shows it, and the words the post shows (a grid of pictures "
-                                "shows none: send the link and author only)"),
+                          reads=GRID_READS),
     # G245: the posts the person liked, from Your activity — under the export's own origin and label
     # (`liked_posts.json`: `instagram-saved`, "Liked posts"), index-only like every Instagram save.
     "instagram-likes": Platform("instagram-likes", "Instagram", "Likes",
@@ -180,8 +187,7 @@ PLATFORMS: dict[str, Platform] = {
                                 ": if it does not open, open Your activity, then Interactions, then Likes",
                                 "instagram-saved", "Liked posts", "instagram.com", "to read your likes",
                                 ("instagram.com",), base="instagram",
-                                reads="its author as the page shows it, and the words the post shows (a grid of "
-                                      "pictures shows none: send the link and author only)"),
+                                reads=GRID_READS),
     # Measured 2026-11-24 on a list of 76: five results showed no link to their post at all (only the author's
     # profile), so a read by links alone lost them; each result still names its post in its own urn.
     "linkedin": Platform("linkedin", "LinkedIn", "Saved posts", "https://www.linkedin.com/my-items/saved-posts/", "",
@@ -213,13 +219,16 @@ PLATFORMS: dict[str, Platform] = {
                                ("reddit.com",), base="reddit"),
     "pinterest": Platform("pinterest", "Pinterest", "Saved Pins", "https://www.pinterest.com/",
                           ": open the person's profile, then Saved, then All Pins", "pinterest-saved", "Saved",
-                          "pinterest.com", "to read your saved Pins", ("pinterest.com",)),
+                          "pinterest.com", "to read your saved Pins", ("pinterest.com",), names_author=False,
+                          folders=True, folder_words="boards, listed on the same Saved page, each with its number of Pins"),
     "tiktok": Platform("tiktok", "TikTok", "Favorites", "https://www.tiktok.com/",
                        ": open the person's profile, then the Favorites tab (videos)", "tiktok-saved", "Favorites",
-                       "tiktok.com", "to read your favorite videos", ("tiktok.com",)),
+                       "tiktok.com", "to read your favorite videos", ("tiktok.com",), folders=True,
+                       folder_words="collections, on the Favorites tab beside Videos"),
     "spotify": Platform("spotify", "Spotify", "Library", "https://open.spotify.com/",
                         ": open Your Library, then Liked Songs, then each playlist, album and podcast listed",
-                        "spotify-saved", "Library", "spotify.com", "to read your library", ("spotify.com",)),
+                        "spotify-saved", "Library", "spotify.com", "to read your library", ("spotify.com",),
+                        names_author=False),
     "goodreads": Platform("goodreads", "Goodreads", "shelves", "https://www.goodreads.com/review/list", "",
                           "goodreads", "", "goodreads.com", "to read your shelves", ("goodreads.com",), kind="books"),
 }
@@ -392,7 +401,7 @@ def cadence_of(memory_path: Path, key: str) -> timedelta:
     to its end (or its bound) backs off: a first read that found nothing new may only have started."""
     base = PLATFORMS[key].cadence or CADENCE
     entry = last(memory_path, key)
-    if entry.get("whole") is not True or _tiles_pending(key, entry):
+    if not _is_whole(key, entry):
         return base
     empty = int(entry.get("empty_reads") or 0)
     return max([base] + [after for reads, after in BACKOFF if empty >= reads])
@@ -550,11 +559,50 @@ def tiles_pending(memory_path: Path, key: str) -> bool:
     return _tiles_pending(key, last(memory_path, key))
 
 
+def _again(entry: dict) -> bool:
+    """Is a read of the whole list asked for once more (:func:`ask_whole`), with none finished since?"""
+    return bool(entry.get("whole_asked_at"))
+
+
+def ask_whole(memory_path: Path, key: str, now: datetime | None = None, *, keep: bool = False) -> bool:
+    """The person asked for ``key``'s list to be read to its end once more, folders too (G245, 2026-12-21: saves kept before
+    a read took the account, the words and the folder gain them from one). Only on their word, never by itself. The
+    list keeps what it knows (:data:`Platform`'s own ``whole`` stays, so nothing it shows turns new); ``False`` for a
+    list that is off, paused, or not one of posts with an end. ``keep``: what this
+    read finds is kept and searchable, never queued for Sleep (:func:`keeps_only`)."""
+    p = PLATFORMS.get(key)
+    if p is None or p.kind != "posts" or p.bounded or not request_check(memory_path, key, now):
+        return False
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        entry["whole_asked_at"] = _now(now).isoformat()
+        entry.pop("folder_whole", None)
+        entry.pop("folder_count", None)
+        entry.pop("keep_only", None)
+        if keep:
+            entry["keep_only"] = True
+    return True
+
+
+def keeps_only(memory_path: Path, key: str, *, continues: bool = False) -> bool:
+    """Is the read being recorded the one the person asked to have kept and not read (:func:`ask_whole`'s ``keep``)? From
+    their word until that read reached the end of the list and of each of its folders, over as many passes as it takes; a later,
+    ordinary read is not it."""
+    entry = last(memory_path, key)
+    if entry.get("keep_only") is not True:
+        return False
+    return (_again(entry) or (continues and bool((entry.get("pass") or {}).get("asked")))
+            or int(entry.get("folder_count") or 0) > len(entry.get("folder_whole") or ()))
+
+
+def _is_whole(key: str, entry: dict) -> bool:
+    return entry.get("whole") is True and not _tiles_pending(key, entry) and not _again(entry)
+
+
 def whole(memory_path: Path, key: str) -> bool:
     """Has a read of ``key``'s list reached its end (:data:`WHOLE_PASS_CALLS`), since tiles are kept for a site that
     shows them (G260 S1)? Until one has, the list is not all in memory and the next read is asked to go to the end."""
-    entry = last(memory_path, key)
-    return entry.get("whole") is True and not _tiles_pending(key, entry)
+    return _is_whole(key, last(memory_path, key))
 
 
 def pass_calls(memory_path: Path, key: str) -> int:
@@ -568,7 +616,9 @@ def _few_calls(key: str, entry: dict) -> bool:
     its end, or a timeline with a bound, can only grow by a little. An ``accounts`` list never does: it is read whole every
     time (a row is gone only when two whole reads agree), and its own row cap (``follows_people``) is the bound."""
     p = PLATFORMS[key]
-    return p.kind != "accounts" and ((entry.get("whole") is True and not _tiles_pending(key, entry)) or p.bounded)
+    if p.folders and int(entry.get("folder_count") or 0) > len(entry.get("folder_whole") or ()):
+        return False   # folders not read to their end yet: each may take several calls
+    return p.kind != "accounts" and (_is_whole(key, entry) or p.bounded)
 
 
 def pass_open(memory_path: Path, key: str, now: datetime | None = None) -> bool:
@@ -649,7 +699,8 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
                 entry["pass"] = {"at": moment.isoformat(), "calls": 1, "empty_before": int(entry.get("empty_reads") or 0),
                                  "started": moment.isoformat(), "from_top": bool(from_top),
                                  # G262: this pass was asked for the whole list, so what it does not show counts
-                                 "full": not (entry.get("whole") is True and not _tiles_pending(key, entry)),
+                                 "full": not _is_whole(key, entry),
+                                 "asked": _again(entry),
                                  "id": secrets.token_hex(6)}
                 _count(data, bank, moment)
                 counted = True
@@ -664,6 +715,7 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
             entry.update(read_at=moment.isoformat(), items=int(items))
             if reached_end:
                 entry["whole"] = True
+                entry.pop("whole_asked_at", None)
                 if base_of(key) in TILE_SITES:
                     entry["tiles"] = True   # G260 S1: this whole read was asked for its tiles too
             pauses.pop(base, None)
@@ -701,13 +753,43 @@ def hold_end(memory_path: Path, key: str, ids: list[str], *, shown: int, before:
     moment = _now(now)
     with _locked() as data:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
-        for name in ("whole", "tiles"):
+        for name in ("whole", "tiles", "whole_asked_at"):
             if before.get(name) is None:
                 entry.pop(name, None)
             else:
                 entry[name] = before[name]
         entry["pending_gone"] = {"ids": [str(i) for i in ids][-PASS_SHOWN_MAX:], "at": moment.isoformat(),
                                  "shown": int(shown), "pass": pass_id}
+
+
+def hold_tail(memory_path: Path, key: str, ids: list[str], *, shown: int, pass_id: str | None,
+              now: datetime | None = None) -> None:
+    """A read reached the end of ``key``'s list and a few saves from the very bottom were not shown: the list is whole, and
+    those wait as a pending check for another whole read (``unsaved_lists.look``)."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        entry["pending_gone"] = {"ids": [str(i) for i in ids], "at": _now(now).isoformat(), "shown": int(shown), "pass": pass_id}
+
+
+def strange_since(memory_path: Path, key: str) -> str | None:
+    """When the first read that did not show the list Cicada holds began (``unsaved_lists.same_list``), or None. While it
+    stands nothing leaves the list or its folders."""
+    return last(memory_path, key).get("strange_since") or None
+
+
+def note_strange(memory_path: Path, key: str, strange: bool, before: dict | None = None) -> None:
+    """This pass showed another list than the one Cicada holds (``strange``: the account ``before`` it stays the list's own),
+    or the list itself: the doubt goes."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        if not strange:
+            entry.pop("strange_since", None)
+        else:
+            entry.setdefault("strange_since", (entry.get("pass") or {}).get("started") or _now(None).isoformat())
+            for who in ("handle", "profile_url"):
+                if (before or {}).get(who):
+                    entry[who] = before[who]
+            entry.pop("folder_counts", None)   # an older list's numbers say nothing about the folders this one opens
 
 
 def clear_pending(memory_path: Path, key: str) -> None:
@@ -718,12 +800,13 @@ def clear_pending(memory_path: Path, key: str) -> None:
             entry.pop("pending_gone", None)
 
 
-def note_folders(memory_path: Path, key: str, names: list[str]) -> None:
-    """The folders the site listed on the All page (``names``, cleaned; empty for a site or account with none): how many
-    there are, kept as a count. Nothing else of them is kept here."""
+def note_folders(memory_path: Path, key: str, listed: folder_pass.Named) -> tuple[bool, dict[str, str]]:
+    """The folders the site listed on the All page (none for a site or account with none): how many there are, a hash of
+    each name and, where the site gave them, its number of saves and a hash of its own id. Never a name. Returns
+    ``(changed, renamed)`` as :func:`folder_pass.note_listed` answers."""
     with _locked() as data:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
-        entry["folder_count"] = len(names)
+        return folder_pass.note_listed(entry, listed)
 
 
 def folder_count(memory_path: Path, key: str) -> int:
@@ -732,16 +815,74 @@ def folder_count(memory_path: Path, key: str) -> int:
 
 
 def next_folders(memory_path: Path, names: list[str], key: str) -> list[str]:
-    """The folders to open after the All page: at most :data:`FOLDERS_PER_PASS` of ``names``, the ones never read first
-    (in the order the site listed them), then the least recently read."""
-    return folder_pass.order(names, last(memory_path, key).get("folder_reads"))
+    """The folders to open after the All page: at most :data:`FOLDERS_PER_PASS` of ``names``, the ones never read to their
+    end first, then the least recently read. All of those not read to their end when the person asked for the whole list
+    once more (:func:`ask_whole`): that is their word for this one read."""
+    entry = last(memory_path, key)
+    if (entry.get("pass") or {}).get("asked"):
+        return [n for n in folder_pass.order(names, entry.get("folder_reads"), entry.get("folder_whole"), None)
+                if folder_pass.folder_hash(n) not in (entry.get("folder_whole") or ())]
+    return folder_pass.order(names, entry.get("folder_reads"), entry.get("folder_whole"))
 
 
-def stamp_folder(memory_path: Path, key: str, name: str, now: datetime | None = None) -> None:
-    """One folder's own page was read now (the order :func:`next_folders` rotates by). Only a hash is kept."""
+def folders_gone(memory_path: Path, key: str, names) -> list[str]:
+    """Of the folders Cicada holds saves in that this read's list left out (``names``), those the read before left out too
+    (:func:`folder_pass.missing_twice`)."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        return folder_pass.missing_twice(entry, list(names), (entry.get("pass") or {}).get("id"))
+
+
+def read_folders_again(memory_path: Path, key: str, names) -> None:
+    """These folders changed on the site since they were read (their count differs, or the folders themselves did): the
+    next read of each goes to its end again, so a save moved deep inside one is not missed."""
+    stale = {folder_pass.folder_hash(n) for n in names}
+    if not stale:
+        return
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        entry["folder_whole"] = [h for h in entry.get("folder_whole") or [] if h not in stale]
+
+
+def folder_read(memory_path: Path, key: str, name: str, shown: list[str], *, opens: bool) -> dict:
+    """One call of a folder's own page: its saves join what this pass has shown of that folder. ``opens``: this call
+    started the pass itself, so nothing says it began at the folder's top. Returns ``{shown, top, count, pending, pass}``
+    for ``folder_pass.leaving``: hashes, ids and numbers, never a name."""
+    h = folder_pass.folder_hash(name)
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        held = entry.setdefault("pass", {})
+        mine = held.get("folder") if isinstance(held.get("folder"), dict) and held["folder"].get("h") == h else None
+        mine = mine or {"h": h, "top": not opens, "shown": []}
+        mine["shown"] = list(dict.fromkeys([*mine["shown"], *(str(i) for i in shown if i)]))
+        held["folder"] = mine
+        return {"shown": list(mine["shown"]), "top": bool(mine["top"]), "pass": held.get("id"),
+                "count": (entry.get("folder_counts") or {}).get(h),
+                "pending": (entry.get("folder_doubt") or {}).get(h)}
+
+
+def folder_settled(memory_path: Path, key: str, name: str, *, held: list[str], shown: int, pass_id: str | None) -> None:
+    """What a folder's read to its end left open (``held``: ids not shown, too many for one read to take out), kept for
+    the next one; or nothing, and an older doubt goes."""
+    with _locked() as data:
+        entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
+        folder_pass.note_settled(entry, name, held=held, shown=shown, pass_id=pass_id)
+
+
+def folder_whole(memory_path: Path, key: str, name: str) -> bool:
+    """Has this folder's own page been read to its end once? Until then a read of it goes all the way (G245)."""
+    return folder_pass.folder_hash(name) in (last(memory_path, key).get("folder_whole") or ())
+
+
+def stamp_folder(memory_path: Path, key: str, name: str, now: datetime | None = None, *, whole: bool = False) -> None:
+    """One folder's own page was read now (the order :func:`next_folders` rotates by); ``whole``: to its end. Only a hash
+    is kept."""
     with _locked() as data:
         entry = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {}).setdefault(key, {})
         entry["folder_reads"] = folder_pass.stamped(entry.get("folder_reads"), name, _now(now).isoformat())
+        if whole:
+            held = [h for h in entry.get("folder_whole") or [] if h != folder_pass.folder_hash(name)]
+            entry["folder_whole"] = [*held, folder_pass.folder_hash(name)][-folder_pass.STAMPS_KEPT:]
 
 
 #: A harness name as the tools carry it (``claude-code``, ``codex``, ``cursor``): short, one word, never a path or a person.
@@ -930,6 +1071,13 @@ def screens_words(memory_path: Path, key: str) -> str:
                 "recording as you go in calls of up to 200 posts, newest first, and stop there even if posts keep coming. "
                 f"On the last call set `reached_end=true`: here it only says you went {p.max_screens} screens deep (or the "
                 "page really ran out sooner), and the reply never calls the list complete.")
+    if _again(last(memory_path, key)):
+        return ("The person asked for all of this list once more, because the posts already in memory were kept without "
+                "their account, their words or their folder: keep scrolling until the list stops growing, recording as "
+                "you go in calls of up to 200 posts, newest first, each with its author and words. Posts already in "
+                "memory are no reason to stop this time; they gain what they lack and are never saved twice. On the last "
+                "call set `reached_end=true`; if you have to stop before the end, leave it out and the next read "
+                "carries on.")
     if tiles_pending(memory_path, key):
         return ("Cicada now keeps the picture each post's tile shows, and the posts already in memory have none yet, so "
                 "read all of this list once more: keep scrolling until the list stops growing, recording as you go in "
@@ -986,10 +1134,13 @@ def _queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = 
     if p.folders:
         lines.append(
             f"If {p.name} lets the person keep these posts in folders ({p.folder_words}), "
-            f"each folder is its own page: after the All page, send the folders' names as `folder_names` (an empty list "
+            f"each folder is its own page: after the All page, send every folder's name as `folder_names`, all of them, as "
+            "`{name, count, id}` where the site gives how many it holds and its own number or link for it, which stays when the "
+            "name changes (a folder left out is taken as gone; an empty list "
             f"when there are none, which is common), and the reply names the {FOLDERS_PER_PASS} at most to open next. "
-            "Open each and record it with `folder=\"<its name>\"` and `continues=true` (scroll at most "
-            f"{FOLDER_SCREENS} screens; its posts need no `folders`). One read of this list, all its calls together, "
+            "Open each and record it with `folder=\"<its name>\"` and `continues=true` (its posts need no `folders`). "
+            "The reply says which folders have not been read to their end: scroll those until they stop growing, and any "
+            f"other at most {FOLDER_SCREENS} screens. One read of this list, all its calls together, "
             "counts once.")
     if can_record:
         lines.append(TILES_WORDS)

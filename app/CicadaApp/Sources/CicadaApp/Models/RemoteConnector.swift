@@ -65,13 +65,30 @@ struct RemoteSignInMatch: Codable, Identifiable, Equatable {
     let scopesAsked: [String]
     let createdAt: String
     let expiresAt: String
+    /// Live connections from this same return address, which approving may end; nil from an older backend.
+    var earlier: [Earlier]? = nil
+
+    struct Earlier: Codable, Equatable, Identifiable {
+        let id: String
+        let label: String
+        let app: String
+        let createdAt: String
+    }
 
     var id: String { ref }
     var remoteApp: RemoteApp { verified ? (RemoteApp(rawValue: app) ?? .other) : .other }
-    /// What the app asked for, else the defaults — the person changes either before approving.
+    /// The apps whose own ask is taken. "Verified" alone means only that some host published a client document, which
+    /// anyone can do, so any other verified app starts like an unverified one (security review of #1524).
+    private static let trustedAsk: Set<RemoteApp> = [.claude, .claudeCode, .chatgpt]
+
+    /// What the app asked for, else the defaults; the person changes either before approving. Any app but Claude and
+    /// ChatGPT starts within the defaults whatever it asked (the real Muse asks for every scope the connector lists), and
+    /// raw conversations never start on, for anyone: the person adds them by hand.
     var initialScopes: Set<RemoteScope> {
         let asked = Set(RemoteScope.allCases.filter { scopesAsked.contains($0.rawValue) })
-        return asked.isEmpty ? RemoteScope.defaults : asked
+        let start = Self.trustedAsk.contains(remoteApp) ? asked.subtracting([.sources])
+                                                        : asked.intersection(RemoteScope.defaults)
+        return start.isEmpty ? RemoteScope.defaults : start
     }
 
     func title(now: Date = Date()) -> String {
@@ -272,8 +289,15 @@ enum RemoteScope: String, CaseIterable, Identifiable, Hashable {
 
     static var defaults: Set<RemoteScope> { Set(allCases.filter(\.isDefault)) }
 
-    /// What Muse starts with (owner 2026-12-09): it can find, read and ask, and saves nothing until the person adds Record.
-    static var museDefaults: Set<RemoteScope> { [.search, .read, .ask, .reminders] }
+    /// What Muse starts with (owner 2026-12-09, and Record since 2026-12-21: "both ways read and write"). Never the
+    /// raw conversations; every one of them shows as a chip, the person's to change before Approve.
+    static var museDefaults: Set<RemoteScope> { [.search, .read, .record, .ask, .reminders] }
+
+    /// What a connection may do, in the words of its Permissions, for its row: "Search, read, record".
+    static func short(_ scopes: [RemoteScope]) -> String {
+        let words = allCases.filter(scopes.contains).map(\.verb).joined(separator: ", ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
 
     static func summary(_ scopes: Set<RemoteScope>) -> String {
         let verbs = allCases.filter(scopes.contains).map(\.verb)
@@ -504,7 +528,7 @@ enum RemoteConnectorText {
     /// ("claude-ai" on Claude's row) is not said twice.
     static func lastUsed(_ c: RemoteConnector, now: Date = .now, locale: Locale = .autoupdatingCurrent,
                          rowName: String? = nil) -> String {
-        guard let used = date(c.lastUsedAt) else { return "Never used" }
+        guard let used = date(c.lastUsedAt) else { return Copy.AgentsPage.neverUsed }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         formatter.locale = locale

@@ -301,6 +301,11 @@ struct MediaFeedItem: Codable, Identifiable {
     /// Owner 2026-10-20 — the key the item's own site mark is drawn under (the backend's `reading_hosts.mark_key`: a
     /// walled family's name, else the registrable domain). Nil from an older backend: the row keeps its old mark.
     var siteKey: String? = nil
+    /// G245 (2026-12-21) — the day it was saved, nil when nobody can know it (a list read in bulk says only that it is on
+    /// the list); the post's own day; and the server's order, bigger is newer. All nil from an older backend.
+    var day: String? = nil
+    var posted: String? = nil
+    var savedSort: Double? = nil
 
     /// Every answer, oldest first (the history when there are several, else the one answer).
     var savedWhyAnswers: [SavedWhyRecord] {
@@ -328,22 +333,35 @@ struct MediaFeedItem: Codable, Identifiable {
     /// same way, now on purpose. Mirrors `SourceChannel.lastSyncDate`'s
     /// three-shape tolerance (fractional-seconds ISO8601, plain ISO8601,
     /// bare `yyyy-MM-dd`).
+    ///
+    /// The day the server says it was saved comes first (`savedSort`, G245). Else read with `ISOStamp`'s kept formatters
+    /// (owner's app, 2026-12-22): building up to three per call was 94% of a whole-core burst every time the Find index
+    /// was built over his saves. Sort with `newestFirst`, never by comparing this in a comparator.
     var recencyDate: Date {
-        Self.parseRecencyInstant(contentSavedAt) ?? Self.parseRecencyInstant(savedAt) ?? .distantPast
+        if let savedSort { return Date(timeIntervalSince1970: savedSort) }
+        return ISOStamp.sourceDate(contentSavedAt) ?? ISOStamp.sourceDate(savedAt) ?? .distantPast
     }
 
-    private static func parseRecencyInstant(_ value: String?) -> Date? {
-        guard let value, !value.isEmpty else { return nil }
-        let withFraction = ISO8601DateFormatter()
-        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFraction.date(from: value) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        if let d = plain.date(from: value) { return d }
-        let dayOnly = DateFormatter()
-        dayOnly.dateFormat = "yyyy-MM-dd"
-        dayOnly.timeZone = TimeZone(identifier: "UTC")
-        return dayOnly.date(from: value)
+    /// The moment to show as its save date, nil when none is known: never the moment a list was read.
+    var savedDate: Date? {
+        guard savedSort != nil else { return Self.shownMoment(contentSavedAt) ?? Self.shownMoment(savedAt) }
+        guard let day else { return nil }
+        // The server's day, with the clock time when one of the stored moments is of that day.
+        return Self.shownMoment([contentSavedAt, savedAt].compactMap { $0 }.first { $0.count > 10 && $0.hasPrefix(day) } ?? day)
+    }
+
+    /// A stored moment as it is shown: a bare day is that day here too, so it is read at noon on this Mac's clock (at
+    /// midnight UTC it is the day before everywhere west of Greenwich).
+    private static func shownMoment(_ value: String?) -> Date? {
+        guard let value, value.count == 10, ISODay(value) != nil else { return ISOStamp.sourceDate(value) }
+        return ISOStamp.date(value + " 12:00", format: "yyyy-MM-dd HH:mm", timeZone: .current)
+    }
+
+    /// Newest first, each date read once; equal dates keep the order they came in.
+    static func newestFirst(_ items: [MediaFeedItem]) -> [MediaFeedItem] {
+        items.enumerated().map { (offset: $0.offset, date: $0.element.recencyDate, item: $0.element) }
+            .sorted { $0.date != $1.date ? $0.date > $1.date : $0.offset < $1.offset }
+            .map(\.item)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -360,6 +378,7 @@ struct MediaFeedItem: Codable, Identifiable {
         case unsavedAt
         case device
         case siteKey
+        case day, posted, savedSort
     }
 
     init(from decoder: Decoder) throws {
@@ -396,6 +415,9 @@ struct MediaFeedItem: Codable, Identifiable {
         unsavedAt = (try? c.decodeIfPresent(String.self, forKey: .unsavedAt)) ?? nil
         device = (try? c.decodeIfPresent(String.self, forKey: .device)) ?? nil
         siteKey = (try? c.decodeIfPresent(String.self, forKey: .siteKey)) ?? nil
+        day = (try? c.decodeIfPresent(String.self, forKey: .day)) ?? nil
+        posted = (try? c.decodeIfPresent(String.self, forKey: .posted)) ?? nil
+        savedSort = (try? c.decodeIfPresent(Double.self, forKey: .savedSort)) ?? nil
     }
 
     var isPaper: Bool { kind == "paper" }
@@ -692,6 +714,11 @@ struct SavedWhyReply: Codable, Equatable, Sendable {
     var savedWhy: SavedWhyRecord
     var history: [SavedWhyRecord]? = nil
 }
+
+/// G245 — `POST /sources/saves/restore`'s answer.
+struct SavesRestored: Decodable { let restored: Int }
+
+extension APIClient: SavesRemovalAPI {}
 
 /// G191 v3 — `POST /sources/bookmarks/remove`'s answer.
 struct BookmarkRemoveReply: Codable, Equatable, Sendable {
@@ -2265,6 +2292,11 @@ actor APIClient {
         return response.rawMarkdown
     }
 
+    /// `GET /entities/{id}/facts/older` (G290): read when the person opens the row, never with the card.
+    func fetchOlderFacts(id: String, offset: Int) async throws -> OlderFacts {
+        try await get("/entities/\(encodedID(id))/facts/older?offset=\(offset)")
+    }
+
     /// `PUT /entities/{id}/decay` (G66 §1.7) — the user's decay override.
     /// The backend writes the class plus its mapped numeric rate and commits as
     /// `Cicada-Author: user`, then returns the refreshed entity. Errors
@@ -2815,41 +2847,15 @@ actor APIClient {
         optionKey: String? = nil,
         remindDays: Int? = nil,
         mergeTarget: String? = nil,
-        mergeSurvivor: String? = nil,
-        quote: String? = nil,
-        relayedBy: String? = nil,
-        sessionId: String? = nil
+        mergeSurvivor: String? = nil
     ) async throws {
         var body: [String: Any] = ["action": action]
-        // Ruling 48 (8): the person's words the catch-up read this answer from, kept as the answer's evidence.
-        if let quote, !quote.isEmpty { body["quote"] = quote }
-        if let relayedBy { body["relayedBy"] = relayedBy }
-        if let sessionId { body["sessionId"] = sessionId }
         if let answer { body["answer"] = answer }
         if let optionKey { body["optionKey"] = optionKey }
         if let remindDays { body["remindDays"] = remindDays }
         if let mergeTarget { body["mergeTarget"] = mergeTarget }
         if let mergeSurvivor { body["mergeSurvivor"] = mergeSurvivor }
         try await post("/inbox/\(id)/resolve", body: body)
-    }
-
-    /// Ruling 48 (8) — one turn of the catch-up chat: the person's own words about `itemId`, answered on their chosen
-    /// engine (`POST /inbox/catchup/turn`). Writes nothing; a reading is applied through `resolveInboxItem`.
-    func catchupTurn(itemId: String, message: String, history: [CatchupLine], upcoming: [String]) async throws
-        -> CatchupTurnReply {
-        try await post("/inbox/catchup/turn", body: [
-            "itemId": itemId, "message": message, "upcoming": upcoming,
-            "history": history.compactMap { line in line.wire.map { ["who": $0.who, "text": $0.text] } },
-        ])
-    }
-
-    /// Ruling 48 (8) — the chat kept as one episode per catch-up session (`POST /inbox/catchup/record`).
-    func catchupRecord(sessionId: String, lines: [CatchupLine]) async throws {
-        let iso = ISO8601DateFormatter()
-        let turns: [[String: Any]] = lines.compactMap { line in
-            line.wire.map { ["who": $0.who, "text": $0.text, "at": iso.string(from: line.at)] }
-        }
-        try await post("/inbox/catchup/record", body: ["sessionId": sessionId, "turns": turns])
     }
 
     /// G61 "Where to check" (#422) — one row of the grouped review answered: `yes` takes that link on its page, `no`
@@ -3145,6 +3151,16 @@ actor APIClient {
         try await post("/sources/keep-as-page", body: ["entity": entity, "kept": kept])
     }
 
+    /// G245 — remove many saves on one confirm (`POST /sources/saves/remove`). Thousands take tens of seconds.
+    func removeSaves(_ selection: SavedSelection, filter: SavedFilter, expect: Int?) async throws -> SavesRemoval {
+        try await post("/sources/saves/remove", body: selection.body(filter: filter, expect: expect), timeout: 180)
+    }
+
+    /// G245 — its Undo.
+    func restoreSaves(_ ids: [String]) async throws {
+        let _: SavesRestored = try await post("/sources/saves/restore", body: ["ids": ids], timeout: 180)
+    }
+
     /// G191 v3 — forget a bookmark in Cicada (`POST /sources/bookmarks/remove`): the page archived, never deleted.
     func removeBookmark(url: String) async throws {
         let _: BookmarkRemoveReply = try await post("/sources/bookmarks/remove", body: ["url": url])
@@ -3255,6 +3271,17 @@ actor APIClient {
 
     func setSealedKeys(on: Bool) async throws -> SealedKeysState {
         try await put("/connections/sealed-keys", body: ["on": on])
+    }
+
+    /// G283, ruling 115: `/settings/training-record`. Counts and sizes only; no route answers a record.
+    func fetchTrainingRecord() async throws -> TrainingRecordState { try await get("/settings/training-record") }
+
+    func setTrainingRecord(on: Bool) async throws -> TrainingRecordState {
+        try await put("/settings/training-record", body: ["on": on])
+    }
+
+    func deleteTrainingRecord() async throws -> TrainingRecordState {
+        try JSONDecoder().decode(TrainingRecordState.self, from: await delete("/settings/training-record"))
     }
 
     func fetchAgentMemorySettings() async throws -> AgentMemorySettings {
@@ -4301,8 +4328,11 @@ actor APIClient {
     /// `POST /ask` — grounded NL synthesis over the graph
     /// (`api/routers/ask.py`). `topK` defaults to the same 6 the server uses
     /// when the field is omitted.
-    func ask(query: String, topK: Int = 6) async throws -> AskResponse {
-        return try await post("/ask", body: ["query": query, "topK": topK], timeout: Self.askTimeout)
+    /// `shown`: the open questions this conversation has shown already; the backend may name another under the answer
+    /// (ruling 120). The last 200, the route's own bound.
+    func ask(query: String, topK: Int = 6, shown: [String] = []) async throws -> AskResponse {
+        return try await post("/ask", body: ["query": query, "topK": topK, "withQuestion": true,
+                                             "skipQuestions": Array(shown.suffix(200))], timeout: Self.askTimeout)
     }
 
     /// How long Ask waits for one answer. URLSession's 60 s idle default ended a slow plan answer in "The request
@@ -4550,6 +4580,14 @@ actor APIClient {
     /// whose `detail` is the sentence to show.
     func setPageEditor(_ harness: String, trusted: Bool) async throws -> PageEditorsResponse {
         try await put("/settings/editors", body: ["trusted": [harness: trusted]])
+    }
+
+    /// `GET /settings/outbound`: each switch for what the backend asks public services for on its own, as its gate reads it.
+    func fetchOutbound() async throws -> OutboundResponse { try await get("/settings/outbound") }
+
+    /// `PUT /settings/outbound`: one switch or several in one write.
+    func saveOutbound(_ changes: [String: Bool]) async throws -> OutboundResponse {
+        try await put("/settings/outbound", body: ["switches": changes])
     }
 
     /// Ruling 84 (2026-11-26) — `GET /settings/agent-folders`: the folders Cicada's own agent may read, each with its state and
@@ -4821,6 +4859,12 @@ actor APIClient {
         return try decoder.decode(RemoteConnector.self, from: data)
     }
 
+    /// `PATCH /remote/connectors/{id}` — what a live connection may do from now on. The backend refuses (409) a change
+    /// that gives it more unless `widen` says the person confirmed it.
+    func changeRemotePermissions(id: String, scopes: [String], widen: Bool) async throws -> RemoteConnector {
+        try await patch("/remote/connectors/\(encodedID(id))", body: ["scopes": scopes, "widen": widen])
+    }
+
     /// `GET /remote/oauth/requests` — that sign-ins wait (ruling 32): no code, no name. Not a Store domain: the From
     /// anywhere page polls it while it is open.
     func fetchRemoteSignIns() async throws -> [RemoteSignInWaiting] {
@@ -4836,9 +4880,10 @@ actor APIClient {
     /// `app`: what the person says an unverified sign-in is (only `.gemini` today; the backend refuses any other and
     /// ignores it for a verified app, which keeps its own name).
     func approveRemoteSignIn(code: String, scopes: [String], expiresInDays: Int,
-                             app: RemoteApp? = nil) async throws -> RemoteConnector {
+                             app: RemoteApp? = nil, replaces: [String] = []) async throws -> RemoteConnector {
         var body: [String: Any] = ["userCode": code, "scopes": scopes, "expiresInDays": expiresInDays]
         if let app { body["app"] = app.rawValue }
+        if !replaces.isEmpty { body["replaces"] = replaces }
         return try await post("/remote/oauth/approve", body: body)
     }
 
@@ -5737,15 +5782,6 @@ extension APIClient: SyncAPI {
                                    mergeTarget: mergeTarget, mergeSurvivor: mergeSurvivor)
     }
 
-    func resolveInbox(id: String, action: String, answer: String?,
-                      optionKey: String?, remindDays: Int?,
-                      mergeTarget: String?, mergeSurvivor: String?,
-                      quote: String?, relayedBy: String?, sessionId: String?) async throws {
-        try await resolveInboxItem(id: id, action: action, answer: answer, optionKey: optionKey, remindDays: remindDays,
-                                   mergeTarget: mergeTarget, mergeSurvivor: mergeSurvivor, quote: quote,
-                                   relayedBy: relayedBy, sessionId: sessionId)
-    }
-
     func setConnectionTier(_ id: String, tier: String?) async throws -> ConnectionStatus {
         try await setTier(id, tier: tier)
     }
@@ -6197,6 +6233,16 @@ extension APIClient: ChatFollowAPI {
     /// `POST /sources/chat-follow/{key}/unmatched` — no single chat matched; the person picks.
     func followUnmatched(key: String) async throws -> ChatFollowAnswer {
         try await post(Self.provenancePath("/sources/chat-follow", key, "/unmatched"))
+    }
+
+    /// `POST /sources/chat-follow/{key}/live` — whether the chat a conversation named had a message lately. A yes or no.
+    func followLive(key: String, live: Bool) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/live"), body: ["live": live])
+    }
+
+    /// `POST /sources/chat-follow/{key}/earlier` — a followed chat opened back to its first message.
+    func followEarlier(key: String) async throws -> ChatFollowAnswer {
+        try await post(Self.provenancePath("/sources/chat-follow", key, "/earlier"))
     }
 
     /// `POST /sources/chat-follow/{key}/stop` — the person's Stop. What was read stays.

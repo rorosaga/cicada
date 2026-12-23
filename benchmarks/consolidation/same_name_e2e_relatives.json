@@ -1,0 +1,304 @@
+{
+ "about": "Invented (G209, 2026-12-22). Relatives and namesakes: a sister of the owner, a couple, a father and son of one name, siblings and a cousin with two surnames, an initial, a shop with a family's name. `expect.apart`: words only one of them can own; no page and no waiting name may hold facts of two. `owner`: the owner is one of the pair; for any other pair the owner's page is left out, since it rightly says what they did with each.",
+ "owner": "Teodor Alsen",
+ "conversations": [
+  {
+   "id": "r01",
+   "phase": 1,
+   "day": -40,
+   "title": "Vera",
+   "turns": [
+    "My sister Vera Alsen works at Brightwell, she does their accounts.",
+    "Does she like it?",
+    "She says the people are lovely."
+   ]
+  },
+  {
+   "id": "r02",
+   "phase": 1,
+   "day": -39,
+   "title": "Work",
+   "turns": [
+    "I work at Lumen Optics as a lens designer. We live in Bergen.",
+    "Good to know."
+   ]
+  },
+  {
+   "id": "r03",
+   "phase": 1,
+   "day": -38,
+   "title": "Neighbours",
+   "turns": [
+    "Olaf Rehn next door repairs violins in his cellar, he has done it for thirty years.",
+    "What a craft."
+   ]
+  },
+  {
+   "id": "r04",
+   "phase": 1,
+   "day": -37,
+   "title": "Marathon talk",
+   "turns": [
+    "Lena Rehn ran the Berlin marathon last autumn, she trains before her shifts at the fire station.",
+    "Impressive."
+   ]
+  },
+  {
+   "id": "r05",
+   "phase": 1,
+   "day": -36,
+   "title": "Old teacher",
+   "turns": [
+    "Met Henrik Dahl at the library, he taught me maths at school and is retired now.",
+    "A nice surprise."
+   ]
+  },
+  {
+   "id": "r06",
+   "phase": 1,
+   "day": -35,
+   "title": "Handball",
+   "turns": [
+    "Henrik Dahl Jr joined our handball team, he is a goalkeeper and studies forestry.",
+    "Welcome to the team."
+   ]
+  },
+  {
+   "id": "r07",
+   "phase": 1,
+   "day": -34,
+   "title": "El dentista",
+   "turns": [
+    "Lucía Ferrer Sanz es mi dentista, tiene la consulta en la calle Olmo.",
+    "Anotado."
+   ]
+  },
+  {
+   "id": "r08",
+   "phase": 1,
+   "day": -33,
+   "title": "El arquitecto",
+   "turns": [
+    "Tomás Ferrer Sanz es el arquitecto que reforma nuestra cocina.",
+    "Suena bien."
+   ]
+  },
+  {
+   "id": "r09",
+   "phase": 1,
+   "day": -32,
+   "title": "La profesora",
+   "turns": [
+    "Lucía Ferrer Mora da clases de cerámica los jueves, me he apuntado.",
+    "Que lo disfrutes."
+   ]
+  },
+  {
+   "id": "r10",
+   "phase": 1,
+   "day": -31,
+   "title": "Kitchen lamps",
+   "turns": [
+    "We ordered the kitchen lamps from Rehn Interiors, a shop in Oslo with forty employees.",
+    "Nice."
+   ]
+  },
+  {
+   "id": "r11",
+   "phase": 2,
+   "day": -9,
+   "title": "Vera's news",
+   "turns": [
+    "Vera Alsen changed jobs, she's at Halvard now, still accounts.",
+    "Good for her."
+   ]
+  },
+  {
+   "id": "r12",
+   "phase": 2,
+   "day": -8,
+   "title": "Violin",
+   "turns": [
+    "Olaf Rehn fixed the neck of my old violin and would not take money for it.",
+    "Generous."
+   ]
+  },
+  {
+   "id": "r13",
+   "phase": 2,
+   "day": -7,
+   "title": "Fire station",
+   "turns": [
+    "Lena Rehn was made shift leader at the fire station.",
+    "Great news."
+   ]
+  },
+  {
+   "id": "r14",
+   "phase": 2,
+   "day": -6,
+   "title": "Chess",
+   "turns": [
+    "Henrik Dahl beat me at chess again, forty years of teaching maths and he still explains every move.",
+    "Ha."
+   ]
+  },
+  {
+   "id": "r15",
+   "phase": 2,
+   "day": -5,
+   "title": "Goalkeeper",
+   "turns": [
+    "Henrik Dahl Jr saved three penalties on Sunday, best goalkeeper we have had.",
+    "What a match."
+   ]
+  },
+  {
+   "id": "r16",
+   "phase": 2,
+   "day": -4,
+   "title": "Revisión",
+   "turns": [
+    "Lucía Ferrer Sanz me ha puesto un empaste, la consulta es nueva.",
+    "Que no duela."
+   ]
+  },
+  {
+   "id": "r17",
+   "phase": 2,
+   "day": -3,
+   "title": "Cocina",
+   "turns": [
+    "Tomás Ferrer Sanz ha terminado los planos de la cocina.",
+    "Bien."
+   ]
+  },
+  {
+   "id": "r18",
+   "phase": 2,
+   "day": -2,
+   "title": "Cerámica",
+   "turns": [
+    "Lucía Ferrer Mora nos enseñó a esmaltar en la clase de cerámica.",
+    "Qué bonito."
+   ]
+  },
+  {
+   "id": "r19",
+   "phase": 2,
+   "day": -2,
+   "title": "Parcel",
+   "turns": [
+    "A parcel came for V. Alsen, I will bring it to my sister on Friday.",
+    "Kind of you."
+   ]
+  },
+  {
+   "id": "r20",
+   "phase": 2,
+   "day": -1,
+   "title": "Lamps",
+   "turns": [
+    "Rehn Interiors sent the wrong lamps, their shop is sending new ones.",
+    "Annoying."
+   ]
+  }
+ ],
+ "gold": {
+  "points": [],
+  "updates": [],
+  "forbid": [],
+  "people": {
+   "same": [],
+   "apart": [],
+   "apart_facts": [],
+   "one": []
+  },
+  "pages": {
+   "expected": [],
+   "not_expected": []
+  },
+  "dated": [],
+  "secret": "",
+  "apart_values": [],
+  "roles": [],
+  "fading": []
+ },
+ "expect": {
+  "apart": [
+   {
+    "name": "brother and sister",
+    "a": [
+     "lumen",
+     "lens"
+    ],
+    "b": [
+     "brightwell",
+     "halvard"
+    ],
+    "owner": true
+   },
+   {
+    "name": "a couple",
+    "a": [
+     "violin"
+    ],
+    "b": [
+     "marathon",
+     "fire station",
+     "shift leader"
+    ]
+   },
+   {
+    "name": "father and son, one name",
+    "a": [
+     "maths",
+     "chess"
+    ],
+    "b": [
+     "handball",
+     "goalkeeper",
+     "forestry"
+    ]
+   },
+   {
+    "name": "siblings, two surnames",
+    "a": [
+     "dentist",
+     "consulta",
+     "empaste"
+    ],
+    "b": [
+     "arquitecto",
+     "architect"
+    ]
+   },
+   {
+    "name": "cousins, one surname of two",
+    "a": [
+     "dentist",
+     "consulta",
+     "empaste"
+    ],
+    "b": [
+     "cerámica",
+     "ceramic",
+     "pottery"
+    ]
+   },
+   {
+    "name": "a person and a shop",
+    "a": [
+     "violin",
+     "marathon",
+     "fire station"
+    ],
+    "b": [
+     "lamps",
+     "forty employees",
+     "oslo"
+    ]
+   }
+  ]
+ }
+}

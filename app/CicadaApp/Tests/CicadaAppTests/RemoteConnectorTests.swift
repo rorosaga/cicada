@@ -50,7 +50,8 @@ final class RemoteConnectorTests: XCTestCase {
         XCTAssertEqual(unverified.title(now: now), "Unverified app (registered 3 min ago)")
         XCTAssertEqual(unverified.remoteApp, .other)  // no brand mark from where it returns
         XCTAssertEqual(unverified.detail, "Returns to claude.ai")
-        XCTAssertEqual(unverified.initialScopes, [.search, .sources])
+        // An unverified app's ask never starts raw conversations on: only what is within the defaults is.
+        XCTAssertEqual(unverified.initialScopes, [.search])
         let verified = try JSONDecoder().decode(RemoteSignInMatch.self, from: Data("""
         {"ref":"rq_2","verified":true,"clientName":"Claude Code","clientKind":"cimd","clientHost":"claude.ai",
          "redirectHost":"localhost","loopback":true,"app":"claude-code","scopesAsked":[],
@@ -117,7 +118,7 @@ final class RemoteConnectorTests: XCTestCase {
     func testTheHonestLimitsAreSaid() {
         XCTAssertTrue(RemoteApp.chatgpt.note?.contains("Phone support") ?? false)
         XCTAssertTrue(RemoteApp.claude.steps(link: link, mcpURL: mcpURL, token: token).map(\.text).joined().contains("phone"))
-        XCTAssertTrue(Copy.remoteGeminiApp.contains("Connected apps"))
+        XCTAssertTrue(Copy.remoteGeminiApp.contains("Agents page"))
         XCTAssertEqual(RemoteExpiry.allCases.map(\.days), [7, 30, 90])  // every connector expires (R-R3)
     }
 

@@ -13,7 +13,7 @@ import json
 import os
 import threading
 from dataclasses import asdict, dataclass, field, fields
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from loguru import logger
@@ -98,6 +98,9 @@ class UsageEvent:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    #: The part of ``output_tokens`` that went to thinking, as the engine reported it; ``None`` when it said nothing. A 0 is
+    #: a reported 0. Never the thinking's words.
+    thinking_tokens: int | None = None
     cost_usd: float | None = None
     equiv_cost_usd: float | None = None
     billing: str = "usage"  # subscription | usage | free
@@ -152,17 +155,18 @@ class UsageEvent:
             value = getattr(event, counter)
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 raise ValueError(f"telemetry event field {counter!r} is not numeric: {value!r}")
-        if event.duration_ms is not None and (
-            isinstance(event.duration_ms, bool) or not isinstance(event.duration_ms, (int, float))
-        ):
-            raise ValueError(
-                f"telemetry event field 'duration_ms' is not numeric: {event.duration_ms!r}"
-            )
+        for optional in ("duration_ms", "thinking_tokens"):
+            value = getattr(event, optional)
+            if value is not None and (isinstance(value, bool) or not isinstance(value, (int, float))):
+                raise ValueError(f"telemetry event field {optional!r} is not numeric: {value!r}")
         return event
 
 
 def enabled() -> bool:
-    return os.environ.get("CICADA_TELEMETRY", "on").strip().lower() not in {"off", "0", "false"}
+    """``CICADA_TELEMETRY`` and the person's switch for the usage ledger in Settings → Privacy & data (``outbound``)."""
+    from api.services import outbound
+
+    return outbound.allowed(outbound.USAGE)
 
 
 def telemetry_dir() -> Path:
@@ -226,16 +230,16 @@ def record_audit(
     on an extractor's claim — the same kind of signal as a user's inbox answer,
     just automated — and until now it lived only in a return value nothing
     persisted. ``refs`` carries claim ids and the subject slug only. An entry
-    whose ``action`` is neither ``supersede``, ``revised`` (an edited
+    whose ``action`` is neither ``supersede``, ``replaced``, ``revised`` (an edited
     conversation's own re-read replacing one of its claims, G104, with its
     reason as an enum) nor ``rejected`` is skipped, not guessed at.
     """
     for entry in entries or ():
         try:
             action = entry.get("action")
-            if action == "supersede":
+            if action in ("supersede", "replaced"):   # G289: `replaced`, a change the words said (every answer yes)
                 refs = {
-                    "action": "supersede", "subject": subject_hint,
+                    "action": action, "subject": subject_hint,
                     "closed": entry.get("closed"), "by": entry.get("by"),
                 }
             elif action == "revised":
@@ -375,12 +379,41 @@ def read_events(start: date | None = None, end: date | None = None) -> list[Usag
     return out
 
 
+def own_moment(ts: str) -> tuple[str, int | None]:
+    """A row's stamp as the person's own day and hour. An unreadable stamp keeps its first ten characters and no hour."""
+    try:
+        at = datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone()
+    except (ValueError, OverflowError, OSError):
+        return ts[:10], None
+    return at.date().isoformat(), at.hour
+
+
+def read_own_days(start: date | None = None, end: date | None = None) -> list[tuple[str, UsageEvent]]:
+    """:func:`read_events` bounded by the person's own days, each row with its day. The files and :func:`read_events` stay
+    on the UTC day, so this reads one more on each side; every figure a person reads by day comes through here."""
+    rows = read_events(start - timedelta(days=1) if start else None, end + timedelta(days=1) if end else None)
+    lo, hi = start.isoformat() if start else "", end.isoformat() if end else "9999"
+    return [(day, e) for day, e in ((own_moment(e.ts)[0], e) for e in rows) if lo <= day <= hi]
+
+
 def _get(obj, key: str, default=0):
     if obj is None:
         return default
     if isinstance(obj, dict):
         return obj.get(key, default)
     return getattr(obj, key, default)
+
+
+def thinking_of(usage) -> int | None:
+    """How many of a call's output tokens went to thinking, or ``None`` when the engine did not say: never a 0 of ours.
+
+    ``output_tokens_details.thinking_tokens`` is the Claude API's and Claude Code's own field;
+    ``completion_tokens_details.reasoning_tokens`` is the OpenAI shape litellm and every shim here answer in."""
+    for details, count in (("output_tokens_details", "thinking_tokens"), ("completion_tokens_details", "reasoning_tokens")):
+        value = _get(_get(usage, details, None), count, None)
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+            return value
+    return None
 
 
 def usage_from_response(resp) -> dict:
@@ -413,6 +446,7 @@ def usage_from_response(resp) -> dict:
         "output_tokens": int(_get(usage, "completion_tokens", 0) or _get(usage, "output_tokens", 0) or 0),
         "cache_read_tokens": cache_read,
         "cache_write_tokens": cache_write,
+        "thinking_tokens": thinking_of(usage),
         "cost_usd": cost,
     }
 

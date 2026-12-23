@@ -296,12 +296,7 @@ def render(draft: EpisodeDraft) -> tuple[str, list[dict], int]:
     if draft.body is not None:
         body, n = episode_scrub.scrub_for(draft.body, draft.writer)
         return body, [], n
-    texts: list[str] = []
-    total = 0
-    for turn in draft.turns:
-        text, n = episode_scrub.scrub_for(turn.text, draft.writer)
-        total += n
-        texts.append(text)
+    texts, total = episode_scrub.scrub_turns([t.text for t in draft.turns], draft.writer)
     body = "\n".join(_line(t, x) for t, x in zip(draft.turns, texts))
     return body, _stamps(draft.turns, texts), total
 
@@ -314,7 +309,7 @@ def stamps_for(draft: EpisodeDraft, body: str) -> list[dict]:
     whose ``role: text`` body is this module's line shape byte for byte."""
     if draft.body is not None:
         return []
-    for texts in ([episode_scrub.scrub_for(t.text, draft.writer)[0] for t in draft.turns], [t.text for t in draft.turns]):
+    for texts in (episode_scrub.scrub_turns([t.text for t in draft.turns], draft.writer)[0], [t.text for t in draft.turns]):
         if "\n".join(_line(t, x) for t, x in zip(draft.turns, texts)) == body:
             return _stamps(draft.turns, texts)
     return []
@@ -326,7 +321,8 @@ def render_extras(draft: EpisodeDraft, *, raw: bool = False) -> dict:
     pre-rendered body or a draft with no extras (no scrub is run then)."""
     if draft.body is not None or not turn_extras.has_any(draft.turns, draft.unsent):
         return {}
-    texts = [t.text if raw else episode_scrub.scrub_for(t.text, draft.writer)[0] for t in draft.turns]
+    texts = [t.text for t in draft.turns]
+    texts = texts if raw else episode_scrub.scrub_turns(texts, draft.writer)[0]
     lengths = [len(_line(t, x)) for t, x in zip(draft.turns, texts)]
     body_length = sum(lengths) + max(len(lengths) - 1, 0)
     return turn_extras.render(draft.turns, lengths, draft.unsent, body_length)
@@ -338,7 +334,8 @@ def _extras_matching(draft: EpisodeDraft, body: str) -> dict:
     if draft.body is not None or not turn_extras.has_any(draft.turns, draft.unsent):
         return {}
     for raw in (False, True):
-        texts = [t.text if raw else episode_scrub.scrub_for(t.text, draft.writer)[0] for t in draft.turns]
+        texts = [t.text for t in draft.turns]
+        texts = texts if raw else episode_scrub.scrub_turns(texts, draft.writer)[0]
         if "\n".join(_line(t, x) for t, x in zip(draft.turns, texts)) == body:
             return render_extras(draft, raw=raw)
     return {}
@@ -386,7 +383,7 @@ RELAY_UPGRADES = {"claude": "claude", "chatgpt": "chatgpt"}
 #: How far apart a relayed conversation's start and the export's may be and still be one conversation.
 RELAY_WINDOW_S = 2 * 86400
 #: Writer-owned keys of a relayed episode that describe the relayed body, dropped when an export replaces it.
-_RELAY_BODY_KEYS = ("evidence_kind", "hook_turns", "capture_gap", "capture_flags", "tail_turns")
+_RELAY_BODY_KEYS = ("evidence_kind", "hook_turns", "capture_gap", "capture_flags", "tail_turns", "typed_by_agent")
 
 
 def relay_candidates(episodes_dir: Path) -> dict[tuple[str, str], list[IndexEntry]]:
@@ -617,7 +614,8 @@ MAX_REPLACED = 20
 #: nothing, so it leaves every waiting queue and Sleep never consolidates it — the file stays, still marked
 #: ``source_deleted_at``. The source posted again re-queues it (`_requeue_for_authorship`).
 DELETED_UNREAD = "source-deleted"
-_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY, history_index.NO_WORDS_BY, DELETED_UNREAD,
+_NOT_CONSOLIDATED_BY = frozenset({PARSED_ONLY, history_index.INDEXED_BY, history_index.NO_WORDS_BY,
+                                  history_index.KEPT_BY, DELETED_UNREAD,
                                   history_index.UNSAVED_BY})
 
 

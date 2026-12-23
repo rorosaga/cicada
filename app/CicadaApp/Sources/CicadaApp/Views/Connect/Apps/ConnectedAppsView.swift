@@ -2,16 +2,21 @@ import AppKit
 import SwiftUI
 import CicadaUI
 
-/// Settings → Devices → Connected apps (owner 2026-12-02: "separate claude from chatgpt connection, and make it so
-/// that maybe that connecting to external service menu is dynamic, so i can select the provider (custom can be an
-/// option)"). One row per provider, each with its own state: connected (when it was last used, when it expires,
-/// Revoke) or a Connect button that opens the Connect sheet on that provider. Any other app is a row of its own, and
-/// one more row connects another. The public address the apps reach is its own quiet card below, shown in full only
-/// when there is something to do about it. A deep link to `SettingsRowID.connectApp(_:)` opens that provider's sheet.
-struct ConnectedAppsView: View {
+/// The Agents page's connected apps (owner 2026-12-02: "separate claude from chatgpt connection, and make it so that
+/// maybe that connecting to external service menu is dynamic, so i can select the provider (custom can be an option)";
+/// 2026-12-21: "it seems kind of weird for it to be in devices", so they left Settings → Devices). First what reaches
+/// the memory over the internet now, one row per connection: whose servers, what it may do, when it last did, and
+/// Permissions and Revoke. Then `between` (the page's agent tokens, which also reach it), then the apps to connect, the
+/// code box, and the public address, in full only when there is something to do about it. A deep link to
+/// `SettingsRowID.connectApp(_:)` opens that provider's sheet.
+struct ConnectedAppsView<Between: View>: View {
+    /// Beside an open detail the list is narrow: a row's actions fold into one menu.
+    var compact = false
+    @ViewBuilder var between: () -> Between
     @State private var model = RemoteConnectModel.shared
     @State private var connecting: ConnectProvider?
     @State private var pendingRevoke: RemoteConnector?
+    @State private var changing: RemoteConnector?
     @State private var showNewLink = false
     @State private var showOwnAddress = false
     @State private var ownAddress = ""
@@ -23,14 +28,17 @@ struct ConnectedAppsView: View {
     @State private var onScreen = false
     @State private var probedOnScreen = false
 
-    /// The three named providers always have a row; any other app only once one is connected.
-    private static let named: [ConnectProvider] = [.claude, .chatgpt, .gemini]
     /// The landing a sheet was already opened for, so coming back to the page does not open it again.
-    @MainActor private static var handledLanding: Int?
+    @MainActor private static var handledLanding: Int? {
+        get { ConnectedAppsLanding.handled }
+        set { ConnectedAppsLanding.handled = newValue }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingLG) {
-            appsCard
+            liveGroup
+            between()
+            connectCard
             addressCard
             ForEach([model.switchNote, model.problem].compactMap { $0 }, id: \.self) { note in
                 Text(note)
@@ -56,6 +64,11 @@ struct ConnectedAppsView: View {
         }
         .sheet(item: $connecting) { provider in
             ConnectAppSheet(provider: provider) { connecting = nil }
+        }
+        .sheet(item: $changing) { connector in
+            ConnectionPermissionsSheet(connector: connector,
+                                       onChanged: { _ in Task { await model.refreshConnectors() } },
+                                       close: { changing = nil })
         }
         .sheet(isPresented: $showNewLink) {
             NewConnectorSheet(initialApp: .other) {
@@ -92,65 +105,90 @@ struct ConnectedAppsView: View {
 
     // MARK: Apps
 
-    private var appsCard: some View {
-        let custom = ConnectProvider.custom.connections(in: model.connectors)
-        let past = model.connectors.filter { !$0.isActive }
-        return SettingsGroupCard(header: Copy.ConnectApps.header) {
-            ForEach(Array(Self.named.enumerated()), id: \.element) { index, provider in
-                if index > 0 { SettingsDivider() }
-                providerRows(provider)
-            }
-            ForEach(custom) { connector in
-                SettingsDivider()
-                ConnectionRow(app: connector.remoteApp, title: connector.label,
-                              detail: ConnectionRow.usage(connector),
-                              onRotate: connector.signedIn || model.serverURL == nil
-                                ? nil : { Task { await model.rotate(connector) } },
-                              onRevoke: { pendingRevoke = connector })
-            }
-            SettingsDivider()
-            ConnectionRow(app: .other, title: Copy.ConnectApps.another, detail: Copy.ConnectApps.anotherDetail,
-                          onConnect: { connecting = .custom })
-                .settingsRow(.connectApp(.custom))
-            if !past.isEmpty {
-                SettingsDivider()
-                DisclosureGroup(Copy.ConnectApps.past(past.count)) {
-                    ForEach(past) { connector in
-                        ConnectionRow(app: connector.remoteApp, title: connector.label,
-                                      detail: RemoteConnectorText.expiry(connector))
-                            .opacity(0.6)
+    /// What reaches the memory over the internet now. Every live connection has a row, whatever its app (0.9.2 left
+    /// Muse without one); one that was revoked or ran out has none, for it reaches nothing.
+    private var liveGroup: some View {
+        let live = ConnectProvider.live(in: model.connectors)
+        return AccessGroup(title: Copy.AgentsPage.away, symbol: "cloud",
+                           caption: live.isEmpty ? Copy.AgentsPage.awayNone : Copy.AgentsPage.awayCaption) {
+            if !live.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(live.enumerated()), id: \.element.connector.id) { index, item in
+                        if index > 0 { SettingsDivider() }
+                        liveRow(item.provider, item.connector, siblings: live.filter { $0.provider == item.provider }.count)
                     }
                 }
-                .font(CicadaTheme.captionFont)
-                .foregroundStyle(CicadaTheme.textSecondary)
-                .padding(CicadaTheme.spacingMD)
+                .settingsCardSurface()
             }
         }
+        .settingsRow(.fromAnywhere)
     }
 
     @ViewBuilder
-    private func providerRows(_ provider: ConnectProvider) -> some View {
-        let live = provider.connections(in: model.connectors)
-        if live.isEmpty {
-            ConnectionRow(app: provider.app, title: provider.name,
-                          detail: provider == .gemini ? Copy.ConnectApps.geminiWhere : nil,
-                          onConnect: { connecting = provider })
-                .settingsRow(.connectApp(provider))
-        } else {
-            VStack(spacing: 0) {
-                ForEach(Array(live.enumerated()), id: \.element.id) { index, connector in
-                    if index > 0 { SettingsDivider() }
-                    // A second connection of one app (a second account, say) is told apart by its label.
-                    ConnectionRow(app: provider.app,
-                                  title: index == 0 || connector.label == provider.name ? provider.name : connector.label,
-                                  detail: (live.count > 1 ? ConnectionRow.added(connector) + " · " : "")
-                                      + ConnectionRow.usage(connector, rowName: provider.name),
-                                  connected: true,
-                                  onRevoke: { pendingRevoke = connector })
-                }
+    private func liveRow(_ provider: ConnectProvider, _ connector: RemoteConnector, siblings: Int) -> some View {
+        // Two connections of one app (a second account, say) are told apart by their labels and the days they were added.
+        let named = provider != .custom
+        let first = provider.connections(in: model.connectors).first?.id == connector.id
+        let title = named && siblings == 1 ? provider.name : connector.label
+        let row = ConnectionRow(app: connector.remoteApp, title: title, company: provider.company,
+                             access: RemoteScope.short(connector.grantedScopes),
+                             detail: (named && siblings > 1 ? ConnectionRow.added(connector) + " · " : "")
+                                 + ConnectionRow.usage(connector, rowName: named ? provider.name : nil),
+                             connected: true, compact: compact,
+                             onPermissions: { changing = connector },
+                             onRotate: connector.signedIn || model.serverURL == nil
+                                ? nil : { Task { await model.rotate(connector) } },
+                             onRevoke: { pendingRevoke = connector })
+        if named && first { row.settingsRow(.connectApp(provider)) } else { row }
+    }
+
+    /// The apps not connected yet, any other app, and the code box.
+    private var connectCard: some View {
+        SettingsGroupCard(header: Copy.ConnectApps.connectApp) {
+            ForEach(ConnectProvider.named.filter { !$0.isConnected(in: model.connectors) }) { provider in
+                ConnectionRow(app: provider.app, title: provider.name, company: provider.company,
+                              detail: connectDetail(provider), onConnect: { connecting = provider })
+                    .settingsRow(.connectApp(provider))
+                SettingsDivider()
             }
-            .settingsRow(.connectApp(provider))
+            ConnectionRow(app: .other, title: Copy.ConnectApps.another, detail: Copy.ConnectApps.anotherDetail,
+                          onConnect: { connecting = .custom })
+                .settingsRow(.connectApp(.custom))
+            SettingsDivider()
+            enterCode
         }
+    }
+
+    private func connectDetail(_ provider: ConnectProvider) -> String? {
+        if let ended = provider.expired(in: model.connectors) {
+            return Copy.ConnectApps.expired(DayWords.day(ended))
+        }
+        return provider == .gemini ? Copy.ConnectApps.geminiWhere : nil
+    }
+
+    /// The page's "Nothing opened?" line points here (`signin_page.wait_page`).
+    private var enterCode: some View {
+        HStack(spacing: CicadaTheme.spacingMD) {
+            Image(systemName: "key")
+                .font(CicadaTheme.font(size: 14, weight: .medium))
+                .foregroundStyle(CicadaTheme.textSecondary)
+                .frame(width: LogoTile.tileSide(.regular), height: LogoTile.tileSide(.regular))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                Text(Copy.ConnectApps.enterCode)
+                    .font(CicadaTheme.rowFont)
+                    .foregroundStyle(CicadaTheme.textPrimary)
+                Text(Copy.ConnectApps.enterCodeDetail)
+                    .font(CicadaTheme.captionFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+            }
+            Spacer(minLength: CicadaTheme.spacingMD)
+            NeutralButton(title: Copy.ConnectApps.enter, size: .compact) { SignInPromptCenter.shared.open() }
+                .accessibilityIdentifier("connect.enterCode")
+        }
+        .padding(.vertical, CicadaTheme.spacingSM + CicadaTheme.scaled(2))
+        .padding(.horizontal, CicadaTheme.spacingMD)
+        .accessibilityElement(children: .contain)
     }
 
     // MARK: The public address
@@ -267,13 +305,56 @@ struct ConnectedAppsView: View {
     }
 }
 
-/// One connection, or one app to connect: its mark, its name, one quiet line, and the one thing to do.
+/// The landing a sheet was opened for, outside the generic view, which can hold no static of its own.
+@MainActor enum ConnectedAppsLanding {
+    static var handled: Int?
+}
+
+/// One group of the Agents page's access list: where these run, and in one line what that means for the memory.
+struct AccessGroup<Content: View>: View {
+    let title: String
+    let symbol: String
+    let caption: String
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                HStack(spacing: CicadaTheme.spacingSM) {
+                    Image(systemName: symbol)
+                        .font(CicadaTheme.font(size: 13, weight: .medium))
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                        .frame(width: CicadaTheme.scaled(20))
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .font(CicadaTheme.font(size: 15, weight: .semibold))
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
+                }
+                Text(caption)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, CicadaTheme.spacingXS)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One connection, or one app to connect: its mark, its name and whose servers it runs on, what it may do, when it last
+/// did, and the one thing to do.
 struct ConnectionRow: View {
     let app: RemoteApp
     let title: String
+    var company: String? = nil
+    var access: String? = nil
     var detail: String? = nil
     var connected = false
+    var compact = false
     var onConnect: (() -> Void)? = nil
+    var onPermissions: (() -> Void)? = nil
     var onRotate: (() -> Void)? = nil
     var onRevoke: (() -> Void)? = nil
     @State private var hovering = false
@@ -281,7 +362,7 @@ struct ConnectionRow: View {
     /// When it was added, to tell two connections of one app apart ("Added Dec 2").
     static func added(_ c: RemoteConnector) -> String {
         guard let date = RemoteConnectorText.date(c.createdAt) else { return "" }
-        return Copy.ConnectApps.added(date.formatted(.dateTime.month(.abbreviated).day()))
+        return Copy.ConnectApps.added(DayWords.day(date))
     }
 
     static func usage(_ c: RemoteConnector, rowName: String? = nil) -> String {
@@ -290,48 +371,88 @@ struct ConnectionRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: CicadaTheme.spacingMD) {
-            RemoteAppMark(app: app, size: CicadaTheme.scaled(28))
-                .overlay(alignment: .bottomTrailing) {
-                    if connected {
-                        Circle()
-                            .fill(CicadaTheme.success)
-                            .frame(width: CicadaTheme.scaled(9), height: CicadaTheme.scaled(9))
-                            .overlay(Circle().stroke(CicadaTheme.settingsCardFill, lineWidth: CicadaTheme.scaled(2)))
-                            .offset(x: CicadaTheme.scaled(2), y: CicadaTheme.scaled(2))
-                            .accessibilityHidden(true)
+            // The agents' own tile, so the page's rows are one list whatever they connect by.
+            LogoTile(logo: app.logoName, name: title, systemFallback: app.symbol)
+            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingXS) {
+                    Text(title)
+                        .font(CicadaTheme.rowFont)
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    if let company {
+                        Text(company)
+                            .font(CicadaTheme.captionFont.monospacedDigit())
+                            .foregroundStyle(CicadaTheme.textTertiary)
+                            .lineLimit(1)
                     }
                 }
-            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                Text(title)
-                    .font(CicadaTheme.font(size: 15, weight: .medium))
-                    .foregroundStyle(CicadaTheme.textPrimary)
+                if let access, !access.isEmpty {
+                    Text(access)
+                        .font(CicadaTheme.captionFont.monospacedDigit())
+                        .foregroundStyle(CicadaTheme.textSecondary)
+                        .lineLimit(2)
+                }
                 if let detail, !detail.isEmpty {
                     Text(detail)
-                        .font(CicadaTheme.metaFont)
+                        .font(CicadaTheme.captionFont.monospacedDigit())
                         .foregroundStyle(CicadaTheme.textTertiary)
-                        .lineLimit(2)
+                        .lineLimit(compact ? 3 : 2)
                 }
             }
             Spacer(minLength: CicadaTheme.spacingMD)
-            if let onRotate {
-                TextButton(title: "Rotate", help: "Make a new link. The old one stops working", inline: true,
-                           action: onRotate)
-            }
-            if let onRevoke {
-                NeutralButton(title: Copy.ConnectApps.revoke, size: .compact, quiet: !hovering, action: onRevoke)
-                    .foregroundStyle(CicadaTheme.danger)
+            if compact, onRevoke != nil {
+                actionsMenu
+            } else {
+                actions
             }
             if let onConnect {
                 NeutralButton(title: Copy.ConnectApps.connect, size: .compact, action: onConnect)
+                    .accessibilityLabel("\(Copy.ConnectApps.connect) \(title)")
                     .accessibilityIdentifier("connect.\(app.rawValue)")
             }
         }
-        .padding(.vertical, CicadaTheme.spacingSM + CicadaTheme.scaled(2))
+        .padding(.vertical, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.spacingMD)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(connected ? Copy.ConnectApps.connected(title) : title)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if let onPermissions {
+            TextButton(title: Copy.ConnectApps.permissions, inline: true, action: onPermissions)
+                .accessibilityLabel("\(Copy.ConnectApps.permissions) \(title)")
+                .accessibilityIdentifier("connect.permissions.\(app.rawValue)")
+        }
+        if let onRotate {
+            TextButton(title: "Rotate", help: "Make a new link. The old one stops working", inline: true,
+                       action: onRotate)
+        }
+        if let onRevoke {
+            NeutralButton(title: Copy.ConnectApps.revoke, size: .compact, quiet: !hovering, action: onRevoke)
+                .foregroundStyle(CicadaTheme.danger)
+                .accessibilityLabel("\(Copy.ConnectApps.revoke) \(title)")
+        }
+    }
+
+    private var actionsMenu: some View {
+        Menu {
+            if let onPermissions { Button(Copy.ConnectApps.permissions, action: onPermissions) }
+            if let onRotate { Button("Rotate", action: onRotate) }
+            if let onRevoke { Button(Copy.ConnectApps.revoke, role: .destructive, action: onRevoke) }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(CicadaTheme.icon(.inline))
+                .frame(width: CicadaTheme.scaled(28), height: CicadaTheme.scaled(28))
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(Copy.ConnectApps.more)
+        .accessibilityLabel("\(Copy.ConnectApps.more), \(title)")
     }
 }
 

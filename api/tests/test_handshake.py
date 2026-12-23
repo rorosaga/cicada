@@ -55,7 +55,7 @@ def test_build_carries_contract_state_and_capabilities(tmp_path):
     assert "in your own words" in text and "quote=<their exact words>" in text and 'mode="list"' in text
     assert "skip=true" in text and "Never guess an answer" in text
     assert "Recommended option" not in text and "quote the Cause" not in text
-    assert handshake.CONTRACT_VERSION == 32, ("32: a reminder offered. 31: a late relay sends `earlier`. 30: ruling 112, no decision raised off its topic. 29: mcp_speed, the desktop relay rides the lookup's step. 28: ruling 86 (c). 27: open decisions on the Now line. G140 named its tools (3), bridge lines joined (G138, 4), then G141 named "
+    assert handshake.CONTRACT_VERSION == 34, ("34: \"May 17th\". 33: dates as a person says them. 32: a reminder offered. 31: a late relay sends `earlier`. 30: ruling 112, no decision raised off its topic. 29: mcp_speed, the desktop relay rides the lookup's step. 28: ruling 86 (c). 27: open decisions on the Now line. G140 named its tools (3), bridge lines joined (G138, 4), then G141 named "
                                              "cicada_project (5) and cicada_note_progress (6); G149 item 8 (the "
                                              "From Cicada note) and G150's backlog tools both took 7 on parallel "
                                              "branches, so the merge moves past both (8, R-H13); G166's reading "
@@ -71,7 +71,7 @@ def test_build_carries_contract_state_and_capabilities(tmp_path):
     assert state_dictionary.WORLD_FACTS_NOTE in text
     # the now-view
     assert "`alpha-project`" in text and "feat/x" in text
-    assert "inbox: 1 pending" in text
+    assert "pending ·" not in text and "inbox:" not in text   # ruling 120: never how many questions wait
     assert "11111111-2222-4333-8444-555555555555" in text and "claude --resume" in text
     # capability notes
     assert "decay_class" in text and "cicada_sources(entity_id)" in text
@@ -192,7 +192,7 @@ def test_load_or_build_caches_on_state_mtime(tmp_path, monkeypatch):
     (memory / "inbox" / "inbox-001.md").unlink()
     state_dictionary.refresh(memory, _settings(memory), force=True, today=TODAY, now=NOW.replace(hour=12), repo_resolver=_ok_repo)
     text3, meta3 = handshake.load_or_build(memory, "claude-code", cache_dir=cache)
-    assert meta3["cached"] is False and "inbox: 0 pending" in text3
+    assert meta3["cached"] is False and "2026-09-03T12" in text3
 
 
 def test_hook_pointer_is_one_portable_line():
@@ -225,8 +225,8 @@ def test_handshake_events_never_show_as_an_unknown_connection(tmp_path, monkeypa
     monkeypatch.setenv("CICADA_TELEMETRY", "on")
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     handshake.record("http", {"variant": "generic", "state_present": False, "state_age_hours": None}, bank="memory")
-    utc_today = datetime.now(timezone.utc).date()  # the ledger's day: UTC, like the routes
-    out = asyncio.run(consumption_stats.stats(tmp_path / "memory", range_="30d", today=utc_today))
+    today = datetime.now().astimezone().date()  # the person's own day, like the routes
+    out = asyncio.run(consumption_stats.stats(tmp_path / "memory", range_="30d", today=today))
     assert out["by_connection"] == []
     assert [row["bank"] for row in out["by_bank"]] == ["memory"]  # still visible where it is informative
 

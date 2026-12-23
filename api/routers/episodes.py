@@ -31,7 +31,9 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.models.schemas import EpisodeCitations, EpisodeSpan, EpisodeText, SourceSpans
-from api.services import authorship, evidence, git_service, provenance, source_spans, sync_service, video_state
+from api.services import (
+    ask_sources, authorship, episode_ids, evidence, git_service, provenance, source_spans, sync_service, video_state,
+)
 
 router = APIRouter()
 
@@ -39,6 +41,12 @@ router = APIRouter()
 # side keeps the response bounded regardless of the episode's size.
 MAX_CONTEXT = 2000
 DEFAULT_CONTEXT = 240
+
+
+def _said_day(fm: dict, turn: dict | None, episode_id: str) -> str | None:
+    """The day Ask gives the same words (``ask_sources``): the turn's, else the conversation's, else its id's."""
+    said = episode_ids.local_day((turn or {}).get("ts") or fm.get("timestamp"))
+    return said.isoformat() if said is not None else ask_sources.episode_day(episode_id) or None
 
 
 @router.get("/episodes/{episode_id}/span", response_model=EpisodeSpan)
@@ -74,6 +82,7 @@ async def get_episode_span(
         before = ""
     if source_spans.overlaps_held(end, end + context, held):
         after = ""
+    kind = evidence.kind_for(episode_id, text, start, override, gaps)
     turn = evidence.turn_at(text, start, evidence.turn_stamps(fm), gaps) if is_episode else None
     return EpisodeSpan(
         episode=episode_id,
@@ -86,7 +95,7 @@ async def get_episode_span(
         length=len(text),
         stale=status == evidence.SPAN_STALE,
         grown=status == evidence.SPAN_GROWN,
-        kind=evidence.kind_for(episode_id, text, start, override, gaps),
+        kind=kind,
         # G140 Q-R9: seconds into the video for a span on a timed `video [m:ss]:`
         # line — the same marker grammar and override as `kind`, so `t` is set
         # exactly where `kind` is `media`.
@@ -95,6 +104,10 @@ async def get_episode_span(
         turn_count=turn["of"] if turn else None,
         turn_ts=turn["ts"] if turn else None,
         turn_speaker=turn["speaker"] if turn else None,
+        day=_said_day(fm, turn, episode_id) if is_episode else None,
+        **provenance.speaker_header(fm, is_episode),
+        typed_by_agent=kind == "assistant" and isinstance(override, evidence.AgentTurns)
+        and evidence.kind_for(episode_id, text, start, None, gaps) == "user",
     )
 
 
@@ -118,7 +131,7 @@ async def get_episode_text(
     memory_path = settings.memory_path
     etag = await sync_service.etag_for_async(
         memory_path, "episodes", "entities",
-        extra=f"text|{episode_id}|{start}|{end}|{hash or ''}|{focus or ''}|{git_service.AUTHOR_SHAPE}|meeting1|src1|device1|site2|chg1|extras1|recv1|note1|post1|{video_state.VIDEO_SHAPE}|{source_spans.SHAPE}",
+        extra=f"text|{episode_id}|{start}|{end}|{hash or ''}|{focus or ''}|{git_service.AUTHOR_SHAPE}|meeting1|src1|device1|site2|chg1|extras1|recv1|note1|post1|typed1|{video_state.VIDEO_SHAPE}|{source_spans.SHAPE}",
     )
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early

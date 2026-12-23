@@ -80,6 +80,7 @@ from typing import Callable
 
 from loguru import logger
 
+from api.services import page_ledgers
 from api.services import (authorship, coined_names, engine_errors, evidence, markdown_parser, pending_store, promotion,
                           source_spans, text_fold)
 from api.services.claims import Claim, Evidence, MalformedClaimsBlockError, is_event, parse_claims, write_claims
@@ -813,9 +814,7 @@ def land_page(memory_path: Path, page_id: str, items: list[tuple[Item, Pick]], *
         markdown_parser.write(path, parsed.frontmatter, write_claims(parsed.body, claims + [n for _i, n, _p in new]))
         ids = [n.id for _i, n, _p in new]
         paths.append(f"entities/{page_id}.md")
-        ledger = memory_path / "entities" / f"{page_id}.claims.jsonl"
-        if ledger.is_file():
-            paths.append(f"entities/{page_id}.claims.jsonl")
+        paths += [rel for rel in page_ledgers.rels(f"entities/{page_id}.md") if (memory_path / rel).is_file()]
     taken = defaultdict(list)
     for it, n, _p in new:
         taken[it.line].append(n.id)
@@ -905,7 +904,7 @@ def undo(memory_path: Path, record_id: str) -> tuple[list[str], list[str], dict]
     (`pending_store.mark_apart`), the record goes. Returns ``(paths, manifest lines, record)``; :class:`NotLandable` and
     nothing written when the page changed under a claim or a fact has no line to go back to; a held count that comes up short
     after the write puts every path back as it was."""
-    from api.services import bank_index, claims_ledger
+    from api.services import bank_index
 
     memory_path = Path(memory_path)
     if not is_record_id(record_id):
@@ -940,8 +939,8 @@ def undo(memory_path: Path, record_id: str) -> tuple[list[str], list[str], dict]
         if len(kept) == len(claims):
             kept = None
     _places(memory_path, names, held, {str(d["name"]).lower() for d in closed_lines})
-    ledger_rel = claims_ledger.rel_for(page_rel) or ""
-    snapshot = {rel: _bytes(memory_path / rel) for rel in (page_rel, ledger_rel, pending_store.PENDING_STORE_FILE) if rel}
+    snapshot = {rel: _bytes(memory_path / rel)
+                for rel in (page_rel, *page_ledgers.rels(page_rel), pending_store.PENDING_STORE_FILE)}
     paths: list[str] = []
     lines: list[str] = []
     try:
@@ -963,7 +962,7 @@ def undo(memory_path: Path, record_id: str) -> tuple[list[str], list[str], dict]
                 raise _gone()
         if kept is not None and parsed is not None:
             markdown_parser.write(path, parsed.frontmatter, write_claims(parsed.body, kept))
-            paths += [rel for rel in (page_rel, ledger_rel) if rel and ((memory_path / rel).exists() or snapshot.get(rel) is not None)]
+            paths += [rel for rel in (page_rel, *page_ledgers.rels(page_rel)) if ((memory_path / rel).exists() or snapshot.get(rel) is not None)]
             lines.append(f"{page_rel}: updated (source: {record_id}, trigger: sleep/land-described/undone)")
         rec_path.unlink()
     except BaseException:
@@ -1130,10 +1129,10 @@ async def tend(memory_path: Path, settings, ask: Callable, *, today: date | None
             landing[pick.page].append((group.items[i], pick))
     for page_id, rows in landing.items():
         by = engine or "agent"
-        # Every path the write can create or change: the page, the ledger its claims may spill into (past 64k characters),
+        # Every path the write can create or change: the page, the ledgers its claims and facts may spill into,
         # the held lines and the settle's record. A restore puts back what was there and removes what was not.
         before = {rel: _bytes(memory_path / rel) for rel in
-                  (f"entities/{page_id}.md", f"entities/{page_id}.claims.jsonl", pending_store.PENDING_STORE_FILE)}
+                  (*page_ledgers.files(page_id), pending_store.PENDING_STORE_FILE)}
         next_record = _next_record_id(memory_path)
         try:
             done = await asyncio.to_thread(land_page, memory_path, page_id, rows, by=by, engine=engine)

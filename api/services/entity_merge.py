@@ -9,6 +9,7 @@ references loser->winner, then deletes the loser. Reversible via git.
 from __future__ import annotations
 import contextlib
 import contextvars
+import json
 import re
 from pathlib import Path
 import yaml
@@ -20,6 +21,17 @@ from api.services.claims import (
 )
 
 _LIST_FIELDS = ("source_episodes", "tags", "related", "aliases")
+#: The lists :func:`_carry_lists` leaves to the step that already carries them.
+_OWN_RULE = frozenset({
+    *_LIST_FIELDS,
+    "sources", "sources_removed",                   # `_merge_sources`: capped, entity links repointed
+    "corrections", "aliases_removed",               # `page_edits.carry_marks`
+    "conversations_added", "conversations_removed", "entities_added", "entities_removed", "provider_projects",
+    "repositories", "repositories_removed",         # these seven: `project_ownership.carry_on_merge`
+    "kept_on",                                      # `decay_policy.merged_keeps`
+    "decided",                                      # `decision_why`
+    "owner_roles",                                  # only on the person's own join (`role_people`)
+})
 
 
 def _union(a, b):
@@ -28,6 +40,31 @@ def _union(a, b):
         if x not in seen:
             seen.add(x); out.append(x)
     return out
+
+
+def _row_id(row):
+    """What makes two rows of a list one: a repository or folder by its path on its device (the winner's wins), any
+    other row by its whole value."""
+    if isinstance(row, dict) and row.get("path"):
+        return str(row.get("path")), str(row.get("device") or "")
+    return json.dumps(row, sort_keys=True, default=str)
+
+
+def _carry_lists(wfm: dict, lfm: dict) -> None:
+    """Every list on the loser's page travels, the winner's rows first. Before this a list with no rule of its own
+    (``repos:``, ``collections:``, ``paths:``) went with the page. The keys in ``_OWN_RULE`` are carried by
+    their own step, which may cap them, filter them or leave them behind on purpose."""
+    for key, rows in lfm.items():
+        if key in _OWN_RULE or not isinstance(rows, list) or not rows:
+            continue
+        have = wfm.get(key)
+        merged = list(have) if isinstance(have, list) else [] if have is None else [have]
+        seen = {_row_id(r) for r in merged}
+        for row in rows:
+            if _row_id(row) not in seen:
+                seen.add(_row_id(row))
+                merged.append(row)
+        wfm[key] = merged
 
 
 def _merge_sources(winner_id: str, loser_id: str, wfm: dict, lfm: dict) -> None:
@@ -377,9 +414,9 @@ def merge_footprint(memory_path: Path, loser_id: str, winner_id: str, *, by_slee
     from api.services import merge_closes
 
     paths += [p for p in merge_closes.footprint(memory_path, loser_id, winner_id) if p not in paths]
-    from api.services import claims_ledger
+    from api.services import page_ledgers
 
-    return claims_ledger.with_ledgers(memory_path, paths, existing_only=True)
+    return page_ledgers.with_ledgers(memory_path, paths, existing_only=True)
 
 
 def carry_in_edges(memory_path: Path, rows: list[dict]) -> int:
@@ -576,6 +613,7 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
         if loser_name.lower() not in {str(a).lower() for a in aliases}:
             wfm["aliases"] = [*aliases, loser_name]
     _merge_sources(winner_id, loser_id, wfm, lfm)
+    _carry_lists(wfm, lfm)
     # G198: both pages' pinned corrections and removed aliases travel to the winner, and an alias either page had
     # removed is not unioned back in (the loser's own name included).
     from api.services import page_edits
@@ -727,12 +765,11 @@ def merge_entities(memory_path: Path, loser_id: str, winner_id: str,
     # G230: each repository page names the merged project, never the page that is gone (its projects re-derived).
     if repo_pages:
         paths += [p for p in github_repos.sync_backlinks(memory_path, repo_pages) if p not in paths]
-    # The loser's ledger claims were read with its page (`markdown_parser.parse` folds them in) and now sit on the
-    # winner's page or its ledger; git keeps the loser's file.
-    from api.services import claims_ledger
+    # The loser's ledgers were read with its page (`markdown_parser.parse` folds them in) and what they held now sits on the
+    # winner's page or its ledgers; git keeps the loser's files.
+    from api.services import page_ledgers
 
-    if claims_ledger.remove(lp):
-        paths.append(claims_ledger.rel_for(f"entities/{loser_id}.md"))
+    paths += page_ledgers.remove(lp)
     # 2026-11-23: a pair of people held in doubt (`same_name_doubts`) that this merge settles is gone, the loser's other
     # doubts are now the winner's, and a person page something was folded into is one Sleep never splits again.
     from api.services import same_name_doubts

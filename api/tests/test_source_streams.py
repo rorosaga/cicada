@@ -266,7 +266,7 @@ def test_an_app_read_stream_takes_its_state_from_its_channel_row(bank):
 def test_a_feed_stream_is_unavailable_with_its_reason_while_feeds_are_not_fetched(bank):
     rows = [{"id": "rss", "connected": False, "count": 2, "count_is_delta": False, "last_sync": None}]
     rss = _sources(bank, channels=rows, feed_fetch=False)["rss"]["streams"][0]
-    assert rss["state"] == "unavailable" and "Keep memory working" in rss["why"]
+    assert rss["state"] == "unavailable" and "Privacy & data" in rss["why"]
     assert _sources(bank, channels=rows)["rss"]["streams"][0]["why"] is None
 
 
@@ -577,7 +577,7 @@ def test_a_saved_list_row_says_its_lists_folders_depth_and_post_day(client, bank
     assert both["lists"] == ["Bookmarks", "Likes"] and both["folders"] == ["Reading"] and both["depth"] == "kept"
     assert "posted" not in both
     assert mark["lists"] == ["Bookmarks"] and mark["folders"] == ["Reading", "Ideas"] and mark["posted"] == "2026-10-30"
-    assert mark["day"] == "2026-11-02"                              # the row's own day stays "kept on"
+    assert mark["day"] is None                                      # when the list was read is not when it was saved
     assert rows["media-seen"]["depth"] == "read"
 
 
@@ -612,7 +612,7 @@ def test_the_folder_parameter_is_never_logged():
 
 
 def test_the_items_shape_was_bumped():
-    assert channel_items.SHAPE == "g161-25"
+    assert channel_items.SHAPE == "g161-26"
 
 
 def test_a_connector_that_stages_one_episode_per_item_counts_its_live_episodes(bank, home):

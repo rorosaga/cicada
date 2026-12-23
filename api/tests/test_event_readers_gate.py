@@ -50,6 +50,8 @@ EXEMPT = {
                                         "born closed, so none is among them, and nothing here ranks or settles by a claim's state",
     "api/services/fact_keep.py": "a writer: marks ONE open claim (valid_to unset) by id as the person's keep (ruling 94); "
                                  "a done happening is born closed, so it is never one, and nothing here ranks by state",
+    "api/services/facts_rank.py": "current-only: ranks a long page's facts by its OPEN claims (valid_to unset) that carry a "
+                                  "class (G290); a done happening is born closed, so none is among them",
     "api/services/question_revisit.py": "current-only: lists a page's OPEN claims (valid_to unset) as the lines shown to the reader "
                                         "of a question (ruling 82); a done happening is born closed, so none is among them, "
                                         "and nothing here ranks or settles by a claim's state",

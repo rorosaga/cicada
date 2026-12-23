@@ -101,6 +101,7 @@ from api.services import (
     messages_source,
     notes_sync,
     reading_hosts,
+    save_dates,
     saved_posts,
     saved_why,
     source_collections,
@@ -147,7 +148,9 @@ from api.services import sensitive_titles
 #: Ruling 80 (no new shape: the name is another client's to read): `depth` says where a saved-list row stands: `read`,
 #: `kept` (not read yet), `empty` (nothing to read yet), `record` (kept, never read), `asked` or `watched`; `kept` no
 #: longer means "no model reads it".
-SHAPE = "g161-25"
+#: `g161-26`: G245 (2026-12-21): a saved link's `day` is the day it was saved, or null: never the day a list was read;
+#: `posted` also comes from the post's own id.
+SHAPE = "g161-26"
 LIMIT_DEFAULT = 50
 LIMIT_MAX = 200
 TITLE_CAP = 120
@@ -261,7 +264,7 @@ def _instant(raw) -> datetime | None:
 
 
 def _day(raw) -> str | None:
-    """A bare date stays that date; an instant is its UTC day (the Sources page's rule)."""
+    """A bare date stays that date; an instant is the person's own day (``episode_ids.local_day``, ruling 34)."""
     if isinstance(raw, date) and not isinstance(raw, datetime):
         return raw.isoformat()
     text = str(raw or "").strip()
@@ -271,7 +274,7 @@ def _day(raw) -> str | None:
         except ValueError:
             return None
     at = _instant(raw)
-    return at.date().isoformat() if at else None
+    return at.astimezone().date().isoformat() if at else None
 
 
 def _row(kind: str, item_id: str, title: str, day: str | None, sort_at: datetime | None) -> dict:
@@ -399,6 +402,12 @@ def _episode_index(memory_path: Path) -> _EpisodeIndex:
     return bank_index.derived(memory_path, "episodes", "channel_items", _EpisodeIndex)
 
 
+def source_author(fm: dict | None) -> str | None:
+    """Who posted a saved link, as its page keeps it (``media.channel``: a video's channel, a list row's author)."""
+    media = (fm or {}).get("media")
+    return (" ".join(str(media.get("channel") or "").split())[:60] or None) if isinstance(media, dict) else None
+
+
 class _MediaPages:
     """The media pages (``pages``: id -> frontmatter, in the folder's order) and their ids by stamped origin."""
 
@@ -477,19 +486,27 @@ class _Media:
     def by_entity(self) -> dict:
         return _url_index(self._memory_path)[1]
 
+    @cached_property
+    def when(self) -> dict:
+        return save_dates.every(self._memory_path)
+
     def row(self, entity_id: str) -> dict | None:
         fm = self.pages.get(entity_id)
         if fm is None or source_overview.is_hidden(fm):
             return None   # the Feed hides it too (F6), so a click would land nowhere
         held = self.by_entity.get(entity_id)
-        return _memo_row(("media", entity_id), (fm, held), lambda: self._build_row(entity_id, fm, held or {}))
+        when = self.when.get(entity_id) or save_dates.When(save_dates.UNDATED)
+        return _memo_row(("media", entity_id), (fm, held, when),
+                         lambda: self._build_row(entity_id, fm, held or {}, when))
 
     @staticmethod
-    def _build_row(entity_id: str, fm: dict, entry: dict) -> dict:
+    def _build_row(entity_id: str, fm: dict, entry: dict, when: save_dates.When) -> dict:
         own = entry.get("content_saved_at") or entry.get(episode_time.PUBLISHED_KEY)
-        saved = own or entry.get("saved_at") or fm.get("created")
         title = entry.get("title") or fm.get("name") or entry.get("url") or entity_id
-        row = _row("media", entity_id, _title(title), _day(saved), _instant(saved))
+        # G245 (owner 2026-12-21): the day it was saved or none, never the day a list was read (`save_dates`).
+        row = {**_row("media", entity_id, _title(title), when.day, None), "_sort": when.sort,
+               "_came": _day(entry.get("saved_at") or fm.get("created")), "_posted_day": when.posted,
+               "_author": source_author(fm)}
         # Ruling 39: the url index's `saved_at` is when Cicada took the link in; shown only beside an own date.
         _with_received(row, episode_time.received_after(own, entry.get("saved_at")) if own else None)
         # Read only for the page served (`items`): the site and the why are per-row file reads at thousands of rows.
@@ -1415,14 +1432,12 @@ Q_MAX = 200
 def _latest(rows: list[dict]) -> str | None:
     """The day the newest item came in — the source page's "last item <day>" (owner 2026-10-29: "a better status for
     when it's connected"). Ruling 39: when Cicada received an item days after its own date (``received``), that day
-    counts, so an old chat's history read today says today, and a feed's back catalogue never reads as stale. A day
-    still ahead (a calendar's coming event) is not an item that came in: it is never the answer. Days here are UTC
-    days, so west of UTC in the evening this can be the person's tomorrow; the app clamps it to its local today
-    (`SourcePageStatus.cameIn`, #561 review) — the body stays one answer for every viewer, so the ETag needs no clock."""
-    # An item's day may be local: east of UTC just after midnight it is already ahead of the UTC day, and it came in today.
-    now = datetime.now(timezone.utc)
-    today = max(now.date(), now.astimezone().date()).isoformat()
-    days = [d for r in rows for d in (r.get("received"), r.get("day")) if d and d <= today]
+    counts, so an old chat's history read today says today, and a feed's back catalogue never reads as stale; so does the
+    day a list was read, for a save nobody can date (``_came``, G245). A day
+    still ahead (a calendar's coming event) is not an item that came in: it is never the answer. Days here are
+    the person's own (:func:`_day`); an app from before that clamps to its own today, which changes nothing now."""
+    today = episode_ids.own_today().isoformat()
+    days = [d for r in rows for d in (r.get("received"), r.get("day"), r.get("_came")) if d and d <= today]
     return max(days) if days else None
 
 
@@ -1431,7 +1446,7 @@ def _haystack(row: dict) -> str:
     host of a saved link (never the URL's path or query)."""
     chat = row.get("chat") if isinstance(row.get("chat"), dict) else {}
     host = reading_hosts.display_host(reading_hosts.host_of(str(row.get("_url") or ""))) if row.get("_url") else ""
-    return " ".join(str(x) for x in (row.get("title"), chat.get("label"), host) if x)
+    return " ".join(str(x) for x in (row.get("title"), chat.get("label"), host, row.get("_author")) if x)
 
 
 def _search(memory_path: Path, rows: list[dict], q: str) -> list[dict]:
@@ -1474,7 +1489,7 @@ def _posted(media: "_Media", row: dict) -> str | None:
     for key in POSTED_KEYS:
         if day := _day(entry.get(key)):
             return day
-    return None
+    return row.get("_posted_day")   # the post's own id says it (`save_dates.posted_day`)
 
 
 def filtered_rows(memory_path: Path, channel_id: str, *, collection: str | None = None, stream: str | None = None,

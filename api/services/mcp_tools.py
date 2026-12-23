@@ -45,8 +45,8 @@ from api.services import book_marks, entity_relations, episode_actor, page_block
 from api.services import sleep_probe
 from api.services import history_index, media_pages, page_use, saved_lookup, saved_words, search_service
 # One fence rule for every frontmatter reader (L final review, finding 2).
-from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, same_name, search_index,
-                          write_admission)
+from api.services import (bank_index, entity_bands, link_views, markdown_parser, page_lock, page_redirects, same_name,
+                          search_index, write_admission)
 # One header and pair of markers for text the caller did not write (R-R29, G200 A9), re-exported for the bodies here.
 from api.services.tool_contract import (  # noqa: F401
     FENCE_CLOSE,
@@ -1640,7 +1640,7 @@ YOUTUBE_LIST_SLEEPING = ("Not recorded: Cicada is consolidating memory right now
 
 @_holding_pages
 def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=None, via: str | None = None,
-                        playlist_names=None) -> str:
+                        playlist_names=None, playlist=None, reached_end=None) -> str:
     """``cicada_record_youtube_list`` (G71 / G166, owner 2026-10-16): what the person's own agent read on their YouTube
     Watch later, watch-history, playlists or liked-videos page, in their signed-in browser, after the person turned that
     list on.
@@ -1656,8 +1656,9 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
 
     G245: the playlists index is one call with ``playlist_names`` and no videos — it keeps their count and answers
     which (at most ``folder_pass.FOLDERS_PER_PASS``, least recently read first) to open; each playlist's page is a call
-    whose rows carry ``playlist``. The reply says when a call reached videos already in memory (a later read stops
-    there)."""
+    whose rows carry ``playlist`` (or ``playlist`` once for the call). The reply says when a call reached videos already in
+    memory (a later read stops there). The playlists are YouTube's as they are now (:func:`_playlists_as_listed`,
+    :func:`_playlist_as_shown`): only a playlist's page read to its end (``reached_end``) takes a video out of it."""
     from api.services import folder_pass, media_ingestor, reading_settings, save_folders, video_urls, watch_history, youtube_lists
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
@@ -1688,27 +1689,44 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
     if outcome == "failed":
         youtube_lists.note(memory_path, name, outcome)
         return "Recorded: the read failed. Nothing was written; the list is offered again later."
-    names = save_folders.clean_names(playlist_names) if playlist_names is not None else None
+    listed_now = folder_pass.named(playlist_names) if playlist_names is not None else None
+    names = listed_now.names if listed_now is not None else None
+    one = save_folders.clean_name(playlist) if name == "playlists" else None
+    at_end = reached_end is True or str(reached_end or "").strip().lower() == "true"
     if names is not None and name != "playlists":
         return Reply("Error: `playlist_names` is for the playlists list only.", code="invalid_arguments")
 
     def open_next() -> str:
-        youtube_lists.note_folders(memory_path, name, names or [])
+        said = _playlists_as_listed(ctx, memory_path, listed_now)
         if not names:
             return " No playlists on this account; nothing more to open."
         nxt = youtube_lists.next_folders(memory_path, names, name)
         return (f" {len(names)} playlist(s). Open these next, one page each, least recently read first (at most "
                 f"{folder_pass.FOLDERS_PER_PASS}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) +
-                ". Record each with `playlist` set to its name on every row.")
+                ". Record each with `playlist` set to its name, and `reached_end=true` once its page has shown its last "
+                "video." + said)
 
     if isinstance(videos, list) and not videos:
         # An empty list is a read: the list is there and has nothing in it (not a failed page).
+        if one is not None:
+            if ctx.sleep_answer:
+                return YOUTUBE_LIST_SLEEPING
+            youtube_lists.note(memory_path, name, "read", videos=0)
+            youtube_lists.stamp_folder(memory_path, name, one)
+            paths, lines, said = _playlist_as_shown(ctx, memory_path, one, [], at_end=at_end)
+            if paths:
+                agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=paths,
+                                           author=ctx.author, session=ctx.session_id)
+                _list_pages_catch_up(memory_path)
+            return "Recorded: that playlist showed no videos." + said
         if name == "playlists" and names:
+            if ctx.sleep_answer:
+                return YOUTUBE_LIST_SLEEPING
             # The index alone: it names the playlists, it is not yet a read of any of them.
             return "Recorded the person's YouTube playlists index." + open_next()
         youtube_lists.note(memory_path, name, "read", videos=0)
         if name == "playlists" and names is not None:
-            youtube_lists.note_folders(memory_path, name, names)
+            _playlists_as_listed(ctx, memory_path, listed_now)
         return "Recorded: that YouTube list is empty. Nothing was written; it is checked again later."
     rows = videos if isinstance(videos, list) else []
     if not rows:
@@ -1747,6 +1765,8 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
         seen: set[tuple[str, str]] = set()
         known: list[bool] = []
         read_playlists: list[str] = []
+        shown: list[str] = []
+        removed = 0
         for row in rows:
             row = row if isinstance(row, dict) else {}
             found = watch_history.watch_url(row.get("url"))
@@ -1756,7 +1776,7 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
             url = found[1]
             if name == "playlists":
                 # A playlist is the save's folder; the same video in two playlists is one page on both lists.
-                folder = save_folders.clean_name(row.get("playlist"))
+                folder = save_folders.clean_name(row.get("playlist")) or one
                 if folder is None:
                     unnamed += 1
                     continue
@@ -1770,6 +1790,9 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
             title = watch_history.clean_title(row.get("title"))
             channel = " ".join(str(row.get("channel") or "").split())[:120] or None
             item = RawItem(url=url, title=title or None, channel=channel, folder=folder, origin="youtube-playlist")
+            if _removed_by_him(memory_path, idx, item):
+                removed += 1
+                continue
             ref = video_urls.resolve(url)
             meta = MediaMeta(title=title or media_ingestor._fallback_title(url), site="youtube.com",
                              channel=channel, media_type="youtube", provider=ref.provider if ref else None)
@@ -1784,6 +1807,7 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
                     listed += 1
                     paths.append(f"entities/{res.media_entity_id}.md")
             known.append(res.status != "created" and not res.collection_added)
+            shown.append(res.media_entity_id)
         # `write_prepared`'s contract: every caller saves the index. A duplicate adds its alias rows too
         # (`index_aliases`), so it is saved whenever a row was written, and committed when its bytes moved
         # (backend hunt, 2026-10-16: it was saved only when a video was new, dropping a duplicate's aliases).
@@ -1803,6 +1827,11 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
         if name == "playlists":
             for folder in read_playlists:
                 youtube_lists.stamp_folder(memory_path, name, folder)
+        settled = ""
+        if len(read_playlists) == 1 and name == "playlists":
+            left, more_lines, settled = _playlist_as_shown(ctx, memory_path, read_playlists[0], shown, at_end=at_end)
+            paths += left
+            lines += more_lines
         said = (f"{created} new {label} video(s) saved; {duplicates} already in memory "
                 "(saved before by a Takeout, a bookmark, a link or another list)."
                 if name != "playlists" else
@@ -1811,6 +1840,7 @@ def record_youtube_list(ctx: ToolContext, list_name: str, outcome: str, videos=N
         if folder_pass.known_ground(known):
             stop = (f" Known ground: {sum(known)} of these {len(known)} video(s) were already in memory, so you have "
                     "caught up with this list; stop scrolling it. A later read starts again from the top.")
+        said += settled + (f" {removed} video(s) the person removed from Cicada are still there: left removed." if removed else "")
         if names is not None:
             stop += open_next()
     if paths:
@@ -1935,7 +1965,7 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     Ruling 78 as amended 2026-11-24: **a list is read to its end once.** Until a call says ``reached_end`` (the list's
     own page stopped growing; a folder's page never counts), the pass may take ``saved_lists.WHOLE_PASS_CALLS`` calls
     and the reply never says to stop at posts already in memory."""
-    from api.services import (folder_pass, media_ingestor, reading_settings, save_folders, saved_at, saved_lists,
+    from api.services import (folder_pass, late_words, media_ingestor, reading_settings, save_dates, save_folders, saved_at, saved_lists,
                               site_saves, unsaved_lists)
     from api.services.media_ingestor import MediaMeta, PreparedItem, RawItem
 
@@ -1958,7 +1988,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     folder_name = save_folders.clean_name(folder) if folder else None
     if folder_name and not p.folders:
         return Reply(f"Error: {p.name} {p.label} has no folders to open; leave `folder` out.", code="invalid_arguments")
-    names = save_folders.clean_names(folder_names) if folder_names is not None else None
+    folders_listed = folder_pass.named(folder_names) if folder_names is not None else None
+    names = folders_listed.names if folders_listed is not None else None
     if outcome == "read" and isinstance(items, list):   # rows were sent: a call with none read nothing
         saved_lists.note_reader(memory_path, ctx.harness)   # G245: this harness drove a browser for a list (the hook's line)
     who = {"handle": saved_lists.clean_handle(handle), "profile_url": saved_lists.clean_profile_url(key, profile_url)}
@@ -1975,7 +2006,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # The end of the list's own page, never of one folder's.
     at_end = _truthy(reached_end) and not folder_name
     was_whole = saved_lists.whole(memory_path, key)
-    before = {name: saved_lists.last(memory_path, key).get(name) for name in ("whole", "tiles")}   # G262: a held end
+    last = saved_lists.last(memory_path, key)   # G262: what a held end goes back to, and whose list it was
+    before = {name: last.get(name) for name in ("whole", "tiles", "read_at", "whole_asked_at", "handle", "profile_url")}
     if outcome in saved_lists.PAUSING:
         saved_lists.note(memory_path, key, outcome, **who)
         _ask_sign_in_for_list(ctx, memory_path, p)
@@ -1996,13 +2028,21 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             return ""
         if not p.folders:
             return f" {p.name} {p.label} has no folders; `folder_names` was ignored."
-        saved_lists.note_folders(memory_path, key, names)
         if not names:
-            return " No folders on this list; nothing more to open."
+            still = len(save_folders.held_in(memory_path, p.origin))
+            return " No folders on this list; nothing more to open." + (
+                f" Memory holds saves in {still} folder(s) of it, and an empty list takes none of them away: if you did "
+                "not find where the site keeps its folders, look again and send their names." if still else "")
         nxt = saved_lists.next_folders(memory_path, names, key)
+        unread = [n for n in nxt if not saved_lists.folder_whole(memory_path, key, n)]
+        deep = (" Read " + ("each" if len(unread) == len(nxt) else "; ".join(f"\u201c{n}\u201d" for n in unread))
+                + " to its end this time, and set `reached_end=true` on that folder's last call." if unread else "")
+        if not nxt:
+            return f" {len(names)} folder(s) on this list, all of them read. Nothing more to open."
+        bound = ("all of them" if len(nxt) > saved_lists.FOLDERS_PER_PASS else f"at most {saved_lists.FOLDERS_PER_PASS}")
         return (f" {len(names)} folder(s) on this list. Open these next, one page each, least recently read first "
-                f"(at most {saved_lists.FOLDERS_PER_PASS}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) +
-                f". Record each with `folder` set to its name and `continues=true`. They count with this read, not "
+                f"({bound}): " + "; ".join(f"\u201c{n}\u201d" for n in nxt) + "." + deep +
+                f" Record each with `folder` set to its name and `continues=true`. They count with this read, not "
                 "again.")
 
     # A closing call of a read over several calls may carry no row at all (the page showed nothing new): for the accounts
@@ -2016,11 +2056,24 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         kept = unsaved_lists.on_list(memory_path, origin=p.origin, folder=p.folder) if p.origin else 0
         saved_lists.note(memory_path, key, "read", items=0, new=0, continues=continuing,
                          reached_end=not folder_name and kept <= unsaved_lists.cap(kept), **who)
+        if not folder_name:
+            _same_account(memory_path, key, p, whole=False, before=before, handle=who["handle"])
+        moved_out = ""
         if folder_name:
-            saved_lists.stamp_folder(memory_path, key, folder_name)
+            if ctx.sleep_answer:
+                return SAVED_LIST_SLEEPING
+            saved_lists.stamp_folder(memory_path, key, folder_name, whole=True)
+            out_paths, out_lines, moved_out = _folder_as_shown(ctx, memory_path, key, p, folder_name, [], at_end=True,
+                                                               opens=not continuing)
+            if out_paths:
+                agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=out_lines, paths=out_paths,
+                                           author=ctx.author, session=ctx.session_id)
+                _list_pages_catch_up(memory_path)
+        gone_said = _folders_as_listed(ctx, memory_path, key, p, folders_listed) if not ctx.sleep_answer else ""
         return (f"Recorded: the person's {p.name} {p.label} is empty"
                 + (f" in \u201c{folder_name}\u201d" if folder_name else "")
-                + ". Nothing was written; it is checked again later." + folders_said() + started + unkept)
+                + (". " if moved_out else ". Nothing was written; it is checked again later.") + moved_out.strip()
+                + gone_said + folders_said() + started + unkept)
     rows = items if isinstance(items, list) else []
     if not rows and not (closes_pass and isinstance(items, list)):
         return Reply("Error: a read needs `items`: the posts the list showed, each {url, author, text}; send "
@@ -2070,7 +2123,10 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     # here that shows that post gives the save its link first, so the row below is that save and never a second.
     linked, unstored = _link_held_saves(memory_path, key, rows, idx)
     bulk = media_ingestor.is_bulk(rows, idx)   # ruling 80: a first whole read of a list waits its turn in the pile
-    created = duplicates = listed = dropped = refiled = dated = named = own = 0
+    keep = saved_lists.keeps_only(memory_path, key, continues=continuing)   # his whole read, kept and never queued
+    removed = 0
+    created = duplicates = listed = dropped = refiled = dated = named = own = worded = 0
+    nameless = 0   # posts nobody is named on, in the row or in memory
     seen: set[str] = set()
     known: list[bool] = []
     paths: list[str] = list(linked)
@@ -2096,16 +2152,20 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             author = "@" + author
         title = (_one_line(text, SAVED_TITLE_MAX) if text
                  else f"Post by {author}" if author else media_ingestor._fallback_title(url))
-        posted = saved_at.posted_day(row.get("posted"))
+        # The day the page showed, else the one inside the post's own id (`save_dates`): most lists show no day at all.
+        posted = saved_at.posted_day(row.get("posted")) or save_dates.posted_day(url)
         # The list's own origin and folder: no note, no reason of the person's — the post's words are the post's, never
         # the person's; Sleep reads it (ruling 80) as the author's.
         # Who posted it is kept as the save's channel (a LinkedIn link names nobody, and the words rarely do): the
         # site's own label for the post, never the person's words.
         item = RawItem(url=url, title=title, folder=p.folder, origin=p.origin, aliases=list(aliases),
                        preview=text or None, defer_enrich=True, posted=posted, channel=author or None)
+        if _removed_by_him(memory_path, idx, item):
+            removed += 1     # still on the site's list, and taken out of Cicada by his own click: nothing of it is touched
+            continue
         meta = MediaMeta(title=title, description=text, site=media_ingestor._site_of(url),
                          media_type=media_ingestor._classify(url), channel=author or None)
-        res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk)
+        res = media_ingestor.write_prepared(PreparedItem(item, meta), memory_path, idx, append_list=True, bulk=bulk, keep=keep)
         back = False
         if res.status == "created":
             created += 1
@@ -2126,6 +2186,14 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                 named += 1
                 if f"entities/{res.media_entity_id}.md" not in paths:
                     paths.append(f"entities/{res.media_entity_id}.md")
+            # G245 (2026-12-21): a save kept as a link alone gains the words and the title its list shows now, once.
+            held = media_ingestor.index_entry(idx, link)
+            filled = late_words.give(memory_path, held, url=url, text=text, title=title if text or author else None,
+                                     author=author or None, bulk=len(rows) > history_index.BULK_ITEMS, keep=keep) \
+                if (text or author) and isinstance(held, dict) else []
+            if filled:
+                worded += 1
+                paths += [path for path in filled if path not in paths]
             if posted and _give_posted(memory_path, res.episode_id, posted):
                 dated += 1
                 if private_store.rel(res.episode_id) not in paths:
@@ -2146,6 +2214,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         known.append(res.status != "created" and not res.collection_added and not moved and not back)
         if res.episode_id:
             shown_ids.append(res.episode_id)
+        # A folder's page need not name again whom the list's own page already named.
+        nameless += int(not author and not media_ingestor.channel_of(memory_path, res.media_entity_id))
     index_file = memory_path / "sources" / "url_index.json"
     index_changed = False
     if created or duplicates or linked:
@@ -2165,11 +2235,22 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
                      continues=continuing, reached_end=at_end, shown=shown_ids, from_top=not wants_more, **who)
     # Ruling 87: a save this list should have shown and did not is off the list (taken off on a phone, another
     # browser, a page the notch does not see). Never from a folder's own page or a bounded timeline.
+    if not folder_name:
+        _same_account(memory_path, key, p, whole=at_end, before=before, handle=who["handle"])
     unsaved_now, unsaved_doubt, end_held = ([], 0, False) if (folder_name or p.bounded) else _mark_gone_saves(
         memory_path, key, p, whole=at_end, before=before)
     paths += [path for path in unsaved_now if path not in paths]
+    moved_out = ""
+    out_lines: list[str] = []
     if folder_name:
-        saved_lists.stamp_folder(memory_path, key, folder_name)
+        saved_lists.stamp_folder(memory_path, key, folder_name, whole=_truthy(reached_end))
+        out_paths, out_lines, moved_out = _folder_as_shown(ctx, memory_path, key, p, folder_name, shown_ids,
+                                                           at_end=_truthy(reached_end), opens=not continuing)
+        paths += [path for path in out_paths if path not in paths]
+    ordered = not saved_lists.strange_since(memory_path, key) and _note_list_order(
+        memory_path, key, p, folder=folder_name, before=before, whole=at_end and not end_held)
+    if ordered:
+        paths.append(save_dates.FILE)
     if paths:
         lines = ([f"sources/url_index.json: updated (trigger: {ctx.trigger})"] if index_changed else []) + (
             [f"{created} saved {p.name} post(s) (trigger: {ctx.trigger})"] if created else []) + (
@@ -2177,15 +2258,20 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
             [f"{refiled} saved post(s) filed in more folders (trigger: {ctx.trigger})"] if refiled else []) + (
             [f"{dated} saved post(s) given the day they were posted (trigger: {ctx.trigger})"] if dated else []) + (
             [f"{named} saved post(s) given who posted them (trigger: {ctx.trigger})"] if named else []) + (
+            [f"{worded} saved post(s) given the words their list shows (trigger: {ctx.trigger})"] if worded else []) + (
+            [f"{save_dates.FILE}: the list's own order (trigger: {ctx.trigger})"] if ordered else []) + (
             ["a save named by its words given its link (trigger: {})".format(ctx.trigger)] if linked else []) + (
             [f"{len(unsaved_now)} saved post(s) no longer on the list (trigger: {ctx.trigger})"] if unsaved_now else []) + (
-            [f"{resaved} saved post(s) on the list again (trigger: {ctx.trigger})"] if resaved else [])
+            [f"{resaved} saved post(s) on the list again (trigger: {ctx.trigger})"] if resaved else []) + out_lines
         agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=paths,
                                    author=ctx.author, session=ctx.session_id)
         _list_pages_catch_up(memory_path)
     _answer_unstored_saves(memory_path, unstored)
+    gone_said = _folders_as_listed(ctx, memory_path, key, p, folders_listed)
     extra = (f" {dropped} row(s) were not {p.name} posts and were left out." if dropped else "") + (
         f" {own} row(s) were the person's own posts and were left out: only a post they reposted is kept." if own else "")
+    if removed:
+        extra += f" {removed} post(s) the person removed from Cicada are still on this list: left removed."
     stop = ""
     if p.bounded and at_end:
         # A timeline has no end: this is how deep it is read, never "the whole list".
@@ -2194,6 +2280,8 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
     elif p.bounded and not was_whole:
         stop = (f" Keep within {p.max_screens} screens, and set `reached_end=true` on the last call to say you went that "
                 "deep.")
+    elif end_held and saved_lists.strange_since(memory_path, key):
+        stop = OTHER_ACCOUNT_WORDS
     elif end_held:
         stop = (f" {unsaved_doubt} saved post(s) memory holds for this list were not among the rows, too many to be "
                 "taken off it since the last read, so this is not taken as the end of the list and nothing was marked. "
@@ -2204,20 +2292,239 @@ def record_saved_list(ctx: ToolContext, platform: str, outcome: str, items=None,
         # The list has never been read to its end: posts already kept are where an earlier read stopped, not the end.
         stop = (" This list has not been read to its end yet: keep scrolling and recording (`continues=true`) until it "
                 "stops growing, and set `reached_end=true` on the last call.")
+    elif folder_name and not saved_lists.folder_whole(memory_path, key, folder_name):
+        stop = (f" \u201c{folder_name}\u201d has not been read to its end yet: keep scrolling it, and set `reached_end=true` "
+                "on its last call.")
     elif folder_pass.known_ground(known):
         stop = (f" Known ground: {sum(known)} of these {len(known)} post(s) were already in memory"
                 + (f" and filed in \u201c{folder_name}\u201d" if folder_name else "")
                 + ", so you have caught up with this list; stop scrolling it. A later read starts again from the top.")
+    # A post nobody is named on cannot be found, filtered or told from the next one: say so while the page is still open.
+    unnamed = (f" {nameless} of these {len(seen)} post(s) named no author. If the page already holds it (a tile's alt "
+               "text, the list's own loaded data), send those rows again with `author`; never open a post for it."
+               if nameless and p.names_author else "")
     more = (f" Filed in \u201c{folder_name}\u201d." if folder_name else "") + (
         " This call continued the read: it was not counted again today." if continuing else "")
     left = (f" {len(unsaved_now)} post(s) saved before are no longer on this list: marked as unsaved, nothing removed."
             if unsaved_now else "") + (
-        f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
-        "was marked." if unsaved_doubt and not end_held else "") + (
+        (f" {unsaved_doubt} saved post(s) at the very bottom of the list were not among the rows, as when a read stops just "
+         "short: they stay saved until another whole read does not show them either." if at_end else
+         f" {unsaved_doubt} saved post(s) were not among these rows, too many to take as removed from one read: nothing "
+         "was marked.") if unsaved_doubt and not end_held else "") + (
         f" {resaved} post(s) held as unsaved are on this list again: saved once more." if resaved else "")
     return (f"Recorded the person's {p.name} {p.label}. {created} new post(s) saved; {duplicates} already in memory"
-            + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.recorded_posts()}"
-            f"{more}{stop}{left}{folders_said()}{started}{extra}{unkept}")
+            + (f" ({listed} now on this list too)" if listed else "") + f". {saved_words.kept_posts() if keep else saved_words.recorded_posts()}"
+            f"{more}{stop}{left}{moved_out}{unnamed}{gone_said}{folders_said()}{started}{extra}{unkept}")
+
+
+def _removed_by_him(memory_path: Path, idx: dict, item) -> bool:
+    """Is this row a save the person removed from Cicada (``source_deleted_at`` on its episode)? It stays removed whatever its
+    site's list shows, so a read gives it nothing: no words, no folder, no name."""
+    from api.services import bank_index, media_ingestor
+
+    found = media_ingestor.existing_hash(item, idx)
+    held = media_ingestor.index_entry(idx, found) if found else None
+    episode = str((held or {}).get("episode_id") or "")
+    if not episode or "/" in episode:
+        return False
+    fm = bank_index.file(memory_path, "episodes", f"{episode}.md")
+    return fm is not None and bool((fm.frontmatter or {}).get("source_deleted_at"))
+
+
+#: What a read is told when its rows are not the list Cicada holds.
+OTHER_ACCOUNT_WORDS = (" Almost none of the posts memory holds for this list were among the rows, as when the browser is signed "
+                       "in to another account: nothing was taken off the list or out of a folder. If this is not the account "
+                       "the list was read from before, stop here and tell the person which one is open; never switch it.")
+
+
+def _same_account(memory_path: Path, key: str, p, *, whole: bool, before: dict, handle: str | None) -> None:
+    """Keep whether the open pass shows the list Cicada holds (``unsaved_lists.same_list``): while it does not, nothing leaves
+    the list or its folders. ``handle``: the account the page named, against the one it named ``before``. Never raises; a doubt that cannot be settled stands."""
+    from api.services import saved_lists, unsaved_lists
+
+    try:
+        saved_lists.note_strange(memory_path, key, not unsaved_lists.same_list(
+            memory_path, origin=p.origin, folder=p.folder, whole=whole, seen=saved_lists.pass_seen(memory_path, key),
+            since=saved_lists.strange_since(memory_path, key),
+            other_name=bool(handle and before.get("handle") and handle.casefold() != str(before["handle"]).casefold())), before)
+    except Exception as exc:  # noqa: BLE001 — the read itself goes on
+        from loguru import logger
+
+        logger.warning(f"saved list: whose list this is was not checked ({type(exc).__name__})")
+
+
+def _folder_as_shown(ctx: ToolContext, memory_path: Path, key: str, p, folder: str, shown: list[str], *, at_end: bool,
+                     opens: bool) -> tuple[list[str], list[str], str]:
+    """G245 (owner 2026-12-21: his folders "as they are now"): one call of a folder's own page. At its end, the saves
+    Cicada holds in it that the page did not show have left it (``folder_pass.leaving``, which also tells that from a page
+    that stopped loading): the filing alone goes, never the save. Returns ``(paths, commit lines, words
+    for the reply)``; the caller commits."""
+    from api.services import folder_pass, save_folders, saved_lists
+
+    read = saved_lists.folder_read(memory_path, key, folder, shown, opens=opens)
+    if not at_end or saved_lists.strange_since(memory_path, key):
+        return [], [], ""
+    paths: list[str] = []
+    lines: list[str] = []
+    filed = next((ids for name, ids in save_folders.held_in(memory_path, p.origin).items()
+                  if save_folders.same(name, folder)), [])
+    found = folder_pass.leaving(filed, read["shown"], at_end=True, from_top=read["top"], count=read["count"],
+                                pending=read["pending"], pass_id=read["pass"])
+    out = save_folders.take_out(memory_path, found.out, p.origin, folder)
+    paths += [path for path in out if path not in paths]
+    saved_lists.folder_settled(memory_path, key, folder, held=found.held, shown=len(read["shown"]), pass_id=read["pass"])
+    said = ""
+    if out:
+        lines.append(f"{len(out)} saved post(s) no longer in a folder (trigger: {ctx.trigger})")
+        said = (f" {len(out)} post(s) held in \u201c{folder}\u201d are not in it on {p.name} now: taken out of that folder, "
+                "still saved.")
+    if found.held:
+        said += (f" {len(found.held)} more post(s) held in \u201c{folder}\u201d were not shown, "
+                 + (f"and {p.name} says it holds {read['count']} while {len(read['shown'])} were shown"
+                    if read["count"] is not None else "and one read alone does not say they left")
+                 + ": they stay in it. If the page stopped loading, scroll on and record the rest; the next read of this "
+                 "folder settles it.")
+    return paths, lines, said
+
+
+def _folders_as_listed(ctx: ToolContext, memory_path: Path, key: str, p, listed) -> str:
+    """The site's list of folders, as it is now (``folder_pass.Named``): one known by its id under another name is renamed
+    where its saves are filed; one Cicada holds saves in that the site no longer lists is gone, and its saves leave it, each
+    still a save. When the folders themselves changed, or a folder's own number is not what Cicada holds, those folders are
+    read to their end again. An empty list, or one as long as Cicada takes (it may be cut), takes nothing away. Its own
+    commit. Returns the words for the reply."""
+    from api.services import folder_pass, save_folders, saved_lists
+
+    if listed is None or not p.folders:
+        return ""
+    if saved_lists.strange_since(memory_path, key):
+        return OTHER_ACCOUNT_WORDS
+    changed, renamed = saved_lists.note_folders(memory_path, key, listed)
+    if not listed.names:
+        return ""
+    paths: list[str] = []
+    lines: list[str] = []
+    said = ""
+    holding = save_folders.held_in(memory_path, p.origin)
+    # A name is known here by its hash alone: the saves, and the folders with a reason, hold the names themselves.
+    known = list(dict.fromkeys([*holding, *(save_folders.load(memory_path).get(p.origin) or {})]))
+    names = {old: renamed[h] for old in known if (h := folder_pass.folder_hash(old)) in renamed}
+    if names:
+        paths += save_folders.rename(memory_path, p.origin, names)
+        lines.append(f"{len(names)} folder(s) renamed as on {p.name} (trigger: {ctx.trigger})")
+        said += f" {len(names)} folder(s) have a new name on {p.name}: renamed here too, with their posts."
+        holding = save_folders.held_in(memory_path, p.origin)
+    if len(listed.names) < folder_pass.FOLDERS_LISTED_MAX:
+        absent = {held: ids for held, ids in holding.items() if not any(save_folders.same(held, n) for n in listed.names)}
+        gone = {n: absent[n] for n in saved_lists.folders_gone(memory_path, key, absent)}
+        if waiting := len(absent) - len(gone):
+            said += (f" {waiting} folder(s) memory holds were not on this list: nothing leaves them until the next read's "
+                     "list lacks them too.")
+        left = [path for name, ids in gone.items() for path in save_folders.take_out(memory_path, ids, p.origin, name)]
+        saved_lists.read_folders_again(memory_path, key, gone)
+        paths += left
+        if left:
+            count = len(set(left))
+            lines.append(f"{count} saved post(s) leave {len(gone)} folder(s) the site no longer lists (trigger: {ctx.trigger})")
+            said += (f" {len(gone)} folder(s) memory held are not on {p.name} now: {count} post(s) were taken out of them, "
+                     "still saved.")
+    saved_lists.read_folders_again(memory_path, key, listed.names if changed else [
+        n for n, c in listed.counts.items()
+        if c != len(next((ids for held, ids in holding.items() if save_folders.same(held, n)), ()))])
+    if paths:
+        agent_commits.commit_write(memory_path, subject=ctx.commit_subject, lines=lines, paths=list(dict.fromkeys(paths)),
+                                   author=ctx.author, session=ctx.session_id)
+        _list_pages_catch_up(memory_path)
+    return said
+
+
+def _playlists_as_listed(ctx: ToolContext, memory_path: Path, listed) -> str:
+    """YouTube's own index of playlists, as it is now: :func:`_folders_as_listed` for a video's playlists, which live on its
+    page (``youtube_playlists``). An empty index, or one as long as Cicada takes, takes nothing away."""
+    from api.services import folder_pass, save_folders, youtube_lists, youtube_playlists
+
+    index = youtube_lists.last(memory_path, "playlists")
+    before = index.get("folder_set") or ()
+    if listed.names and len(youtube_playlists.held_in(memory_path, before)) > 1:
+        # None of the playlists listed before, by name or by id: another account's index, which says nothing about these.
+        strange = not ({folder_pass.folder_hash(n) for n in listed.names} & set(before)
+                       or {folder_pass.folder_hash(i) for i in listed.ids.values()} & set(index.get("folder_ids") or {}))
+        youtube_lists.note_strange(memory_path, strange)
+        if strange:
+            return (" None of the playlists memory holds were on this page, as when the browser is signed in to another account: "
+                    "nothing was taken out of them. If it is not the person's usual one, stop here and tell them.")
+    _changed, renamed = youtube_lists.note_folders(memory_path, "playlists", listed)
+    if not listed.names:
+        return ""
+    holding = youtube_playlists.held_in(memory_path, before)
+    reasons = save_folders.load(memory_path).get(youtube_playlists.ORIGIN) or {}
+    names = {old: renamed[h] for old in dict.fromkeys([*holding, *reasons])
+             if (h := folder_pass.folder_hash(old)) in renamed}
+    absent = {} if len(listed.names) >= folder_pass.FOLDERS_LISTED_MAX else {
+        old: ids for old, ids in holding.items()
+        if old not in names and not any(save_folders.same(old, n) for n in listed.names)}
+    gone = {n: absent[n] for n in youtube_lists.playlists_gone(memory_path, absent)}
+    pages = [i for old in (*names, *gone) for i in holding.get(old, ())]
+    paths = youtube_playlists.refile(memory_path, pages, {**names, **dict.fromkeys(gone)})
+    if names:
+        paths += save_folders.rename(memory_path, youtube_playlists.ORIGIN, names)   # the person's reason moves with it
+    if not paths:
+        return ""
+    said = (f" {len(names)} playlist(s) have a new name on YouTube: renamed here too." if names else "") + (
+        f" {len(gone)} playlist(s) memory held are not on YouTube now: their videos were taken out of them, still saved."
+        if gone else "")
+    agent_commits.commit_write(
+        memory_path, subject=ctx.commit_subject, paths=list(dict.fromkeys(paths)), author=ctx.author, session=ctx.session_id,
+        lines=[f"{len(names)} playlist(s) renamed, {len(gone)} gone, as on YouTube (trigger: {ctx.trigger})"])
+    _list_pages_catch_up(memory_path)
+    return said
+
+
+def _playlist_as_shown(ctx: ToolContext, memory_path: Path, playlist: str, shown: list[str], *,
+                       at_end: bool) -> tuple[list[str], list[str], str]:
+    """One call of a playlist's own page; at its end, the videos held in it that it did not show have left it
+    (``folder_pass.leaving``), each still a save. ``(paths, commit lines, words for the reply)``; the caller commits."""
+    from api.services import folder_pass, save_folders, youtube_lists, youtube_playlists
+
+    read = youtube_lists.playlist_read(memory_path, playlist, shown, done=at_end)
+    if not at_end or youtube_lists.last(memory_path, "playlists").get("strange"):
+        return [], [], ""
+    held = next((ids for n, ids in youtube_playlists.held_in(memory_path, [folder_pass.folder_hash(playlist)]).items()
+                 if save_folders.same(n, playlist)), [])
+    found = folder_pass.leaving(held, read["shown"], at_end=True, from_top=True, count=read["count"],
+                                pending=read["pending"], pass_id=read["pass"])
+    paths = youtube_playlists.refile(memory_path, found.out, {playlist: None}) if found.out else []
+    youtube_lists.playlist_settled(memory_path, playlist, held=found.held, shown=len(read["shown"]), pass_id=read["pass"])
+    said = (f" {len(found.out)} video(s) held in \u201c{playlist}\u201d are not in it now: taken out of it, still saved."
+            if paths else "")
+    if found.held:
+        said += (f" {len(found.held)} more video(s) held in \u201c{playlist}\u201d were not shown: they stay in it until the "
+                 "next read of it does not show them either.")
+    return paths, [f"{len(found.out)} saved video(s) no longer in a playlist (trigger: {ctx.trigger})"] if paths else [], said
+
+
+def _note_list_order(memory_path: Path, key: str, p, *, folder: str | None, before: dict, whole: bool) -> bool:
+    """G245 (owner 2026-12-21): keep the order this read's own page showed its saves in, newest saved first
+    (``save_dates.note_order``), so "Newest" is the site's and never the read's. Only a pass that began at the top of the
+    list's page: a folder's page and a timeline (by when a post was shared, not saved) are other orders. Returns
+    whether the file changed. Never raises."""
+    from api.services import save_dates, saved_lists, unsaved_lists
+
+    if folder or p.bounded or key not in unsaved_lists.ORDERED | {"x-likes", "instagram-likes", "reddit-upvoted"}:
+        return False
+    try:
+        seen = saved_lists.pass_seen(memory_path, key)
+        if not seen.get("from_top") or seen.get("shown_cut"):
+            return False
+        # Held whole before this read: what a read finds from here on is new. A first whole read: from its end on.
+        since = before.get("read_at") if before.get("whole") is True else seen.get("at") if whole else None
+        return save_dates.note_order(memory_path, key, list(seen.get("shown") or ()), reached_end=whole,
+                                     caught_up_at=since)
+    except Exception as exc:  # noqa: BLE001 — an order not kept now is kept by the next read; this read goes on
+        from loguru import logger
+
+        logger.warning(f"saved list: the list's order was not kept ({type(exc).__name__})")
+        return False
 
 
 def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dict) -> tuple[list[str], int, bool]:
@@ -2234,6 +2541,13 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
     try:
         seen = saved_lists.pass_seen(memory_path, key)
         pending = saved_lists.pending_gone(memory_path, key) if whole else {}
+        if saved_lists.strange_since(memory_path, key):
+            # Another account's list says nothing about this one, however often it is read: an end it claims is not this
+            # list's, and an open check stays as it was.
+            if whole:
+                saved_lists.hold_end(memory_path, key, pending.get("ids") or [], before=before,
+                                     shown=int(pending.get("shown") or 0), pass_id=pending.get("pass"))
+            return paths, 0, whole
         found = unsaved_lists.look(memory_path, key=key, origin=p.origin, seen=seen, whole=whole, folder=p.folder,
                                    pending=pending)
         at = episode_ids.utc_now_seconds()
@@ -2246,6 +2560,8 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
             # A shorter read held again never lowers the bar the next one must reach.
             saved_lists.hold_end(memory_path, key, found.held, before=before, pass_id=seen.get("id"),
                                  shown=max(len(seen.get("shown") or ()), int(pending.get("shown") or 0)))
+        elif found.tail:
+            saved_lists.hold_tail(memory_path, key, found.tail, pass_id=seen.get("id"), shown=len(seen.get("shown") or ()))
         elif found.settled:
             saved_lists.clear_pending(memory_path, key)
     except Exception as exc:  # noqa: BLE001 — a save not marked now is marked by a later read; the read goes on
@@ -2253,7 +2569,7 @@ def _mark_gone_saves(memory_path: Path, key: str, p, *, whole: bool, before: dic
 
         logger.warning(f"saved list: saves off the list were not marked ({type(exc).__name__})")
         return paths, 0, False
-    return paths, len(found.held), held
+    return paths, len(found.held) + len(found.tail), held
 
 
 def _link_held_saves(memory_path: Path, key: str, rows, idx: dict) -> tuple[list[str], list[tuple[str, dict]]]:
@@ -2367,6 +2683,9 @@ def _record_follows(memory_path: Path, rows: list, p, *, continuing: bool, wants
                 "open), so nothing is marked as no longer followed from it. Start the next read from the top.")
     elif at_end and out.first_whole:
         stop = " The whole list is kept. Later reads read all of it again; nothing is judged from this first one."
+    elif at_end and out.strange:
+        stop = (" Almost none of the accounts kept before were in this read, as when the browser is signed in to another "
+                "account: nothing is marked as no longer followed. If it is not the person's usual one, stop here and tell them.")
     elif at_end and out.short:
         stop = (" The whole list is kept, but it is much smaller than the last whole read, so nothing is marked as no "
                 "longer followed from it.")
@@ -2680,7 +2999,7 @@ def record_profile(ctx: ToolContext, entity_id: str, url: str, outcome: str, com
         return refusal
     if not reading_settings.agent_enabled():
         return _READING_OFF
-    entity_id = str(entity_id or "").strip()
+    entity_id = page_redirects.current(memory_path, str(entity_id or "").strip())
     path = memory_path / "entities" / f"{entity_id}.md"
     fm = markdown_parser.parse(path).frontmatter if entity_id and path.exists() else {}
     if fm.get("type") != "person" or fm.get("status") == "dropped":
@@ -3007,7 +3326,8 @@ def _recall(ctx: ToolContext, query: str) -> str:
             hop_blurbs.append(
                 f"- **{same_name.label(memory_path, related_id, r_fm.get('name', related_id))}** "
                 f"(via [[{fm.get('name', eid)}]]): "
-                f"{link_views.plain(strip_claims_block(r_body))[:RECALL_HOP_CHARS].strip()}"
+                + "\n".join([link_views.plain(strip_claims_block(r_body))[:RECALL_HOP_CHARS].strip(),
+                             *_unsure_lines(related_path)])
             )
     if hop_blurbs:
         output_parts.append("**Related (one hop out):**\n" + "\n".join(hop_blurbs))
@@ -3518,11 +3838,16 @@ _DIGEST_ALIASES = 12
 
 
 def _with_ledger(path: Path, text: str) -> str:
-    """The page as an agent reads it: the file, then — when its older claims live in its ledger (``claims_ledger``) —
-    those claims after it, oldest first, one per line, under a heading that says where they are kept. Every claim
+    """The page as an agent reads it: the file, then its older facts (``facts_ledger``) when it has any, then — when its
+    older claims live in its ledger (``claims_ledger``) — those claims after it, oldest first, one per line, under a heading that says where they are kept. Every claim
     the page holds is in this text, so a read in parts reaches each id, its evidence and its history."""
-    from api.services import claims_ledger
+    from api.services import claims_ledger, facts_ledger
 
+    older = facts_ledger.read_facts(path)
+    if older:
+        text = (f"{text.rstrip()}\n\n## Older facts\n\nThis page's {len(older):,} older facts, in the page's order, kept "
+                f"beside it in `entities/{facts_ledger.path_for(path).name}`.\n\n"
+                + "\n".join(f"- {f.text}" for f in older) + "\n")
     lines = claims_ledger.ledger_lines(path)
     if not lines:
         return text
@@ -3538,7 +3863,7 @@ def _page_digest(ctx: ToolContext, path: Path, text: str, fm: dict, total: int) 
     the whole first part (on the owner's page, three quarters of it was ``related:`` and ``source_episodes:``).
     Nothing is left out of reach: the footer names the call that reads the page whole, line by line, from line 1, and
     the line where the prose shown stops."""
-    from api.services import claims, claims_ledger
+    from api.services import claims, claims_ledger, facts_ledger
 
     budget = REMOTE_DETAIL_BUDGET if ctx.is_remote else RECALL_DETAIL_BUDGET
     lines = text.splitlines(keepends=True)   # the page file alone; ``total`` counts the page with its ledger
@@ -3557,6 +3882,9 @@ def _page_digest(ctx: ToolContext, path: Path, text: str, fm: dict, total: int) 
             facts.append(f"{key} {fm.get(key)}")
     counts = [f"{len(fm.get('source_episodes') or []):,} conversation(s)", f"{len(fm.get('related') or []):,} related "
               f"page(s)", f"{on_page:,} claim(s) on the page" + (f" and {in_ledger:,} in its ledger" if in_ledger else "")]
+    older = len(facts_ledger.read_facts(path))
+    if older:
+        counts.append(f"{older:,} older fact(s) beside the page")
     head = [f"# {name}{' (the owner)' if fm.get('owner') else ''}\n", "; ".join(facts) + ".\n"]
     if aliases:
         more = f" (+{len(aliases) - _DIGEST_ALIASES:,} more)" if len(aliases) > _DIGEST_ALIASES else ""
@@ -3577,7 +3905,7 @@ def _page_digest(ctx: ToolContext, path: Path, text: str, fm: dict, total: int) 
         tail = f"the prose shown stops at line {i} of {total}; it continues with {rest}"
     else:
         tail = "that is all of its prose"
-    footer = (f"\n\n(The whole page: frontmatter, prose, claims{' and its ledger' if in_ledger else ''}, "
+    footer = (f"\n\n(The whole page: frontmatter, prose, claims{', older facts' if older else ''}{' and its ledger' if in_ledger else ''}, "
               f"{total:,} lines, reads in parts from {whole}. Shown here: its prose first ({tail}).)")
     return "".join(head) + prose + footer
 
@@ -3687,6 +4015,10 @@ def recall_detail(ctx: ToolContext, entity_id: str, *, start: int | None = None,
                 if getattr(text, "code", None):
                     return text
             data = {"entity_id": path.stem, "type": fm.get("type"), "status": fm.get("status")}
+            if start is None and (unsure := _unsure_lines(path)):
+                said = "\n\n" + "\n".join(unsure) + "\n"
+                text = (Reply.framed([*text.segments, ("data", said)]) if getattr(text, "segments", None)
+                        else text.rstrip("\n") + said)
             if start is None and (kinds := page_blocks.wanted(include, remote=ctx.is_remote)):
                 # One shaped copy feeds both the words and `data` (which /v1 returns as it is): only the blocks asked
                 # for, and the person's own words masked where the caller may not see them.
@@ -3858,6 +4190,27 @@ def sources(ctx: ToolContext, entity_id: str, from_turn=None, to_turn=None) -> s
         parts.append(f"\n### episode {e['id']}\n{note}{(e.get('chunk') or '').strip()[:max_chars]}")
     parts.extend(_decided_lines(ctx, entity_id))
     return "\n".join(parts)
+
+
+_UNSURE_KEY = re.compile(r"\bunsure[\"']?:")
+
+
+def _unsure_lines(path: Path) -> list[str]:
+    """The page's facts nobody confirmed (`claims.unsure_lines`, ruling 105 amended), said beside any quote of its prose: the
+    mark is on the claim, and prose may state the value plainly. A page that carries none is never parsed for it."""
+    from api.services import claims_ledger
+    from api.services.claims import parse_claims, unsure_lines
+
+    try:
+        ledger = claims_ledger.path_for(path)
+        if not (_UNSURE_KEY.search(path.read_text(encoding="utf-8"))
+                or (ledger.exists() and _UNSURE_KEY.search(ledger.read_text(encoding="utf-8")))):
+            return []
+        rows = unsure_lines(parse_claims(markdown_parser.parse(path).body))
+    except Exception as exc:  # noqa: BLE001 - a note beside the page, never the reason a read fails
+        _log_failure("unsure_lines", exc)
+        return []
+    return ["Not confirmed:", *rows] if rows else []
 
 
 def _decided_lines(ctx: ToolContext, entity_id: str) -> list[str]:
@@ -4380,10 +4733,10 @@ def add_book(ctx: ToolContext, isbn: str, preview: bool = False) -> str:
 
 def _book_preview(number: str) -> str:
     from api.services import book_lookup
-    from api.services.connectors.base import network_allowed
+    from api.services.connectors.base import lookups_allowed
 
     hit = None
-    if network_allowed():
+    if lookups_allowed():
         _run_async(lambda: book_lookup.resolve([number]))
         hit = book_lookup.cached(number)
     if not hit or not hit.get("found"):
@@ -4911,7 +5264,7 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
     where = "Cicada's app" if item.via == "app" else (agent_name.label(item.harness) or "an app")
     made = store.parse_when(item.created_at)
-    day = made.astimezone(store.zone(tz)).strftime("%a %d %b") if made else ""
+    day = store.day_said(made.astimezone(store.zone(tz))) if made else ""
     prov = store.provenance(memory_path, item)
     whose = {"own": "the person's own words", "not_yet": "the person's words, conversation not stored yet",
              "app": "the person's click", "relayed": f"words relayed by {where}"}[prov["kind"]]
@@ -4920,10 +5273,10 @@ def _asked_words(memory_path: Path, item, tz: str) -> str:
 
 def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held_by=None, close=None, outcome=None,
            move=None, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-           before=None) -> str:
+           before=None, about=None) -> str:
     """``cicada_remind`` (G272): the person asked to be reminded. Files the item with their words, or with ``close``
     marks one done or dropped on their word, or with ``move`` gives one a new time. The author is the harness; the
-    words are the person's, quoted. No model runs: an assistant resolves the time, or the rule does."""
+    words are the person's, quoted; ``about`` is the assistant's own naming of what they point at, kept as its. No model runs: an assistant resolves the time, or the rule does."""
     from api.services import reminders as store
 
     memory_path = ctx.memory_path()
@@ -4934,7 +5287,7 @@ def remind(ctx: ToolContext, what=None, when=None, quote=None, repeat=None, held
             return Reply(REMINDER_SLEEPING, code="sleep_writing")
         return _remind_admitted(ctx, memory_path, what, when, quote, repeat, held_by, close, outcome, move,
                                 every=every, until=until, count=count, anchor=anchor, ends_on_done=ends_on_done,
-                                at=at, before=before)
+                                at=at, before=before, about=about)
 
 
 REMINDER_SLEEPING = "Sleep is consolidating memory right now. Try again in a minute. Nothing was written."
@@ -5008,10 +5361,11 @@ def _course_words(it, tz: str) -> str:
 
 def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, repeat, held_by, close, outcome,
                      move, *, every=None, until=None, count=None, anchor=None, ends_on_done=None, at=None,
-                     before=None) -> str:
+                     before=None, about=None) -> str:
     from api.services import reminders as store
 
     tz = _reminder_tz()
+    about = str(about or "").strip() or None
     if close:
         outcome = str(outcome or "done").strip().lower()
         if outcome not in store.OUTCOMES:
@@ -5058,18 +5412,23 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
             return Reply(problem, code="invalid_arguments")
         if leaded:
             new_due = None    # it is the thing's own time (``sched.on``); the alert is worked out from it
-        if new_due is None and sched == store.Schedule():
-            return Reply("Give the new time as when, or a schedule change (until, count, every).",
+        naming = new_due is None and sched == store.Schedule()
+        if naming and about is None:
+            return Reply("Give the new time as when, a schedule change (until, count, every), or about.",
                          code="invalid_arguments")
-        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched)
+        got = store.move(memory_path, str(move), due=new_due, by=ctx.author, schedule=sched, about=about)
         if got.get("action") == "not_found":
             return Reply(f"No reminder {move}.", code="not_found")
+        if got.get("action") == "unchanged" and naming:
+            return f"{got['item'].id} already says that; nothing was written."
         if got.get("action") == "unchanged":
             return f"{got['item'].id} is already set for {store.local_when(got['item'], tz)}; nothing was written."
         if got.get("action") != "updated":
             return Reply(f"Not moved: {got.get('error')}.", code=_store_code(got))
         it = got["item"]
-        _commit_reminder(ctx, memory_path, got["paths"], "moved", it)
+        _commit_reminder(ctx, memory_path, got["paths"], "named" if naming else "moved", it)
+        if naming:
+            return f"{it.id} ({it.what}) now says what it is about: {it.about}. Their own words are unchanged."
         return (f"Moved {it.id} ({it.what}) to {store.local_when(it, tz)} ({tz}){_course_words(it, tz)}. Say it back "
                 "to the person.")
     if not str(quote or "").strip():
@@ -5090,7 +5449,7 @@ def _remind_admitted(ctx: ToolContext, memory_path: Path, what, when, quote, rep
     holder = str(held_by or "").strip()[:80] or store.CICADA
     got = store.add(memory_path, what=str(what or ""), quote=str(quote), due=first, tz=tz, made_by=ctx.author,
                     via="tool", holder=holder, harness=ctx.harness, session=ctx.session_id or None,
-                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched)
+                    client=ctx.client_name, connector=ctx.connector_id, schedule=sched, about=about)
     action = got.get("action")
     if action not in ("added", "filled", "unchanged"):
         return Reply(f"Not set: {got.get('error') or 'unknown error'}.", code=_store_code(got))
@@ -5158,7 +5517,7 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
                 shown.append(r)
     local_today = now.astimezone(store.zone(tz)).date()
     overdue = [r for r in due_now if store.day_of(r, tz) and store.day_of(r, tz) < local_today]
-    head = (f"Reminders the person asked for, {local_today.strftime('%a %d %b')} ({tz}): "
+    head = (f"Reminders the person asked for, {store.day_said(now.astimezone(store.zone(tz)))} ({tz}): "
             f"{len(due_now) - len(overdue)} due today, {len(overdue)} overdue.")
     if not shown:
         return head + "\nNothing " + ("due today." if mode == "today" else "open.")
@@ -5173,8 +5532,11 @@ def reminders_today(ctx: ToolContext, include=None, you=None) -> str:
         rep = f" · {_course_words(r, tz).removeprefix(', then ')}" if r.repeat else ""
         if r.last_done_at:
             last = store.parse_when(r.last_done_at).astimezone(store.zone(tz))
-            rep += f" · last done {last.strftime('%a %d %b, %H:%M').replace(' 0', ' ')}"
-        lines.append(f"- {r.id} · {when_words}{rep} · {r.what} · {_holder_words(r, you=you)} · "
+            rep += f" · last done {store.day_and_time(last)}"
+        # A conversation is titled by the person's own first words, so its title sits behind `sources` like them.
+        title = store.conversation_title(memory_path, r) if not r.about and ctx.can("cicada_sources") else None
+        lines.append(f"- {r.id} · {when_words}{rep} · {r.what}{store.context_words(r, title)} · "
+                     f"{_holder_words(r, you=you)} · "
                      f"{_asked_words(memory_path, r, tz)}. Asked: \"{r.quote}\"")
     if len(shown) > REMINDER_ROWS:
         lines.append(f"...and {len(shown) - REMINDER_ROWS} more.")
@@ -6485,7 +6847,7 @@ def get_perspective(
     if not claims and not earlier and not happened:
         return f"{header}: no currently-valid claims match."
 
-    from api.services.claims import is_faded
+    from api.services.claims import is_faded, unsure_note
     lines = [f"{header}: {len(claims)} valid claim(s):", ""]
     # ROR-129: a fact that has faded is still valid and still listed, after the rest, under its own heading.
     faded = [c for c in claims if is_faded(c)]
@@ -6496,7 +6858,7 @@ def get_perspective(
         prov = (
             f"{c.observer} · {c.context} · {c.source_trust} · "
             f"conf {c.confidence:.2f} · since {c.valid_from or 'undated'}"
-        )
+        ) + (f" · {note}" if (note := unsure_note(c)) else "")
         if _is_event(c):
             # G141: an open thread or milestone reads as `day · status · sentence`.
             line = f"- {c.valid_from} · {c.status} · {c.text}" + (f" (target {c.target})" if c.target else "")
@@ -7008,8 +7370,13 @@ def _render_entity_summary(entities_dir: Path, hit: dict, *, ranked_ids: frozens
         said = f"{listing['count']} saved" + (f", newest {listing['newest']}" if listing["newest"] else "")
     related = fm.get("related", []) or []
 
+    about = _about(query, eid, fm)
+    if about and "facts_ledger" in fm:   # a question is answered from every fact; the bare name, from what matters now
+        from api.services import facts_ledger
+
+        body = facts_ledger.merged(body, facts_ledger.read_facts(path))
     truncated = _type_aware_truncate(body, etype, max_chars=body_max, collapse=body_max is not None,
-                                     about=_about(query, eid, fm), similar=similar)
+                                     about=about, similar=similar)
     if etype == "media":
         truncated = _without_saved_lead(truncated)
 
@@ -7032,6 +7399,7 @@ def _render_entity_summary(entities_dir: Path, hit: dict, *, ranked_ids: frozens
         lines.append(f"Saved because (the person's own words): {reason}")
     if related:
         lines.append(_related_line(list(related), ranked_ids, more_call(eid, start=1) if more_call else None))
+    lines.extend(_unsure_lines(path))
     if truncated:
         where = f", {call} reads it whole" if call else ""
         truncated = _clip_lines(truncated, RECALL_ENTITY_BODY_MAX, f"… (the rest of this page is not shown here{where})")
@@ -7071,12 +7439,14 @@ def _about(query: str, eid: str, fm: dict) -> set[str]:
     return text_fold.subject_terms(query) - text_fold.subject_terms(names)
 
 
-#: Bullets a question's pick ranks on one page: past it the rest keep page order (a hub page holds thousands).
-PICK_LINES = 400
+#: Bullets of one page a question's pick ranks by meaning (each costs a run of the search model): the ones sharing most
+#: of its words, then the newest. Every bullet is ranked by its words, however many the page holds (G288).
+PICK_NEAR = 120
+PICK_TRIED = 400   # the best-ranked bullets tried for the room (a page can repeat one fact thousands of times)
 _PICK_RRF = 10
 
 
-def pick_lines(lines: list[str], about: set[str], room: int, similar=None) -> list[str]:
+def pick_lines(lines: list[str], about: set[str], room: int, similar=None, shown: str = "") -> list[str]:
     """The bullets of ``lines`` a question is about, as many as fit ``room`` characters, in page order (G274). A page
     was quoted from its top whatever was asked: on LoCoMo's slept banks the facts 12 questions needed were on their
     page 30 times of 32 and in recall's block 10.
@@ -7084,38 +7454,51 @@ def pick_lines(lines: list[str], about: set[str], room: int, similar=None) -> li
     ``about``: the question's subject words less the page's own names (``text_fold.subject_terms``); a word counts by
     its rarity on the page, so the subject of every line ranks nothing. ``similar`` (texts -> nearness to the
     question, the search model on this machine) is a second ranking, since "which cities" shares no word with
-    "visited Chicago"; the two are rank-fused. No word and no nearness leave the page's own order, and a line the
-    question does not reach is used only to fill what is left."""
+    "visited Chicago"; the two are rank-fused. New facts go last on a page, so among bullets the question reaches
+    equally the newest wins, and what room is left goes to the newest (G288: the first 400 bullets were the only ones
+    looked at, so on a long page nothing said lately could be quoted). ``[]`` when the question reaches no bullet.
+
+    A bullet that only repeats a better one, or ``shown`` (the Summary above it), is passed over
+    (``entity_body.collapse_repeats``), judged against the bullets chosen and not the whole page: every word of a new
+    fact is somewhere among thousands of older ones."""
     import math
 
-    from api.services import text_fold
+    from api.services import entity_body, text_fold
 
-    rows = [(i, ln) for i, ln in enumerate(lines) if ln.lstrip().startswith(("- ", "* "))][:PICK_LINES]
+    rows = [(i, ln) for i, ln in enumerate(lines) if ln.lstrip().startswith(("- ", "* "))]
     terms = [text_fold.subject_terms(ln) for _i, ln in rows]
     held = {w: sum(w in t for t in terms) for w in about}
     weight = {w: math.log(1 + len(rows) / n) for w, n in held.items() if n}
     words = [sum(weight.get(w, 0.0) for w in t & about) for t in terms]
-    near = list(similar([ln.lstrip("-* ") for _i, ln in rows])) if similar is not None and rows else []
+    near = [0.0] * len(rows)
+    if similar is not None and rows:
+        asked = sorted(range(len(rows)), key=lambda k: (-words[k], -k))[:PICK_NEAR]
+        for k, score in zip(asked, similar([rows[k][1].lstrip("-* ") for k in asked])):
+            near[k] = score
     fused = [0.0] * len(rows)
     for scores in (words, near):
-        ranked = sorted((k for k, s in enumerate(scores) if s > 0), key=lambda k: (-scores[k], k))
+        ranked = sorted((k for k, s in enumerate(scores) if s > 0), key=lambda k: (-scores[k], -k))
         for rank, k in enumerate(ranked):
             fused[k] += 1.0 / (_PICK_RRF + rank)
-    chosen: set[int] = set()
+    if not any(fused):
+        return []
+    chosen: list[int] = []
     size = 0
-    for k in sorted(range(len(rows)), key=lambda k: (-fused[k], k)):
+    for k in sorted(range(len(rows)), key=lambda k: (-fused[k], -k))[:PICK_TRIED]:
         cost = len(rows[k][1]) + 1
         if size + cost > room:
             if chosen:
                 break
             continue
-        chosen.add(rows[k][0])
+        if entity_body.collapse_repeats([rows[k][1]], "\n".join([shown, *(rows[c][1] for c in chosen)]))[1]:
+            continue
+        chosen.append(k)
         size += cost
-    return [lines[i] for i in sorted(chosen)]
+    return [rows[k][1] for k in sorted(chosen)]
 
 
-def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> str:
-    """``body`` with its Key Facts cut to the ones nearest the question (:func:`pick_lines`), in the room
+def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> tuple[str, bool]:
+    """``(body, picked)``: ``body`` with its Key Facts cut to the ones nearest the question (:func:`pick_lines`), in the room
     ``entity_body.summarize_for_recall`` gives that section, so the block keeps its size and only its choice of lines
     changes. Unchanged when the section fits or holds prose. A reading copy: the page is never edited."""
     from api.services import entity_body
@@ -7123,19 +7506,18 @@ def _with_picked_facts(body: str, budget: int, about: set[str], similar) -> str:
     sections = entity_body.parse_sections(body)
     summary, facts = sections.get("Summary", "").strip(), sections.get("Key Facts", "").strip()
     if not facts:
-        return body
-    lines, _folded = entity_body.collapse_repeats(facts.splitlines(), summary)
-    lines = [ln for ln in lines if ln.strip()]
+        return body, False
+    lines = [ln for ln in facts.splitlines() if ln.strip()]
     head = "## Key Facts\n"
     room = max(budget - (len("## Summary\n") + len(summary) if summary else 0), budget // 3)
     if len(head) + len("\n".join(lines)) <= room or not all(ln.lstrip().startswith(("- ", "* ")) for ln in lines):
-        return body
-    note = "- … and {:,} more on the full page (these are the nearest to the question)"
-    kept = pick_lines(lines, about, room - len(head) - len(note) - 8, similar)
+        return body, False
+    note = "- … and {:,} more on the full page (these are the nearest to the question, then the newest)"
+    kept = pick_lines(lines, about, room - len(head) - len(note) - 8, similar, summary)
     if not kept:
-        return body
+        return body, False
     picked = "\n".join([*kept, note.format(len(lines) - len(kept))])
-    return body.replace(facts, picked, 1)
+    return body.replace(facts, picked, 1), True
 
 
 def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None = None,
@@ -7155,9 +7537,10 @@ def _type_aware_truncate(body: str, entity_type: str, *, max_chars: int | None =
         budget = 2000 if entity_type in MEDIUM_TYPES else 3200
         if max_chars is not None:
             budget = min(budget, max_chars)
+        picked = False
         if about:
-            body = _with_picked_facts(body, budget, about, similar)
-        return summarize_for_recall(body, max_chars=budget, collapse=collapse)
+            body, picked = _with_picked_facts(body, budget, about, similar)
+        return summarize_for_recall(body, max_chars=budget, collapse=collapse, facts_folded=picked)
     except Exception:
         # pyyaml-free fallback: faithful OLD behavior per entity type
         if entity_type in MEDIUM_TYPES:
@@ -7393,7 +7776,11 @@ def _entity_id_for_name(entities_dir: Path, name: str) -> str | None:
     stems = [by_stem[w] for w in wanted if w in by_stem]
     if stems:
         return min(stems)
-    return by_name.get(target)
+    if target in by_name:
+        return by_name[target]
+    # A merged-away or renamed page's old id reads the page it became (G227 follow-up), as every other door does.
+    return page_redirects.resolve(entities_dir.parent, raw) or \
+        page_redirects.resolve(entities_dir.parent, _mcp_sanitize_id(raw))
 
 
 def _same_name_choices(memory_path: Path, ref: str) -> str | None:
@@ -7693,6 +8080,11 @@ def _agent_question(
         # G61 phase 2 S0: the same derived hint the app is served (served_hint).
         page = ctx.entity(entity_id)
         fm["hint"] = fact_sources.served_hint(fm, page.frontmatter.get("sources") if page is not None else None)
+        if fm.get("same_title"):
+            from api.services import same_name_pick
+
+            # The pages it still offers: one archived since the question was raised is never named to an agent either.
+            fm["same_title"] = (same_name_pick.offered(fm, same_name_pick.bank_lookup(memory_path)) or fm["same_title"])
         options = inbox_questions.normalize_options(fm.get("options"))
         if str(fm.get("kind") or "") == "decay" and not options:
             question = inbox_questions.decay_question(
@@ -8433,32 +8825,16 @@ ASK_NEEDS_TOPIC = ("Pass `topic` with the person's own words this turn: mode=\"a
                    "what they are talking about. When they ask what is in their inbox, use mode=\"list\".")
 
 
-def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = None) -> str:
-    """``cicada_check_nudges(mode="ask")`` — the open questions about what the person is talking about NOW
-    (owner, 2026-10-14; ``inbox_ask_gate`` is the rule, this is its reader).
+def questions_about(memory_path: Path, topic: str, wanted: set[str], *, today: str, skipped=frozenset(),
+                    reads: bool = True, verbatim_ok: bool = True) -> list[tuple]:
+    """The open questions about what the person is talking about now, best first: ``(rank, id, item, cause, recommended
+    key, family)``. The one check behind an agent's ``mode="ask"`` and the question under an answer in Cicada's own Ask
+    (ruling 120, `ask_question`): every visibility rule of the list, then ``inbox_ask_gate``, then ``question_order``,
+    with at most one fading question, last. ``reads=False`` leaves the read counter out of the order."""
+    from api.services import inbox_ask_gate, inbox_service, question_order
 
-    Every visibility rule of the list path still holds (skipped this session, deferred, ``normalization``); then
-    the gate keeps an item only when the conversation is about the question's own subject — its page in scope AND
-    its predicate, options or question words in what the person said. "Recall touched the page" alone is never
-    enough. At most :data:`ASK_LIMIT`, the biggest expected change in what gets read first (``question_order``).
-
-    The rendering is written for an agent to weave a question in, not to read one out: the question, the
-    possible answers in words, Cicada's current guess said once, and why it is open marked as context. No
-    ``Cause:`` banner, no option letters to recite. The resolve line sits on its own line so a remote connection
-    without the ``answer`` scope drops it (``runtime.strip_unavailable``)."""
-    from api.services import inbox_ask_gate
-
-    topic = str(topic or "").strip()
-    if not topic:
-        return ASK_NEEDS_TOPIC
-    memory_path = ctx.memory_path()
-    wanted = {str(e).strip() for e in (entity_ids or []) if str(e).strip()}
-    today = str(date.today())
     inbox_ctx = _inbox_ctx(memory_path, today)
-    from api.services import inbox_service, question_order
-
-    # The remote door's order is computed WITHOUT the read counter, so nothing derived from it crosses that door.
-    order = question_order.tables(memory_path, reads=not ctx.is_remote)
+    order = question_order.tables(memory_path, reads=reads)
     # Ruling 86 (d): each question's margin by meaning, when the search model can answer (`question_meaning`).
     from api.services import question_meaning
 
@@ -8466,7 +8842,7 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
     passed: list[tuple[float, str, dict, dict | None, str | None]] = []
     fading: list[tuple] = []
     for filepath in _inbox_files(memory_path):
-        if filepath.stem in ctx.skipped_inbox_ids:
+        if filepath.stem in skipped:
             continue
         fm, _body = read_inbox_item(filepath)
         if not nudge_visible(fm, wanted=frozenset(), today=today, memory_path=memory_path):
@@ -8483,7 +8859,7 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
                 continue
         elif margin < question_meaning.NAMED_MARGIN:
             continue
-        fm, cause, rec = _agent_question(memory_path, fm, today, ctx=inbox_ctx, verbatim_ok=ctx.raw_excerpts)
+        fm, cause, rec = _agent_question(memory_path, fm, today, ctx=inbox_ctx, verbatim_ok=verbatim_ok)
         full = {**fm, "aliases": named.get("aliases") or []}
         ok, _reason = inbox_ask_gate.relevant(full, topic, wanted, everyday=inbox_ask_gate.everyday(memory_path, full),
                                               margin=margin)
@@ -8500,14 +8876,39 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
         passed_fading = (float("inf"), *best[1:])
     else:
         passed_fading = None
-    if not passed and passed_fading is None:
-        return ("No open question is about what the person is talking about now. Ask nothing. "
-                "(If they ask what is in their inbox, mode=\"list\" lists it.)")
     # The key `load_inbox` sorts by, so two picked from a tie are the two the inbox would show first.
     passed.sort(key=lambda row: (row[0], inbox_service._neg_date_key(str(row[2].get("created_date") or "")), row[1]))
     passed = question_order.spaced(passed, lambda row: row[5])
     if passed_fading is not None:
         passed.append(passed_fading)
+    return passed
+
+
+def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = None) -> str:
+    """``cicada_check_nudges(mode="ask")`` — the open questions about what the person is talking about NOW
+    (owner, 2026-10-14; ``inbox_ask_gate`` is the rule, this is its reader).
+
+    Every visibility rule of the list path still holds (skipped this session, deferred, ``normalization``); then
+    the gate keeps an item only when the conversation is about the question's own subject — its page in scope AND
+    its predicate, options or question words in what the person said. "Recall touched the page" alone is never
+    enough. At most :data:`ASK_LIMIT`, the biggest expected change in what gets read first (``question_order``).
+
+    The rendering is written for an agent to weave a question in, not to read one out: the question, the
+    possible answers in words, Cicada's current guess said once, and why it is open marked as context. No
+    ``Cause:`` banner, no option letters to recite. The resolve line sits on its own line so a remote connection
+    without the ``answer`` scope drops it (``runtime.strip_unavailable``)."""
+    topic = str(topic or "").strip()
+    if not topic:
+        return ASK_NEEDS_TOPIC
+    memory_path = ctx.memory_path()
+    wanted = {str(e).strip() for e in (entity_ids or []) if str(e).strip()}
+    today = str(date.today())
+    # The remote door's order is computed WITHOUT the read counter, so nothing derived from it crosses that door.
+    passed = questions_about(memory_path, topic, wanted, today=today, skipped=ctx.skipped_inbox_ids,
+                             reads=not ctx.is_remote, verbatim_ok=ctx.raw_excerpts)
+    if not passed:
+        return ("No open question is about what the person is talking about now. Ask nothing. "
+                "(If they ask what is in their inbox, mode=\"list\" lists it.)")
     blocks = []
     from api.services import fading_offers
 
@@ -9292,8 +9693,9 @@ def _explore_because(plan: dict) -> str:
 
 @_holding_pages
 def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
-    """``cicada_follow_chat`` (G251): an agent asks the person to let Cicada follow their chat with someone. One inbox
-    question the person answers in the app (or an approval under their "allow all" switch); committed under the agent."""
+    """``cicada_follow_chat`` (G251): an agent asks the person to let Cicada follow their chat with someone. Noticed
+    only: the app looks whether that chat had a message in the last two weeks, and asks the person if so (or follows it
+    under their "allow all" switch); committed under the agent."""
     from api.services import agent_commits, chat_follow, markdown_parser
     from api.services.id_utils import resolve_entity_file
 
@@ -9324,14 +9726,13 @@ def follow_chat(ctx: ToolContext, person: str, source: str, reason: str) -> str:
                    for p in raised.paths] + ["", f"Reason: {reason}"],
             paths=raised.paths, author=ctx.author, session=ctx.session_id)
     label = chat_follow.SOURCES[source].label
-    if raised.asked:
-        return (f"Asked: the person's inbox now asks whether Cicada may read their {label} chat with "
-                f"{hit.name}. They answer in the app; nothing is read until they say yes.")
-    if raised.approved:
-        return (f"The person lets Cicada follow {label} chats without asking, so the chat with {hit.name} will be "
-                "read once the app finds it.")
+    if raised.noticed:
+        return (f"Noted: if their {label} chat with {hit.name} had a message in the last two weeks, the person's inbox "
+                "will ask whether Cicada may read it, or it is read if they allowed that without asking. A quieter chat "
+                "is not asked about: for its earlier messages, they can tick it on the Sources page and choose Read history.")
     state = (chat_follow.load(memory_path)["follows"].get(chat_follow.follow_key(source, pid)) or {}).get("state")
     return {"following": f"Cicada already follows the {label} chat with {hit.name}.",
+            "noticed": f"Already noted for {hit.name} on {label}; the app has yet to look at that chat.",
             "asked": f"The person was already asked about the {label} chat with {hit.name}.",
             "never": f"The person said never for {hit.name} on {label}. Don't ask again.",
             "declined": f"The person said not now for {hit.name} on {label}, recently. Don't ask again yet.",
@@ -9901,13 +10302,14 @@ REFRESH_SLEEPING = ("Not recorded: Cicada is consolidating memory right now, and
 
 def _refresh_current(memory_path: Path, entity_id: str, predicate: str) -> list[str]:
     """What memory holds now for the fact a source re-checks — ``object (since day)`` — so the agent can compare."""
-    from api.services.claims import is_event, is_record, parse_claims
+    from api.services.claims import is_event, is_record, parse_claims, unsure_note
 
     try:
         body = markdown_parser.parse(Path(memory_path) / "entities" / f"{entity_id}.md").body
     except Exception:
         return []
-    return [f"{c.object} (since {c.valid_from or 'unknown'})" for c in parse_claims(body)
+    return [f"{c.object} (since {c.valid_from or 'unknown'}" + (f"; {note}" if (note := unsure_note(c)) else "") + ")"
+            for c in parse_claims(body)
             if c.valid_to is None and c.predicate == predicate and c.subject == entity_id
             and not is_event(c) and not is_record(c)][:5]
 

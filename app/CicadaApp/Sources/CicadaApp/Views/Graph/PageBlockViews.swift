@@ -14,6 +14,8 @@ import CicadaUI
 /// conversations, and the latest.
 struct PageInShort: View {
     let relevance: EntityRelevance?
+    /// Owner 2026-12-21 (DR-38) — the article right under it already says every fact the line lists: only the counts draw.
+    var saidBelow = false
     var today: ISODay = .today()
 
     /// Whether the In short slot draws for this page: never for an added file (its own Why it matters), and never the
@@ -26,25 +28,42 @@ struct PageInShort: View {
         return true
     }
 
+    /// Whether each fact in the served line ("Why it matters to you: A (since …); B (since …).") is a sentence of the
+    /// article below. Exact words only: one clause that is not there keeps the whole line.
+    static func repeats(_ line: String?, below sentences: [String]) -> Bool {
+        guard let line, let colon = line.range(of: ": ") else { return false }
+        func plain(_ s: String) -> String {
+            s.replacingOccurrences(of: "\\s*\\(since [^)]*\\)", with: "", options: .regularExpression)
+                .trimmingCharacters(in: CharacterSet(charactersIn: " .")).lowercased()
+        }
+        let clauses = line[colon.upperBound...].components(separatedBy: "; ").map(plain).filter { !$0.isEmpty }
+        let said = Set(sentences.map(plain))
+        return !clauses.isEmpty && clauses.allSatisfy(said.contains)
+    }
+
     static func counts(_ r: EntityRelevance?, today: ISODay) -> String? {
         guard let r, r.conversations > 0 else { return nil }
         var parts = [Copy.Pages.conversations(r.conversations)]
         if let last = ISODay(r.lastMentioned) {
-            parts.append("the latest \(RelativeDay.phrase(last, today: today).lowercasedFirst)")
+            // "the latest yesterday", but "the latest Friday" and "the latest Dec 3": a name keeps its capital.
+            let day = RelativeDay.phrase(last, today: today)
+            parts.append("the latest \(["Today", "Yesterday", "Tomorrow"].contains(day) ? day.lowercasedFirst : day)")
         }
         return parts.joined(separator: " · ")
     }
 
     var body: some View {
-        if let line = relevance?.shownLine {
+        if let line = relevance?.shownLine, !saidBelow || Self.counts(relevance, today: today) != nil {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(4)) {
-                Text(line)
-                    .font(CicadaTheme.detailBodyFont)
-                    .foregroundStyle(CicadaTheme.textPrimary)
-                    .lineSpacing(CicadaTheme.scaled(2))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .accessibilityIdentifier("entity-relevance")
+                if !saidBelow {
+                    Text(line)
+                        .font(CicadaTheme.detailBodyFont)
+                        .foregroundStyle(CicadaTheme.textPrimary)
+                        .lineSpacing(CicadaTheme.scaled(2))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("entity-relevance")
+                }
                 if let counts = Self.counts(relevance, today: today) {
                     Text(counts).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary)
                 }
@@ -281,7 +300,7 @@ struct PageMarks: View {
                     }
                     HStack(spacing: CicadaTheme.spacingSM) {
                         if let day = item.day, !day.isEmpty {
-                            Text(day).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                            Text(DayWords.day(iso: day) ?? day).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
                         }
                         // ROR-16 (DR-31): a mark points at its own words in the record, as any citation does.
                         if let router, let target = item.evidence.flatMap({ ReaderTarget.evidence($0, subjectId: entityId) }) {
@@ -358,6 +377,13 @@ struct PageBeliefSentences: View {
     var faded = false
     var onMore: () -> Void = {}
 
+    /// A fact is a sentence, so it ends like one: several in a row ran together ("… on motion planning Leo wants …").
+    static func stopped(_ sentence: String) -> String {
+        // A closing quote or bracket may sit after the stop.
+        guard let last = sentence.last(where: { !$0.isWhitespace && !"\"'”’)]".contains($0) }) else { return sentence }
+        return ".!?…:".contains(last) ? sentence : sentence + "."
+    }
+
     /// One flow of sentences, each ending in its own cluster of source marks (DR-80, amended 2026-11-23).
     static func pieces(_ beliefs: [PageBlocks.Citations.Belief], citations: PageBlocks.Citations?) -> [PageInlinePiece] {
         var pieces: [PageInlinePiece] = []
@@ -365,7 +391,7 @@ struct PageBeliefSentences: View {
             let keys = belief.refs.map {
                 CiteKey(n: $0, claim: belief.claimId, inferred: belief.inferred, faded: belief.faded)
             }
-            let more = PageInline.pieces(of: AttributedString(PageWords.sentence(belief)), resolve: { _ in nil },
+            let more = PageInline.pieces(of: AttributedString(DayWords.inText(stopped(PageWords.sentence(belief)))), resolve: { _ in nil },
                                          cluster: CitationMarks.cluster(keys, in: citations))
             let offset = pieces.count
             pieces += more.map { PageInlinePiece(id: offset + $0.id, token: $0.token, glued: $0.glued) }
@@ -408,6 +434,68 @@ struct PageOlderFacts: View {
                                     onMore: onMore)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: Facts kept beside the page (G290)
+
+/// What a page's own list no longer shows: one collapsed row under the article (DR-39), read a part at a time when the
+/// person opens it, newest first, and drawn as the article draws its facts.
+struct PageFactsBeside: View {
+    let entityId: String
+    let count: Int
+    @State private var held = FactsBeside()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+            if !held.facts.isEmpty {
+                SectionLabel(Copy.Pages.factsBeside(held.total))
+                WikiPageView(key: .init(markdown: held.markdown, dropping: []), entityId: entityId)
+            }
+            if held.failed {
+                Text(Copy.Pages.factsBesideUnavailable)
+                    .font(CicadaTheme.metaFont)
+                    .foregroundStyle(CicadaTheme.textTertiary)
+            }
+            if let title = held.title(count: count) {
+                TextButton(title: title, flushLeading: true) { Task { await held.more(entityId) } }
+                    .disabled(held.reading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The parts read so far. A failed read keeps what is shown and leaves the button to ask again.
+@MainActor @Observable
+final class FactsBeside {
+    private(set) var facts: [String] = []
+    private(set) var total = 0
+    private(set) var reading = false
+    private(set) var failed = false
+
+    var markdown: String { facts.map { "- \($0)" }.joined(separator: "\n") }
+
+    /// The button's words: how many there are, then how many are left; nil once every one is shown.
+    func title(count: Int) -> String? {
+        if facts.isEmpty { return Copy.Pages.factsBeside(count) }
+        return total > facts.count ? Copy.Pages.moreFactsBeside(total - facts.count) : nil
+    }
+
+    func more(_ entityId: String, read: (String, Int) async throws -> OlderFacts = {
+        try await APIClient.shared.fetchOlderFacts(id: $0, offset: $1)
+    }) async {
+        guard !reading else { return }
+        reading = true
+        defer { reading = false }
+        do {
+            let part = try await read(entityId, facts.count)
+            facts += part.facts
+            total = part.facts.isEmpty ? facts.count : part.total
+            failed = false
+        } catch {
+            failed = true
         }
     }
 }

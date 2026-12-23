@@ -262,7 +262,7 @@ enum ReaderChat {
     /// who spoke beside the mark.
     static func rows(blocks: [ReaderBlock], doc: EpisodeText, expanded: Set<Int> = [], keepOpen: Set<Int> = [],
                      newFrom: Int? = nil, namesOtherSide: Bool = false,
-                     now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+                     now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                      timeZone: TimeZone = .autoupdatingCurrent) -> [Row] {
         let turnsByIndex = Dictionary(doc.turns.map { ($0.index, $0) }, uniquingKeysWith: { a, _ in a })
         let docDate = doc.timestamp.flatMap { ReaderTime.instant($0, timeZone: timeZone) }
@@ -343,7 +343,9 @@ enum ReaderChat {
                 continue
             }
 
-            let side = markerSide(turn?.marker) ?? (turn?.marker == nil && position > 0 ? last?.side : nil)
+            // G253 — a line another agent typed is written `user:`, but never sits on the person's side.
+            let typedByAgent = turn?.typedByAgent == true
+            let side = typedByAgent ? .other : markerSide(turn?.marker) ?? (turn?.marker == nil && position > 0 ? last?.side : nil)
                 ?? side(of: head)
             // Ruling 58: the imported part is theirs; a later relayed turn says who relayed it, turn by turn.
             let laterRelay = relayedApp(turn?.marker).map { Copy.Provenance.relayedBy($0) }
@@ -362,7 +364,8 @@ enum ReaderChat {
                     // with the person's, and a bare avatar would not say which (ROR-142).
                     let name: String? = speaker.isEmpty || (!isMeeting && speaker == lastOtherName) ? nil : speaker
                     if !speaker.isEmpty { lastOtherName = speaker }
-                    let avatar = avatar(for: head, doc: doc, chat: chat)
+                    // The sender's own mark, or none: the receiving agent's would name the wrong one.
+                    let avatar = typedByAgent ? head.mark.map(Avatar.mark) ?? Avatar.none : avatar(for: head, doc: doc, chat: chat)
                     if name != nil || avatar != .none || head.time != nil {
                         header = Header(avatar: avatar, name: name, time: head.time)
                     }
@@ -645,17 +648,9 @@ enum ReaderChat {
                                            to: calendar.startOfDay(for: now)).day ?? Int.max
         if days == 0 { return Copy.Provenance.today }
         if days == 1 { return Copy.Provenance.yesterday }
-        var style: Date.FormatStyle
-        if days > 1 && days < 7 {
-            style = Date.FormatStyle().weekday(.wide)
-        } else if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            style = Date.FormatStyle().weekday(.abbreviated).month(.abbreviated).day()
-        } else {
-            style = Date.FormatStyle().month(.abbreviated).day().year()
-        }
-        style.locale = locale
-        style.timeZone = timeZone
-        return date.formatted(style)
+        if days > 1 && days < 7 { return DayWords.string(date, template: "EEEE", locale: locale, timeZone: timeZone) }
+        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+        return DayWords.day(date, sameYear ? .weekday : .short, now: now, locale: locale, timeZone: timeZone)
     }
 }
 

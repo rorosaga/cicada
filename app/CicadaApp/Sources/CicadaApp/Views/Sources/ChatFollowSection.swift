@@ -72,10 +72,12 @@ struct ChatFollowSection: View {
 
     private func rowView(_ row: ChatFollowRow, _ model: ChatFollowModel, closing: (() -> Void)? = nil) -> some View {
         ChatFollowRowView(row: row, unavailable: model.unavailable[row.source], error: model.errors[row.key],
+                          note: model.readNote(for: row),
                           busy: model.working.contains(row.key),
                           onStop: { Task { await model.stop(row) } },
                           onExtend: { length, day in Task { await model.extend(row, length, picked: day) } },
                           onPick: { closing?(); picking = row },
+                          onEarlier: { Task { await model.readEarlier(row) } },
                           onOpen: row.episode.map { episode in
                               { closing?(); provenance?.open(ReaderTarget(episode: episode)) }
                           })
@@ -110,10 +112,13 @@ struct ChatFollowRowView: View {
     let row: ChatFollowRow
     var unavailable: String? = nil
     var error: String? = nil
+    /// Why a followed chat has sent nothing.
+    var note: ChatReadNote? = nil
     var busy = false
     let onStop: () -> Void
     var onExtend: (ChatFollowLength, Date?) -> Void = { _, _ in }
     let onPick: () -> Void
+    var onEarlier: () -> Void = {}
     var onOpen: (() -> Void)? = nil
 
     var body: some View {
@@ -136,9 +141,18 @@ struct ChatFollowRowView: View {
                         }
                     }
                 }
-                if let detail = ChatFollowText.detail(row) {
+                if let detail = ChatFollowText.detail(row, explained: note != nil) {
                     Text(detail).font(CicadaTheme.captionFont).monospacedDigit()
                         .foregroundStyle(CicadaTheme.textTertiary).lineLimit(1).help(detail)
+                }
+                if let note {
+                    Text(note.text).font(CicadaTheme.captionFont).monospacedDigit()
+                        .foregroundStyle(note.attention ? CicadaTheme.warning : CicadaTheme.textSecondary)
+                        .lineLimit(2).help(note.text)
+                    if note.earlier, !busy {
+                        TextButton(title: Copy.ChatFollow.readEarlier, help: Copy.ChatFollow.readEarlierHelp,
+                                   inline: true, flushLeading: true, action: onEarlier)
+                    }
                 }
                 if let error {
                     Text(error).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.warning).lineLimit(2)

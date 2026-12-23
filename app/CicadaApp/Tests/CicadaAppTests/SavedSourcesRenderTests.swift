@@ -31,26 +31,65 @@ final class SavedSourcesRenderTests: XCTestCase {
     private func page(source: String?) -> SavedItemsPage {
         let marks = ["instagram", "x", "youtube", "chrome-bookmarks"]
         let items = titles.enumerated().map { n, title in
-            SavedItem(item: ChannelItem(kind: .media, id: "save-\(n)", title: title,
-                                        day: "2026-11-\(String(format: "%02d", 28 - n))"),
-                      source: source ?? marks[n % marks.count])
+            // As a list read leaves them: the post's own day for most, the day saved for a few, neither for some.
+            let day = "2026-11-\(String(format: "%02d", 28 - n))"
+            var item = ChannelItem(kind: .media, id: "save-\(n)", title: title, day: n % 3 == 1 ? day : nil)
+            item.posted = n % 3 == 0 ? day : nil
+            item.author = n % 5 == 4 ? nil : ["studio.example", "lamp.archive.example", "kitchen.example"][n % 3]
+            item.folders = [["Kitchen"], ["Studio", "Type"], []][n % 3]
+            return SavedItem(item: item, source: source ?? marks[n % marks.count])
         }
         let chosen = source != nil
-        return SavedItemsPage(sources: sources(), all: 1_956,
+        var page = SavedItemsPage(sources: sources(), all: 1_956,
                               streams: chosen ? [.init(id: "instagram.saved", label: "Saved", count: 169)] : [],
                               folders: chosen ? [.init(name: "Kitchen", count: 22), .init(name: "Studio", count: 31),
                                                  .init(name: "Type", count: 18)] : [],
                               total: chosen ? 169 : 1_956, within: chosen ? 169 : 1_956, latest: "2026-11-28",
                               items: items)
+        if chosen { page.authors = [.init(name: "studio.example", count: 74), .init(name: "lamp.archive.example", count: 39)] }
+        return page
     }
 
     private func model(_ filter: SavedFilter) async -> SavedItemsModel {
-        let api = FakeSavedItemsAPI()
-        api.replies = [.success(Conditional(value: page(source: filter.source), etag: "\"a\"", notModified: false))]
-        let model = SavedItemsModel(api: api)
+        let api = FakeSavedItemsAPI(), removal = FakeRemovalAPI()
+        let answer = Conditional(value: page(source: filter.source), etag: "\"a\"", notModified: false)
+        api.replies = [.success(answer), .success(answer)]
+        removal.replies = [.success(SavesRemoval(count: 22, needsConfirm: false, removed: (0..<22).map { "gone-\($0)" }))]
+        let model = SavedItemsModel(api: api, removalAPI: removal)
         model.filter = filter
         await model.refresh()
         return model
+    }
+
+    /// Ruling 116 (4): a long title gets a second line and no third, and the account and folder keep their own line under it.
+    func testATileGivesItsTitleTwoLinesAndKeepsTheAccountLine() {
+        func height(_ title: String, author: String?) -> CGFloat {
+            let save = SavedItem(item: ChannelItem(kind: .media, id: "save-1", title: title, day: nil), source: "x")
+            let tile = SavedTile(save: save, mark: nil, line: "Nov 28th", who: SavedGrid.Who(author: author, folder: nil),
+                                 selected: false) {}
+                .frame(width: CicadaTheme.scaled(SavedLayout.tileMin))
+            return NSHostingController(rootView: tile).sizeThatFits(in: CGSize(width: 1_000, height: 2_000)).height
+        }
+        let words = "A calm sensor dashboard with a very long name "
+        let one = height("Short", author: nil), two = height(words, author: nil), long = height(words + words + words, author: nil)
+        XCTAssertGreaterThan(two, one)
+        XCTAssertEqual(long, two, accuracy: 0.5, "a third line is cut")
+        XCTAssertGreaterThan(height(words, author: "studio.example"), two)
+    }
+
+    /// With a page open in a narrow window the sources step aside, so a tile keeps its full width; closed, they are back.
+    func testInANarrowWindowTheSourcesStepAsideForAnOpenPage() {
+        let held = CicadaTheme.uiScale
+        defer { CicadaTheme.uiScale = held }
+        XCTAssertTrue(SavedLayout.showsSources(pageOpen: false, fitsAll: false), "nothing open: the sources stay")
+        XCTAssertTrue(SavedLayout.showsSources(pageOpen: true, fitsAll: true))
+        XCTAssertFalse(SavedLayout.showsSources(pageOpen: true, fitsAll: false))
+        CicadaTheme.uiScale = 1.0
+        let plain = SavedLayout.leastForAll
+        XCTAssertGreaterThan(plain, 738, "an 800-point window beside the icon sidebar is too narrow for all three")
+        XCTAssertLessThan(plain, 1_200, "a 1440-point window beside the open sidebar is not")
+        CicadaTheme.uiScale = 1.4
+        XCTAssertGreaterThan(SavedLayout.leastForAll, plain, "larger text needs more room")
     }
 
     func testRenderTheSavedTab() async throws {
@@ -65,15 +104,22 @@ final class SavedSourcesRenderTests: XCTestCase {
         let tabs = [TextTab<String>(id: nil, label: "All", count: 31), TextTab<String>(id: "c", label: "Conversations", count: 8),
                     TextTab<String>(id: "d", label: "Documents", count: 5), TextTab<String>(id: "s", label: "Saved", count: 9),
                     TextTab<String>(id: "m", label: "Media", count: 3)]
-        for (name, filter) in [("all", SavedFilter()), ("instagram", SavedFilter(source: "instagram"))] {
+        let one = SavedFilter(source: "instagram"), folder = SavedFilter(source: "instagram", folder: "Kitchen")
+        for (name, filter) in [("all", SavedFilter()), ("instagram", one), ("folder", folder), ("picking", one), ("picking-all", folder),
+                               ("removed", folder), ("narrow-open", SavedFilter())] {
             let model = await model(filter)
+            if name == "picking" { model.startSelecting("save-1"); model.toggle("save-4") }
+            if name == "picking-all" { model.startSelecting(); model.selectEverything(); model.toggle("save-2") }
+            if name == "removed" { model.startSelecting("save-1"); await model.askToRemove() }
+            if name == "narrow-open" { model.selected = "save-1" }
             for dark in [true, false] {
                 CicadaTheme.mode = dark ? .dark : .light
                 let view = SavedSourcesBrowser(gutter: CicadaTheme.spacingGutter, openSource: { _ in }) {
                     TextTabs(tabs: tabs, selection: .constant("s"), large: true)
                 }
                 .environment(model)
-                try write(view, size: CGSize(width: 1_400, height: 900), dark: dark,
+                .environment(SavedGroupsModel())
+                try write(view, size: CGSize(width: name == "narrow-open" ? 738 : 1_400, height: 900), dark: dark,
                           to: base.appendingPathComponent("saved-\(name)-\(dark ? "dark" : "light").png"))
             }
         }
@@ -87,6 +133,11 @@ final class SavedSourcesRenderTests: XCTestCase {
             .frame(width: size.width, height: size.height, alignment: .topLeading)
             .background(CicadaTheme.bgBase)
             .environment(store)
+            .environment(GraphViewModel(store: store))
+            .environment(ProvenanceRouter())
+            .environment(ProvenanceCache())
+            .environment(ProjectsCache())
+            .environment(IntakeRouter())
             .environment(AppRouter())
             .environment(\.colorScheme, dark ? .dark : .light)
         let host = NSHostingView(rootView: root)

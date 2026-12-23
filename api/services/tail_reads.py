@@ -28,7 +28,7 @@ import threading
 from pathlib import Path
 from typing import Iterator, NamedTuple
 
-from api.services import bank_index, markdown_parser
+from api.services import bank_index, markdown_parser, page_ledgers
 
 
 class PageTail(NamedTuple):
@@ -81,15 +81,20 @@ def pages(memory_path: Path) -> Iterator[tuple[str, dict, PageTail]]:
 
 
 def _ledger_stamp(path: str, frontmatter: dict) -> tuple | None:
-    if not (isinstance(frontmatter, dict) and markdown_parser._LEDGER_STAMP in frontmatter):
+    if not (isinstance(frontmatter, dict)
+            and (markdown_parser._LEDGER_STAMP in frontmatter or markdown_parser._FACTS_STAMP in frontmatter)):
         return None
-    from api.services import claims_ledger
+    from api.services import page_ledgers
 
-    try:
-        st = os.stat(claims_ledger.path_for(Path(path)))
-    except OSError:
-        return ("absent",)
-    return (st.st_ino, st.st_mtime_ns, st.st_size)
+    out: list = []
+    for ledger in page_ledgers.paths(path):
+        try:
+            st = os.stat(ledger)
+        except OSError:
+            out.append("absent")
+        else:
+            out += (st.st_ino, st.st_mtime_ns, st.st_size)
+    return tuple(out)
 
 
 def _read(entry) -> tuple[dict, PageTail] | None:
@@ -183,8 +188,8 @@ def _keep_once() -> None:
 
 
 def _keep_across_restarts() -> None:
-    from api.services import claims, claims_ledger, graph_builder, header_snapshot, hub_builder, wikilink_resolver
+    from api.services import claims, claims_ledger, facts_ledger, graph_builder, header_snapshot, hub_builder, wikilink_resolver
 
     header_snapshot.keep("tail_reads.pages", _reads_of, _seed_reads,
-                         header_snapshot.code_mark(sys.modules[__name__], claims, claims_ledger, graph_builder,
+                         header_snapshot.code_mark(sys.modules[__name__], claims, claims_ledger, facts_ledger, graph_builder,
                                                    hub_builder, wikilink_resolver, markdown_parser))

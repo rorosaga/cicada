@@ -84,6 +84,12 @@ def file_from_prompt(memory_root, prompt: str, *, harness: str, session_id: str,
                 lines.append(f"- {item.id}: {item.what}, {store.local_when(item, tz)} ({tz}){schedule_words(item, tz)}; "
                              f"Cicada's phone app alerts. Say the time back. If they meant another time, "
                              f"cicada_remind(move=\"{item.id}\", when=...).")
+            if not item.about:
+                # The person's "this" is this conversation's, and only the agent in it can say what it is: any language,
+                # no word list, and no model of Cicada's.
+                lines.append(f"  If those words alone won't say later what it is about (\"this\", \"it\"), name it from "
+                             f"this conversation in a few words: cicada_remind(move=\"{item.id}\", about=\"...\"). "
+                             "Unsure: ask them, never guess.")
             if store.open_ended(item):
                 lines.append(f"  It repeats with no end said: ask them now how long it runs (a course's length, a "
                              f"last day), then cicada_remind(move=\"{item.id}\", until=...).")
@@ -137,7 +143,7 @@ def _bare(text: str) -> str:
 
 
 def schedule_words(item, tz: str | None) -> str:
-    """``, then every 8 h until Tue 15 Dec 21:40`` (empty for a one-time reminder)."""
+    """``, then every 8 h until Tue, Dec 15th, 21:40`` (empty for a one-time reminder)."""
     from api.services import reminders as store
 
     lead = lead_words(item, tz)
@@ -149,20 +155,21 @@ def schedule_words(item, tz: str | None) -> str:
     if item.ends_on_done:
         end = " until they say it's done"
     elif (until := store.parse_when(item.until)) is not None:
-        end = " until " + until.astimezone(store.zone(item.tz or tz)).strftime("%a %d %b %H:%M").replace(" 0", " ")
+        last = until.astimezone(store.zone(item.tz or tz))
+        end = f" until {store.day_and_time(last)}"
     elif item.count:
         end = f", {item.count} times"
     return f"{lead}, then {how}{end}"
 
 
 def lead_words(item, tz: str | None) -> str:
-    """`` (a month and a week before Wed 3 Mar 2027)`` for a dated item; empty otherwise."""
+    """`` (a month and a week before Wed, Mar 3rd, 2027, 9:00)`` for a dated item; empty otherwise."""
     from api.services import reminders as store
 
     on = store.parse_when(item.on)
     if on is None or not store.dated(item):
         return ""
-    day = on.astimezone(store.zone(item.tz or tz)).strftime("%a %d %b %Y, %H:%M").replace(" 0", " ")
+    day = store.day_and_time(on.astimezone(store.zone(item.tz or tz)))
     spans = [lead_span(n) for n in item.lead_minutes if n]
     if not spans:
         return f" (on {day})"
@@ -248,7 +255,8 @@ def due_line(memory_root, prompt: str, *, harness: str, session_id: str, now: da
                  "record when:"]
         for r in fresh[:3]:
             course = f" ({p})" if (p := store.progress(r)) else ""
-            lines.append(f"- {r.id}: {r.what}, due {store.local_when(r, tz)}{course}. "
+            context = store.context_words(r, None if r.about else store.conversation_title(bank.path, r))
+            lines.append(f"- {r.id}: {r.what}{context}, due {store.local_when(r, tz)}{course}. "
                          f"cicada_remind(close=\"{r.id}\", outcome=\"done\", at=<when they did it>)")
             said[f"{bank.path.name}/{r.id}"] = r.due
         said = dict(list(said.items())[-SAID_KEEP:])

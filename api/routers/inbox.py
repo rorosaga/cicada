@@ -133,10 +133,12 @@ async def undo_settled(item_id: str, settings: Settings = Depends(get_settings))
     from api.services.sleep_refusal import SleepWriting
 
     memory_path = settings.memory_path
-    from api.services import described_landing, web_context
+    from api.services import described_landing, replaced_relations, web_context
 
     if described_landing.is_record_id(item_id):
         return await _undo_landing(item_id, settings)
+    if replaced_relations.is_record_id(item_id):
+        return await _undo_replaced(item_id, settings)
     if _settled_group(memory_path, item_id) == "sleep":
         return await _undo_sleep_settle(item_id, settings)
 
@@ -195,6 +197,43 @@ async def _undo_landing(item_id: str, settings: Settings) -> dict:
     inbox_tend.record_undo(memory_path, item_id, out.get("rec") or {})
     await state_dictionary.refresh_admitted(memory_path, settings)
     return {"status": "kept_apart", "id": item_id}
+
+
+async def _undo_replaced(item_id: str, settings: Settings) -> dict:
+    """G289 — a fact Sleep closed because the person said it changed, reopened (`replaced_relations.undo`): both facts are
+    then current and Sleep never closes this one again. Committed as the person's."""
+    from api.services import (git_service, inbox_tend, page_lock, replaced_relations, settle_guard, state_dictionary,
+                              web_settle, write_admission)
+    from api.services.sleep_refusal import SleepWriting
+
+    memory_path = settings.memory_path
+    before = await git_service.snapshot_dirty(memory_path)
+
+    def work() -> dict:
+        with page_lock.page_lock(memory_path):
+            mark = settle_guard.take(memory_path)
+            with settle_guard.activate(mark):
+                try:
+                    paths, lines, rec = replaced_relations.undo(memory_path, item_id)
+                    web_settle.commit_sync(memory_path, web_settle.commit_message("Change undone", lines, authors=["user"]),
+                                           paths, before=before)
+                except BaseException as exc:
+                    if not mark.landed:
+                        settle_guard.put_back(mark)   # nothing is half-undone
+                        raise
+                    settle_guard.after_landing(exc)
+            return rec
+
+    try:
+        rec = await write_admission.run_admitted(memory_path, lambda: asyncio.to_thread(work),
+                                                 refuse=lambda: SleepWriting(inbox_service.SLEEP_BUSY))
+    except replaced_relations.NotUndoable as exc:
+        raise HTTPException(409 if "changed" in str(exc) else 404, str(exc)) from exc
+    except settle_guard.TreeUnreadable as exc:
+        raise HTTPException(409, "The bank's changes could not be read; nothing was changed.") from exc
+    inbox_tend.record_undo(memory_path, item_id, rec)
+    await state_dictionary.refresh_admitted(memory_path, settings)
+    return {"status": "reopened", "id": item_id}
 
 
 async def _undo_context(item_id: str, settings: Settings) -> dict:
@@ -322,6 +361,25 @@ async def tidy_status(settings: Settings = Depends(get_settings)):
     from api.services import inbox_tend
 
     return inbox_tend.tidy_status(settings.memory_path)
+
+
+@router.get("/inbox/silence")
+async def silence_status(settings: Settings = Depends(get_settings)):
+    """Ruling 105 amended (2026-12-21) — may 30 days of silence settle conflicts, "same as?" questions and page edits here:
+    ``state`` ``on``, ``off`` or ``held`` (questions older than that were already open when the rule arrived, so its first run
+    waits for a go), with counts of what it would settle now. Never a title, a name or any text."""
+    from api.services import silence_close
+
+    return await asyncio.to_thread(silence_close.status, settings.memory_path)
+
+
+@router.post("/inbox/silence")
+async def silence_switch(on: bool = Query(...), settings: Settings = Depends(get_settings)):
+    """The go (``on=true``) or stop for those three rules. Settles nothing itself: the next Sleep does, undoably."""
+    from api.services import silence_close
+
+    await asyncio.to_thread(silence_close.switch, settings.memory_path, on)
+    return await asyncio.to_thread(silence_close.status, settings.memory_path)
 
 
 @router.post("/inbox/web-check")

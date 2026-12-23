@@ -435,6 +435,18 @@ def find_episode(memory_path: Path, url: str) -> tuple[str, str, Path]:
     return episode_id, str(entry.get("media_entity_id") or ""), path
 
 
+def find_copies(memory_path: Path, url: str) -> list[tuple[str, str, Path]]:
+    """:func:`find_episode`'s answer, then every other copy of the same link still on disk (`media_ingestor.copies`)."""
+    first = find_episode(memory_path, url)
+    out = [first]
+    for entry in media_ingestor.copies(media_ingestor.load_url_index(memory_path), url.strip()):
+        episode_id = str(entry.get("episode_id") or "")
+        path = private_store.path(memory_path, episode_id)
+        if episode_id and episode_id not in {e for e, _m, _p in out} and private_store.exists(path):
+            out.append((episode_id, str(entry.get("media_entity_id") or ""), path))
+    return out
+
+
 #: The older answers, oldest first, beside the newest in ``saved_why`` (G191 v3).
 EARLIER_KEY = "saved_why_earlier"
 #: How many answers one link keeps. A link saved over and over keeps its newest reasons; the oldest fall off the

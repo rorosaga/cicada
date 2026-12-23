@@ -44,7 +44,7 @@ from typing import Any, Callable
 
 from loguru import logger
 
-from api.services import agent_stream, engine_errors, engine_identity, engine_schemas, plan_limits
+from api.services import agent_stream, engine_cause, engine_errors, engine_identity, engine_schemas, plan_limits
 from api.services.entity_relations import RELATIONS as _RELATIONS
 from api.services.auth import cicada_home
 from api.services.connections import install_hints
@@ -321,6 +321,8 @@ def response_shim(envelope: dict, requested_model: str) -> _D:
     with ``cache_creation_input_tokens: 19631``, so reading ``input_tokens``
     alone would record a 20k-token prompt as 2 (V2b).
     """
+    from api.services import telemetry
+
     usage = envelope.get("usage") or {}
     cache_read = int(usage.get("cache_read_input_tokens") or 0)
     cache_write = int(usage.get("cache_creation_input_tokens") or 0)
@@ -349,6 +351,7 @@ def response_shim(envelope: dict, requested_model: str) -> _D:
             "cache_read_input_tokens": cache_read,
             "cache_creation_input_tokens": cache_write,
             "prompt_tokens_details": {"cached_tokens": cache_read},
+            "completion_tokens_details": {"reasoning_tokens": telemetry.thinking_of(usage)},
         },
     })
 
@@ -576,6 +579,9 @@ def _classify_error(
         return engine_errors.EngineExhausted(
             "Claude plan budget is exhausted for this window. Sleep stopped with the queue intact."
         )
+    # Before the signed-out markers: the CLI ends a region or VPN block with "Please run /login".
+    if engine_cause.classify(blob) == "network_blocked":
+        return engine_errors.EngineBlocked(engine_cause.sentence("network_blocked"))
     if status == 401 or any(marker in blob for marker in _LOGGED_OUT_MARKERS):
         return engine_errors.EngineUnavailable(
             "Claude Code is signed out. Run `claude auth login`, then trigger Sleep again."

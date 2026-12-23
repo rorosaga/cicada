@@ -253,7 +253,8 @@ def get_token() -> str:
 #: the list is the server's own token alone for reading as well as for changing (the CLI on this computer holds it; another device's
 #: Settings answers that this is the server's).
 #: 2026-12-05: Settings → Storage (`storage_usage`) — what this computer holds; a device and the remote connector never see it.
-MASTER_ONLY_PREFIXES = ("/devices", "/settings/agent-folders", "/storage")
+#: G283, ruling 115: what Cicada asked its models is this computer's, so its switch, its size and its delete are too.
+MASTER_ONLY_PREFIXES = ("/devices", "/settings/agent-folders", "/settings/training-record", "/storage")
 #: G212: a device's app also reads the devices' status (names, connected, how, queue) — reading, never minting.
 _DEVICE_READABLE = frozenset({("GET", "/devices"), ("GET", "/devices/status")})
 #: Writes only the master token may make under these prefixes: minting, rotating or turning on a G135 remote
@@ -327,7 +328,11 @@ CAPTURE_ROUTES = frozenset({("POST", "/sources/save"), ("POST", "/capture/note")
                             ("POST", "/sources/github/connect/installation"),
                             # Ruling 108 (G272, owner 2026-12-09: "i would only have notifications appear from my
                             # cicada phone app"): the reminders the phone schedules as local notifications.
-                            ("GET", "/reminders")})
+                            ("GET", "/reminders"),
+                            ("POST", "/capture/pages/check"),
+                            # Ruling 117 (owner 2026-12-21, amending 38 and 95): the phone may search, ask and list page
+                            # names. Names, titles and what Ask wrote; never a conversation's text (`phone_memory`).
+                            ("GET", "/capture/memory"), ("POST", "/capture/find"), ("POST", "/capture/ask")})
 #: 2026-12-02: one of the asking device's OWN captures in detail (`GET /capture/mine/{episode}`): the route answers 404
 #: for any episode another device or source wrote, so the line above still holds. A pattern, never a bare prefix.
 #: Ruling 95 (owner 2026-12-02, "FULL READ"): a paired phone reads every page, read-only, through its own route
@@ -337,6 +342,9 @@ CAPTURE_ROUTE_PATTERNS = (("GET", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1
                           # Ruling 97: a phone deletes only what it sent (the route answers 404 for any other).
                           ("DELETE", re.compile(r"/capture/mine/ep_[A-Za-z0-9._-]{1,200}")),
                           ("GET", re.compile(r"/capture/pages/[A-Za-z0-9_-][A-Za-z0-9._-]{0,199}")),
+                          # Ruling 117: one group's page names, and the asking phone's own question.
+                          ("GET", re.compile(r"/capture/memory/[a-z]{1,20}")),
+                          ("GET", re.compile(r"/capture/ask/[A-Za-z0-9-]{8,64}")),
                           # 2026-12-06 (phone parity slice 4, owner D2): answering one of Sleep's questions, by its
                           # file's own id only (`inbox-012`): never an agent's request, a group or a decision (their
                           # ids are other shapes). The answer is stamped as the phone's.

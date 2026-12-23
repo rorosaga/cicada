@@ -59,20 +59,22 @@ def test_a_posted_day_the_record_tool_stores_is_what_the_items_route_serves(read
     by_url = {r["title"]: r for r in rows.values()}
     assert body["total"] == 3
     dated = [r for r in rows.values() if r.get("posted")]
-    assert [r["posted"] for r in dated] == ["2026-11-20"]
-    # `day` stays the day it was kept on: today, never the post's own day.
+    # What the page showed, else the day inside the post's own id (2026-12-21), never a phrase.
+    assert sorted(r["posted"] for r in dated) == ["2018-05-25", "2018-05-25", "2026-11-20"]
+    # `day` is the day it was saved: the list does not say, so none, never the day it was read.
     # (ruling 80: a post recorded with a link and no words holds nothing to read yet.)
-    assert dated[0]["day"] != "2026-11-20" and all(r["depth"] == "empty" for r in rows.values()), by_url
+    assert all(r["day"] is None for r in dated) and all(r["depth"] == "empty" for r in rows.values()), by_url
 
 
 def test_a_day_a_later_read_gives_a_post_kept_before_is_served_too(reading, client):
     server, memory = reading
-    reading_settings.update(saved_lists_={"x": True})
-    _record(server, "x", [{"url": POST_A}])
-    rows, _ = _rows(client, "x")
-    assert all("posted" not in r for r in rows.values())
-    _record(server, "x", [{"url": POST_A, "posted": "2026-11-18"}])
-    rows, _ = _rows(client, "x")
+    reading_settings.update(saved_lists_={"reddit": True})
+    post = "https://www.reddit.com/r/alpha/comments/abc001/a_post/"      # a Reddit id holds no day
+    _record(server, "reddit", [{"url": post}])
+    rows, _ = _rows(client, "reddit")
+    assert rows and all("posted" not in r for r in rows.values())
+    _record(server, "reddit", [{"url": post, "posted": "2026-11-18"}])
+    rows, _ = _rows(client, "reddit")
     assert [r["posted"] for r in rows.values()] == ["2026-11-18"]
 
 

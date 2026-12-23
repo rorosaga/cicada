@@ -41,7 +41,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import agent_methods, agent_name, runtime_layout, skill_catalog, state_dictionary
+from api.services import agent_methods, agent_name, day_words, runtime_layout, skill_catalog, state_dictionary
 from api.services.auth import cicada_home
 
 # Bump when the contract or capability copy changes: the cache key carries
@@ -90,7 +90,9 @@ from api.services.auth import cicada_home
 # 30: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
 # 31: 2026-12-11 — a chat Cicada joins midway sends what came before, once (the desktop relay line).
 # 32: 2026-12-11 — a date the person must act by: offer a reminder once (`cicada_remind`, ruling 108).
-CONTRACT_VERSION = 32
+# 33: 2026-12-22 — item 1 says to say a date as a person would (owner: "May 17th, 2026 rather than 2026-xx-xx").
+# 34: 2026-12-22 — its example is "May 17th", as the owner said it.
+CONTRACT_VERSION = 34
 MAX_TOKENS = 1800
 VARIANTS = ("claude-code", "codex", "desktop", "generic")
 
@@ -125,7 +127,11 @@ REMOTE_VARIANT = "remote"
 # 21: ruling 112 (2026-12-11) — the decisions line asks for none to be raised off its own topic.
 # 22: 2026-12-11 — a chat Cicada joins midway sends what came before, once (`earlier`).
 # 23: 2026-12-11 — a date the person must act by: offer a reminder once, where the connection holds `cicada_remind`.
-REMOTE_CONTRACT_VERSION = 23
+# 24: 2026-12-22 — the same clause on dates as the local item 1.
+# 25: 2026-12-22 — its example is "May 17th", as the owner said it.
+REMOTE_CONTRACT_VERSION = 25
+#: How an agent says a day to the person. The tools go on taking and returning `YYYY-MM-DD`.
+SAY_DATES = "Say dates as people do (\"May 17th\")."
 # The runtime replaces this with a freshly minted handle AFTER the cache read,
 # so one cached primer serves every conversation of a tool set.
 CONVERSATION_SLOT = "{{conversation}}"
@@ -190,9 +196,9 @@ def _remote_contract(tools: frozenset[str], reading: bool = False) -> str:
     ask = "A factual question: `cicada_ask`, no recall first." if "cicada_ask" in tools else ""
     if reads:
         items.append((ask + " " if ask else "Recall first: ") + ("Otherwise: " if ask else "") + ", ".join(reads)
-                     + ". State only what the tools returned.")
+                     + ". State only what the tools returned. " + SAY_DATES)
     elif ask:
-        items.append(ask + " State only what the tools returned.")
+        items.append(ask + " State only what the tools returned. " + SAY_DATES)
     if "cicada_check_nudges" in tools:
         answer = (
             "resolve one with `cicada_resolve_inbox(id, option_key)` only with the person's own choice "
@@ -383,12 +389,12 @@ _CONTRACT = (
     "## Contract\n"
     "1. A factual question: `cicada_ask`, no recall first. `cicada_recall(query)` at the start of a topic, "
     "`cicada_recall_detail(entity_id)` for a page, `cicada_sources(entity_id)` for an `ep_…` conversation, "
-    "`cicada_timeline(since)` for what changed recently. State only what the tools returned. Ask where a project "
-    "stands with `cicada_project(project)` and where the "
+    "`cicada_timeline(since)` for what changed. State only what the tools returned. " + SAY_DATES
+    + " Ask where a project stands with `cicada_project(project)` and where the "
     "work in this folder stopped with `cicada_continue()`. When useful, end a working reply with a brief `State:` "
     "(in flight / blocked / next); optional, not a handoff ritual. Unread conversations and notes are searched too "
     "(marked \"not yet read by Sleep\"); `cicada_pending(query)` lists what waits on a topic. Say so when an "
-    "answer rests on one: Sleep has not confirmed it.\n"
+    "answer rests on one.\n"
     "2. Questions come up naturally or not at all: after `cicada_recall`, `cicada_check_nudges(mode=\"ask\", "
     "topic=<their words this turn>, entity_ids=<recall ids>)` returns only questions on what they are discussing; "
     "ask one in your own words, as a person would, after their request, never as a banner. If their "
@@ -444,7 +450,7 @@ _SHORT_CONTRACT = (
     "## Contract (short form; details in each tool's description, full text from `cicada_handshake`)\n"
     "1. A factual question: `cicada_ask`, no recall first. A topic's start: `cicada_recall(query)`; also "
     "`cicada_recall_detail`, `cicada_sources`, `cicada_timeline`, `cicada_project`, `cicada_continue`, "
-    "`cicada_pending`. State only what the tools returned.\n"
+    "`cicada_pending`. State only what the tools returned. " + SAY_DATES + "\n"
     "2. Questions come up naturally or not at all: after a recall, `cicada_check_nudges(mode=\"ask\", topic, "
     "entity_ids)`; ask one as a person would, after their request. Already answered in their words: "
     "`cicada_resolve_inbox(id, quote)`. Never guess an answer.\n"
@@ -652,21 +658,20 @@ def _now_block(state: dict | None, bank: str, *, remote: bool = False, tz: str |
         return head + (f"\n{tz_line}" if tz_line else "")
     eng = state.get("engine") or {}
     slp = state.get("sleep") or {}
-    inb = state.get("inbox") or {}
     lines = [
         "## Now",
         f"- {where} · {state_dictionary.engine_phrase(eng)} · "
-        f"inbox: {inb.get('pending', 0)} pending · Sleep queue {slp.get('queue_depth', 0)} · "
+        f"Sleep queue {slp.get('queue_depth', 0)} · "
         f"last Sleep {slp.get('last_at') or 'never'} · as of {state.get('generated_at')}",
     ]
-    # Owner 2026-12-01: agents' open decisions, counted live at this read (`load_or_build` puts the count in the state
-    # and the cache key), so an agent of any provider knows something waits on the person. Owner 2026-12-11 (ruling 112):
-    # the line says where they wait and asks nobody to raise one; a chat about something else never ends in one.
-    n = int(state.get("decisions_open") or 0)
-    if n:
+    # Owner 2026-12-01: agents' open decisions, read live (`load_or_build` puts them in the state and the cache key), so
+    # an agent of any provider knows something waits on the person. Owner 2026-12-11 (ruling 112): the line says where
+    # they wait and asks nobody to raise one; a chat about something else never ends in one. Ruling 120: neither this
+    # note nor the line above says how many wait. A total is no reason to ask, and an agent read it out as one.
+    if int(state.get("decisions_open") or 0):
         listed = " (`cicada_check_nudges(mode=\"decisions\")`)" if decisions_tool else ""
-        lines.append(f"- {n} decision{'s' if n != 1 else ''} from agents wait{'s' if n == 1 else ''} on the "
-                     f"person in the app's inbox{listed}. Never bring one up unless they ask or are talking about it.")
+        lines.append(f"- Decisions agents left for the person wait in the app{listed}. "
+                     "Never bring one up unless they ask or are talking about it.")
     standing: list[str] = []
     if state.get("owner_id"):
         one = state.get("owner_one_liner") if personal else None
@@ -743,13 +748,15 @@ def _rules_mark(rules: list[dict]) -> str:
     return "from " + " and ".join(agent_name.possessive(n) for n in names) + " notes" if names else "written by them"
 
 
-def _short_day(day: str) -> str:
-    """"14 Oct", with the year when it is another one."""
+def _short_day(day: str, *, today: date | None = None) -> str:
+    """"Oct 14", with the year once it is a year ago. The primer is counted in letters: "14th" on each rule cost a rule,
+    and so would the year on each from every 1 January."""
     try:
         d = date.fromisoformat(day)
     except ValueError:
         return "no date"
-    return f"{d.day} {d:%b}" + ("" if d.year == date.today().year else f" {d.year}")
+    now = today or date.today()
+    return day_words.say(d, today=d if 0 <= (now - d).days < 365 else now, tight=True)
 
 
 def _preference(p: dict) -> str:
@@ -1082,7 +1089,8 @@ def load_or_build(
     rules_text = "\0".join(f"{r['rule']}\0{r['day']}\0{r.get('own')}" for r in (state or {}).get("rules") or [])
     reading_key += ":w" + hashlib.sha256(rules_text.encode("utf-8")).hexdigest()[:6]
     reading_key += ":" + hashlib.sha256(f"{eng.get('engine')}\0{eng.get('model')}".encode("utf-8")).hexdigest()[:6]
-    reading_key += f":d{(state or {}).get('decisions_open') or 0}"
+    # `q`, not the `d<count>` of before ruling 120: a primer cached with the counts in it is never served again.
+    reading_key += f":q{int(bool((state or {}).get('decisions_open')))}"
     if variant == REMOTE_VARIANT:
         if not tools:
             raise ValueError("the remote handshake needs the connection's tools")

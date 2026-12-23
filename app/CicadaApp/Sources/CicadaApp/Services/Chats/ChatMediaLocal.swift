@@ -31,7 +31,8 @@ extension WhatsAppReader {
                 FROM ZWAMESSAGE m JOIN ZWAMEDIAITEM i ON i.ZMESSAGE = m.Z_PK
                 WHERE m.ZCHATSESSION = ?1 ORDER BY m.Z_PK
                 """
-            return try db.query(sql, binds: [.int(chat.sessionPk)])
+            // Every session the chat is kept under (a phone id and a linked id).
+            return try chat.allSessions.flatMap { try db.query(sql, binds: [.int($0.pk)]) }
         }
         let root = containerFolder.resolvingSymlinksInPath().standardizedFileURL
         return rows.compactMap { row -> ChatMediaCandidate? in

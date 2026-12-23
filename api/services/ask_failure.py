@@ -25,7 +25,8 @@ ASK_WAIT_S = 600.0
 #: The closed set of codes on the wire (``failure``). ``unreadable`` is the one that is not an engine failure: the
 #: engine answered and the reply could not be read, twice; ``no_engine`` is told before a call is made.
 CODES = ("plan_window", "plan_weekly", "overage", "plan_limit", "key_limit", "rate_limited", "key_refused",
-         "signin_expired", "model_unknown", "engine_unavailable", "timeout", "offline", "no_engine", "unreadable")
+         "network_blocked", "signin_expired", "model_unknown", "engine_unavailable", "timeout", "offline", "no_engine",
+         "unreadable")
 
 UNREADABLE = "unreadable"
 NO_ENGINE = "no_engine"   # there is no engine to call at all (`engine_readiness`), told before any call
@@ -53,6 +54,8 @@ def classify(exc: BaseException) -> str | None:
     # class; the sentence it carries is never re-read for keywords.
     if isinstance(exc, engine_errors.EngineKeyRefused):
         return "key_refused"
+    if isinstance(exc, engine_errors.EngineBlocked):
+        return "network_blocked"
     if isinstance(exc, (engine_errors.EngineSignInExpired, engine_errors.EngineSignedOut)):
         return "signin_expired"
     cause = engine_cause.classify(exc)
@@ -62,7 +65,7 @@ def classify(exc: BaseException) -> str | None:
         return "timeout"
     if cause:
         return {"spending_limit": "key_limit", "auth": "key_refused", "model_not_found": "model_unknown",
-                "rate_limited": "rate_limited"}[cause]
+                "rate_limited": "rate_limited", "network_blocked": "network_blocked"}[cause]
     from api.services import sleep_drain
 
     # No sleep to blame and a route assumed: only a failure of the connection itself reads as the network's.
@@ -104,6 +107,8 @@ def sentence(code: str, resets_at: int | None = None) -> str:
         return "The provider is rate-limiting the API key. Ask again in a minute, or raise the key's rate limit."
     if code == "key_refused":
         return engine_cause.sentence("auth")
+    if code == "network_blocked":
+        return engine_cause.sentence("network_blocked")
     if code == "signin_expired":
         from api.services import anthropic_engine
 

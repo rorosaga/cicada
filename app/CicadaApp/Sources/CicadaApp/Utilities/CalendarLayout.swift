@@ -1,3 +1,4 @@
+import CicadaUI
 import Foundation
 
 struct CalendarCell: Hashable {
@@ -60,8 +61,8 @@ enum CalendarLayout {
             // is still considered rather than being swallowed by this one.
             seen = month
             if let last = out.last, i - last.0 < minLabelSpacing { continue }
-            let idx = Int(firstDay.date.dropFirst(5).prefix(2)) ?? 1
-            out.append((i, formatter.shortMonthSymbols[idx - 1]))
+            guard let day = formatter.date(from: firstDay.date) else { continue }
+            out.append((i, DayWords.string(day, template: "MMM", timeZone: formatter.timeZone)))
         }
         return out.map { (column: $0.0, label: $0.1) }
     }

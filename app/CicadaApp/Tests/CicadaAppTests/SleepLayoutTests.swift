@@ -75,7 +75,7 @@ final class SleepLayoutTests: XCTestCase {
         let narrow = ColumnLayout.plan(contentWidth: 1200 - 56, navWidth: 56, scale: 1, hasDetail: true, hasTrailing: false)
         XCTAssertEqual(narrow.listStyle, .triage)
         XCTAssertEqual(narrow.list, 280)
-        let reader = ColumnLayout.plan(contentWidth: 1200 - 208, navWidth: 208, scale: 1.4, hasDetail: false, hasTrailing: true)
+        let reader = ColumnLayout.plan(contentWidth: 1200 - ShellMetrics.sidebarWidth, navWidth: ShellMetrics.sidebarWidth, scale: 1.4, hasDetail: false, hasTrailing: true)
         let art = min(reader.list - 2 * reader.gutter, SleepLayout.artMaxWidth)
         XCTAssertLessThanOrEqual(CGFloat(RoomLattice.cols) * SleepLayout.artScale(columnWidth: art), max(art, 320))
     }

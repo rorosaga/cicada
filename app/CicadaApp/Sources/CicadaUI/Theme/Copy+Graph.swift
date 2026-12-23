@@ -63,7 +63,6 @@ extension Copy {
         public static let hiddenByDefault = "hidden by default"
         public static let keyBigger = "Bigger means more connected"
         public static let keyDashed = "Dashed means fading"
-        public static let keyPulse = "Amber ring: a question waits"
 
         // Find on the canvas (R-DG5)
         public static let findOnCanvas = "Find on the canvas"
@@ -180,8 +179,8 @@ extension Copy.Graph {
     public static let sourceRemoved = "Removed. Cicada won't suggest it again."
     public static let sourceSaveFailed = "That change wasn't saved. Try again."
     public static let sourceBackendDown = "Cicada can't reach its backend, so that change wasn't saved."
-    public static let openInInbox = "Open in Inbox"
-    public static let openInInboxHelp = "Open this question in your questions on Home"
+    public static let openInInbox = "Open in Not sure yet"
+    public static let openInInboxHelp = "Open this question with its answers"
 
     // Details
     public static let details = "Details"
@@ -263,7 +262,7 @@ extension Copy.Graph {
     public static let historyRelayed = "Relayed from a connected app"
     /// "From an unknown agent": an agent's change whose record does not name the agent (ruling 106).
     public static func historyFrom(_ agent: String) -> String { "From \(agent)" }
-    public static let historyFromInbox = "From the inbox"
+    public static let historyFromInbox = "From your answer"
     public static let historyInCicada = "In Cicada"
     public static let historyNoLineChanges = "No line changes"
     public static let historyLoading = "Reading this page's history…"
@@ -275,6 +274,7 @@ extension Copy.Graph {
     public static let placeOnMap = "Place on the map"
     public static let placeOnMapHelp = "Look this place up with your Mac's own maps and keep its position on the page"
     public static let placePrivate = "This looks like a private place, so it was not looked up."
+    public static let mapsOff = "Maps are off."
     public static let placeNotFound = "Your Mac's maps found no place by this name."
     public static let placeLooking = "Finding it on the map…"
     public static let openInMaps = "Open in Maps"
