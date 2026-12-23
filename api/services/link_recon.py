@@ -22,6 +22,7 @@ The rulings (R1-R9) are in
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import re
 from dataclasses import dataclass
@@ -274,7 +275,7 @@ async def run_recon(memory_path: Path, settings, report, *, limit=None, extract_
     today = today or date.today()
     cap = int(limit if limit is not None else getattr(settings, "link_recon_max_per_cycle", 40) or 40)
     batch = max(1, int(getattr(settings, "link_recon_batch_size", 8) or 8))
-    cards = scan_recon(memory_path, settings)
+    cards = await asyncio.to_thread(scan_recon, memory_path, settings)   # every saved page: off the event loop
     report.remaining_recon = max(0, len(cards) - cap)
     cards = cards[:cap]
     if not cards:
@@ -290,9 +291,10 @@ async def run_recon(memory_path: Path, settings, report, *, limit=None, extract_
     # Media pages are excluded from the match index: a link is never "about"
     # another link, and the Stage-2 fuzzy matcher would otherwise pair two
     # bookmarks with similar titles.
-    existing = entity_resolver.existing_by_name(
-        [e for e in _load_existing_entities(memory_path) if (e["frontmatter"] or {}).get("type") != "media"]
-    )
+    existing = entity_resolver.existing_by_name([
+        e for e in await asyncio.to_thread(_load_existing_entities, memory_path)   # every page: off the event loop
+        if (e["frontmatter"] or {}).get("type") != "media"
+    ])
     name_of = {e["id"]: str((e["frontmatter"] or {}).get("name") or e["id"]) for e in existing.values()}
     cache: dict = {}
     pending_written = 0
@@ -411,7 +413,7 @@ async def run_recon(memory_path: Path, settings, report, *, limit=None, extract_
         edges_file = memory_path / "graph_edges.yaml"
         before = edges_file.read_bytes() if edges_file.exists() else b""
         try:
-            regenerate_edges_from_claims(memory_path)
+            await asyncio.to_thread(regenerate_edges_from_claims, memory_path)   # as Stage 5.7 runs it
         except Exception as e:
             logger.warning(f"claim-edge regeneration after link recon failed: {type(e).__name__}: {e}")
         if edges_file.exists() and edges_file.read_bytes() != before:

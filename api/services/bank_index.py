@@ -583,9 +583,20 @@ _TURNS_MAX = 64
 
 
 def dir_stamp(memory_path: Path, subdir: str) -> tuple[int, int]:
-    """(file count, max mtime_ns) — a cheap change stamp, no parsing."""
-    current = _scan(Path(memory_path) / subdir)
-    return len(current), max((m for m, _ in current.values()), default=0)
+    """(file count, max mtime_ns) — a cheap change stamp, no parsing. Worked out once per listing: a caller that asks
+    per page inside one :func:`shared_scans` block pays for one walk and one pass over it, not one of each per page."""
+    directory = Path(memory_path) / subdir
+    current = _scan(directory)
+    hit = _DIR_STAMPS.get(str(directory))
+    if hit is not None and hit[0] is current:
+        return hit[1]
+    stamp = (len(current), max((m for m, _ in current.values()), default=0))
+    _DIR_STAMPS[str(directory)] = (current, stamp)
+    return stamp
+
+
+#: directory -> (the listing last stamped, its stamp), as :data:`_FINGERPRINTS`: a listing is never mutated once made.
+_DIR_STAMPS: dict[str, tuple[dict, tuple[int, int]]] = {}
 
 
 def fingerprint(entries) -> str:

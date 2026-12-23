@@ -31,7 +31,9 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.models.schemas import EpisodeCitations, EpisodeSpan, EpisodeText, SourceSpans
-from api.services import authorship, evidence, git_service, provenance, source_spans, sync_service, video_state
+from api.services import (
+    ask_sources, authorship, episode_ids, evidence, git_service, provenance, source_spans, sync_service, video_state,
+)
 
 router = APIRouter()
 
@@ -39,6 +41,12 @@ router = APIRouter()
 # side keeps the response bounded regardless of the episode's size.
 MAX_CONTEXT = 2000
 DEFAULT_CONTEXT = 240
+
+
+def _said_day(fm: dict, turn: dict | None, episode_id: str) -> str | None:
+    """The day Ask gives the same words (``ask_sources``): the turn's, else the conversation's, else its id's."""
+    said = episode_ids.local_day((turn or {}).get("ts") or fm.get("timestamp"))
+    return said.isoformat() if said is not None else ask_sources.episode_day(episode_id) or None
 
 
 @router.get("/episodes/{episode_id}/span", response_model=EpisodeSpan)
@@ -96,6 +104,7 @@ async def get_episode_span(
         turn_count=turn["of"] if turn else None,
         turn_ts=turn["ts"] if turn else None,
         turn_speaker=turn["speaker"] if turn else None,
+        day=_said_day(fm, turn, episode_id) if is_episode else None,
         **provenance.speaker_header(fm, is_episode),
         typed_by_agent=kind == "assistant" and isinstance(override, evidence.AgentTurns)
         and evidence.kind_for(episode_id, text, start, None, gaps) == "user",
