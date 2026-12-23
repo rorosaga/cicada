@@ -13,9 +13,10 @@ only the pages that changed since the last one; the stages still combine every p
 full read gives (proved on a copy of the owner's bank, byte for byte: ``docs/architecture/capture-and-sleep.md``).
 Whether a claim is current is asked again on every read (it depends on the day), as ``graph_builder`` does.
 
-A full read, which ignores what is kept and fills it again, runs for the first batch of every drain (:func:`full_read`,
-``sleep_cycle._run_batch``): any page whose content changed without its stamp moving is read afresh at least once a
-night. Kept across a restart in ``header_snapshot`` under a mark of the code that computes it. Process-local and
+A plain cycle reads every page afresh (:func:`full_read`, ``sleep_cycle._run_batch``). A drain does it once, at its end
+and on every way out (:func:`audit`, ``sleep_cycle._audit_edges_safely``, since 2026-12-22; its first batch before): each
+page answered from here is read again, and one that says something else (its content changed without its stamp moving)
+is counted, dropped, and the edges and hubs written again. Kept across a restart in ``header_snapshot`` under a mark of the code that computes it. Process-local and
 disposable (the derived-index rail): losing it costs one full read.
 """
 from __future__ import annotations
@@ -46,6 +47,8 @@ class PageTail(NamedTuple):
 #: refills it.
 _READS: dict[str, tuple[int, int, tuple | None, PageTail]] = {}
 _READS_MAX = 65536
+#: The pages answered from ``_READS`` since the last :func:`audit`.
+_SERVED: set[str] = set()
 _LOCK = threading.Lock()
 #: Set by :func:`full_read`: what the block has read afresh (page paths, and ``("bank", path)`` for a bank whose headers
 #: it re-read). A page is read afresh once a block, then served like any other read (the three stages share it).
@@ -107,6 +110,9 @@ def _read(entry) -> tuple[dict, PageTail] | None:
         with _LOCK:
             hit = _READS.get(path)
         if hit is not None and hit[0] == entry.mtime_ns and hit[1] == entry.size and hit[2] == ledger:
+            if fresh is None:
+                with _LOCK:
+                    _SERVED.add(path)
             return fm, hit[3]
     try:
         content = entry.path.read_text(encoding="utf-8")
@@ -134,6 +140,7 @@ def _read(entry) -> tuple[dict, PageTail] | None:
             if len(_READS) >= _READS_MAX:
                 _READS.clear()
             _READS[path] = (entry.mtime_ns, entry.size, ledger, tail)
+            _SERVED.discard(path)
     return fm, tail
 
 
@@ -150,9 +157,62 @@ def _tail_of(body: str) -> PageTail:
     return PageTail(tuple(extract_wikilinks(body)), _one_line_summary(body), facts)
 
 
+def owed(memory_path: Path) -> bool:
+    """Was any page of this bank answered from what is kept since the last :func:`audit`?"""
+    prefix = os.path.join(str(memory_path), "entities") + os.sep
+    with _LOCK:
+        return any(p.startswith(prefix) for p in _SERVED)
+
+
+def audit(memory_path: Path) -> tuple[int, int]:
+    """Read again every page answered from what is kept since the last audit, header and body: ``(pages read, pages that
+    say something else than what was kept)``. Those are forgotten, here and in ``bank_index``, so the next reader has
+    them as they are. A page whose stamp moved since is no difference: the next reader reads it anyway."""
+    memory_path = Path(memory_path)
+    prefix = os.path.join(str(memory_path), "entities") + os.sep
+    with _LOCK:
+        served = {p for p in _SERVED if p.startswith(prefix)}
+    checked, stale = 0, []
+    for entry in bank_index.files(memory_path, "entities"):
+        path = str(entry.path)
+        if path not in served:
+            continue
+        with _LOCK:
+            hit = _READS.get(path)
+        if hit is None or (hit[0], hit[1]) != (entry.mtime_ns, entry.size) or hit[2] != _ledger_stamp(path, entry.frontmatter):
+            continue
+        checked += 1
+        try:
+            content = entry.path.read_text(encoding="utf-8")
+            fm = markdown_parser.header_of(content, lean=True)[0]
+            same = fm == entry.frontmatter and _tail_of(markdown_parser.body_of(entry.path, content, fm)) == hit[3]
+        except Exception:  # noqa: BLE001 - no longer readable: not what was kept
+            same = False
+        if not same:
+            st = _stamp_of(entry.path)
+            if st == (entry.mtime_ns, entry.size):   # rewritten while it was read: the next reader sees that itself
+                stale.append(path)
+    with _LOCK:
+        for path in stale:
+            _READS.pop(path, None)
+        _SERVED.difference_update(served)
+    if stale:
+        bank_index.forget(memory_path, [f"entities/{os.path.basename(p)}" for p in stale])
+    return checked, len(stale)
+
+
+def _stamp_of(path: Path) -> tuple[int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
 def clear() -> None:
     with _LOCK:
         _READS.clear()
+        _SERVED.clear()
 
 
 def _reads_of(bank: str) -> dict:

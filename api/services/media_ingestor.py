@@ -3307,12 +3307,12 @@ def inject_media_edges(memory_path: Path, changes: list[dict]) -> int:
 
     new_edges: list[dict] = []
     named_by_save: dict[str, set[str] | None] = {}   # a save's episode -> the pages its own text states in full
-    for filepath in entities_dir.glob("media-*.md"):
-        parsed = markdown_parser.parse(filepath)
-        fm = parsed.frontmatter or {}
-        if fm.get("type") != "media":
+    # Each page's header once per version of it (`bank_index`), never ~10,000 parses a batch.
+    for page in bank_index.files(memory_path, "entities"):
+        fm = page.frontmatter or {}
+        if fm.get("type") != "media" or not page.stem.startswith("media-"):
             continue
-        media_id = filepath.stem
+        media_id = page.stem
         for ep in fm.get("source_episodes") or []:
             targets = episode_to_entities.get(ep, set())
             if not targets:

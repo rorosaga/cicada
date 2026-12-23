@@ -40,6 +40,8 @@ class SleepState:
     #: What the run's full pass found that its batches had taken as unchanged (`_audit_touched_safely`): 0, or a miss.
     #: ``None`` when the pass had nothing to check.
     touched_differences: int | None = None
+    #: The same for the pages its edges and hubs were drawn from (`_audit_edges_safely`).
+    edge_differences: int | None = None
     # Structured progress metrics for the Sleep dashboard. ``stage`` is the
     # index of the *completed* stage (0 = not started, 5 = all done). Counters
     # are populated at each stage boundary and ticked live into ``/sleep/status``
@@ -2939,6 +2941,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
             if window_refused or not await _open_window(memory_path):
                 logger.warning("Sleep's engine-free tail skipped: a write admitted before it still held the bank")
             else:
+                await _audit_edges_safely(memory_path, settings, committed=outcome.committed)
                 await _run_engine_independent_tail(
                     memory_path, settings, outcome, user_triggered=user_triggered,
                     # Only a drain stopped at the plan's limit passes this; the call
@@ -3111,11 +3114,11 @@ async def _run_batch(
     try:
         # One batch's page reads are served from a stat-checked cache (2026-10-16 perf): freed when the batch ends,
         # dropped on every write and on every admitted writer's release (`markdown_parser.page_cache`).
-        # The tail (5.5-5.7) reads each page once per version of it, across batches (`tail_reads`); the first batch of a
-        # drain, and a plain cycle, read every page afresh: a page changed with no stamp moving is read once a night.
-        # Stage 5.56's claim load does the same (`claim_reads`), on the same batches.
+        # The tail (5.5-5.7) reads each page once per version of it, across batches (`tail_reads`); a plain cycle reads every
+        # page afresh, a drain once at its end (`_audit_edges_safely`): a page changed with no stamp moving is read once a
+        # night. Stage 5.56's claim load does the same (`claim_reads`), on a drain's first batch.
         first = batch is None or batch.index <= 1
-        full = tail_reads.full_read() if first else contextlib.nullcontext()
+        full = tail_reads.full_read() if batch is None else contextlib.nullcontext()
         full_claims = claim_reads.full_read() if first else contextlib.nullcontext()
         with agent_engine.use_scope(f"sleep:{batch_cycle_id}"), markdown_parser.page_cache(memory_path), full, \
                 full_claims:
@@ -3822,6 +3825,45 @@ def _settle_run_record(ds: "sleep_drain.DrainState", memory_path: Path,
         sleep_paused.save(memory_path, rec)
     except Exception as e:  # noqa: BLE001 - bookkeeping must not fail a run
         logger.warning(f"paused record not written: {type(e).__name__}: {e}")
+
+
+async def _audit_edges_safely(memory_path: Path, settings: Settings, *, committed: bool) -> None:
+    """The full pass over the pages the run's edges and hubs were drawn from (`tail_reads.audit`), on every way out of a
+    run and before the tail's own commits. A page that said something else than what was kept is counted, and the edges
+    and hubs are written again from the pages as they are, in a commit of their own (left on the tree, for the next run's
+    commit, when this run stopped halfway through a batch's writes). 0 unless a page changed behind its stamp."""
+    from api.services import tail_reads
+
+    _state.edge_differences = None
+    if not tail_reads.owed(memory_path):
+        return
+    try:
+        checked, differences = await asyncio.to_thread(tail_reads.audit, memory_path)
+        _state.edge_differences = differences
+        (logger.warning if differences else logger.info)(
+            f"Full pass: {differences} difference(s) in {checked} page(s) the edges and hubs took as unchanged")
+        if not differences:
+            return
+        clean = committed or not _state.write_started or await _tree_is_clean(memory_path)
+        await asyncio.to_thread(_redraw_edges, memory_path, settings)
+        if clean and (memory_path / ".git").exists():
+            changed = [p for p in await _dirty_paths(memory_path)
+                       if p in ("graph_edges.yaml", "_index.md") or p.startswith("hubs/")]
+            message = git_service.build_commit_message(f"Edges redrawn {date.today()}", [], authors=["cicada"])
+            async with _lock:
+                await asyncio.to_thread(git_service.commit_paths_sync, memory_path, message, changed)
+    except Exception as e:  # noqa: BLE001 - the next run draws them again
+        logger.warning(f"Full pass over the edges skipped: {type(e).__name__}")
+
+
+def _redraw_edges(memory_path: Path, settings: Settings) -> None:
+    from api.services.graph_builder import regenerate_edges_from_claims
+    from api.services.hub_builder import regenerate_hubs_and_index
+    from api.services.wikilink_resolver import materialize_wikilink_edges
+
+    materialize_wikilink_edges(memory_path, None, settings)
+    regenerate_edges_from_claims(memory_path)
+    regenerate_hubs_and_index(memory_path, settings)
 
 
 async def _audit_touched_safely(memory_path: Path) -> None:
