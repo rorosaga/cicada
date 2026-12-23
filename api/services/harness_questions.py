@@ -294,7 +294,7 @@ def candidates(memory_path: Path, *, today: date | None = None) -> list[tuple[Pa
         kind = str(fm.get("kind") or "")
         if kind not in KINDS or inbox_tend._blocked(fm, today.isoformat()) or str(fm.get("asks") or "") in _SKIP_ASKS:
             continue
-        if kind == "merge_suggestion" and str(fm.get("detected") or "") == "same_name_doubt":
+        if kind == "merge_suggestion" and str(fm.get("detected") or "") in ("same_name_doubt", "two_names"):
             continue
         rows.append((path, fm))
     if len(rows) > 1:

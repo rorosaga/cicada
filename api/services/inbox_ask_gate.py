@@ -71,6 +71,11 @@ def with_page_names(memory_path, fm: dict) -> dict:
         return fm
     entry = bank_index.file(Path(memory_path), "entities", f"{entity_id}.md")
     aliases = [str(a) for a in ((entry.frontmatter or {}).get("aliases") or [])] if entry is not None else []
+    if str(fm.get("detected") or "") == "two_names":
+        # G209 (2026-12-22): a question about two names comes up when either is said.
+        other = bank_index.file(Path(memory_path), "entities", f"{fm.get('merge_target_hint') or ''}.md")
+        if other is not None:
+            aliases += [str(n) for n in ((other.frontmatter or {}).get("name"), *((other.frontmatter or {}).get("aliases") or [])) if n]
     return {**fm, "aliases": [*(fm.get("aliases") or []), *aliases]} if aliases else fm
 
 

@@ -1294,6 +1294,25 @@ async def _typo_join_safely(memory_path: Path, settings: Settings, *, user_trigg
                     + (f", skipped {report.skipped}" if report.skipped else ""))
 
 
+async def _two_names_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
+    """G209 (2026-12-22, `two_names`): the names that changed tonight, looked at for another name of the same person or
+    thing: joined when the record shows it (one undoable settle), held in doubt when it does not. Counts only. Never raises."""
+    from api.services import two_names
+
+    if not (memory_path / ".git").exists():
+        return
+    try:
+        report = await two_names.run_tail(memory_path, settings, user_triggered=user_triggered)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"Two names failed: {type(exc).__name__}")
+        return
+    _count_question_settled(report.joined + report.apart)
+    if report.looked or report.skipped:
+        logger.info(f"Two names: {report.looked} looked at, {report.held} new in doubt, {report.read} read, "
+                    f"{report.joined} joined, {report.apart} two, {report.asked} asked, {report.calls} call(s)"
+                    + (f", skipped {report.skipped}" if report.skipped else ""))
+
+
 async def _question_revisit_safely(memory_path: Path, settings: Settings, *, user_triggered: bool) -> None:
     """Ruling 82 (2026-11-24, `question_revisit`): the open questions the lanes above left are read again by the engine's
     main model against the whole record, a fixed few per run in the inbox's order; two people the record shows are one
@@ -2367,6 +2386,8 @@ async def _run_engine_independent_tail(
                 await _full_name_join_safely(memory_path, settings, user_triggered=user_triggered)
                 # Ruling 74c (2026-11-24): a name that is plainly one person's page written two ways.
                 await _typo_join_safely(memory_path, settings, user_triggered=user_triggered)
+                # G209 (2026-12-22): two different names that may be one person or thing, among what changed tonight.
+                await _two_names_safely(memory_path, settings, user_triggered=user_triggered)
                 # Ruling 82 (2026-11-24): what those lanes left open, read again by the main model against the whole record.
                 await _question_revisit_safely(memory_path, settings, user_triggered=user_triggered)
                 # G148 (2026-11-25): a fact said about a part of a page, held under a label nobody said, lands on that page.

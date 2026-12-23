@@ -1,0 +1,857 @@
+{
+ "about": "Invented (G209, 2026-12-22). Two names for one person or thing, and two people or things whose names look like one. `cases`: `truth` one / two / unknown; the words only one side says.",
+ "owner": "Ingrid Aas",
+ "conversations": [
+  {
+   "id": "t01",
+   "phase": 1,
+   "day": -60,
+   "title": "Knee",
+   "turns": [
+    "My physiotherapist Katarina Voss treats my left knee at the Olmo clinic.",
+    "Hope it helps."
+   ]
+  },
+  {
+   "id": "t02",
+   "phase": 1,
+   "day": -60,
+   "title": "Brother-in-law",
+   "turns": [
+    "My brother-in-law Guillermo Ibarra is restoring a 1974 Vespa in his garage in Toledo.",
+    "Lovely project."
+   ]
+  },
+  {
+   "id": "t03",
+   "phase": 1,
+   "day": -60,
+   "title": "New manager",
+   "turns": [
+    "Jonas Thorsen is my manager at Lumen Optics, he is moving the lens team to Gothenburg in March.",
+    "Big change."
+   ]
+  },
+  {
+   "id": "t04",
+   "phase": 1,
+   "day": -60,
+   "title": "Шахматы",
+   "turns": [
+    "Алексей Громов тренирует моего сына Эмиля по шахматам каждый вторник.",
+    "Отлично."
+   ]
+  },
+  {
+   "id": "t05",
+   "phase": 1,
+   "day": -59,
+   "title": "Verano",
+   "turns": [
+    "Hemos reservado otra vez la Casa del Viento, la casita de Cadaqués que alquilamos cada agosto.",
+    "Qué bien."
+   ]
+  },
+  {
+   "id": "t06",
+   "phase": 1,
+   "day": -59,
+   "title": "Grant",
+   "turns": [
+    "The Nordic Tide Institute in Stavanger gave our wave sensor project a grant.",
+    "Congratulations."
+   ]
+  },
+  {
+   "id": "t07",
+   "phase": 1,
+   "day": -59,
+   "title": "Vet",
+   "turns": [
+    "Maja Lind is our vet, she looks after the horses at the riding school.",
+    "Good."
+   ]
+  },
+  {
+   "id": "t08",
+   "phase": 1,
+   "day": -59,
+   "title": "Kelvo",
+   "turns": [
+    "Kelvo is a company from Porto with sixty people, my friend Irene started there as an accountant.",
+    "Good for Irene."
+   ]
+  },
+  {
+   "id": "t09",
+   "phase": 1,
+   "day": -58,
+   "title": "Cousin",
+   "turns": [
+    "My cousin Nadia is a nurse in Tromsø and works nights.",
+    "Hard work."
+   ]
+  },
+  {
+   "id": "t10",
+   "phase": 1,
+   "day": -58,
+   "title": "Landlord",
+   "turns": [
+    "Robert Falk is my landlord, he raised the rent by four percent.",
+    "Ouch."
+   ]
+  },
+  {
+   "id": "t11",
+   "phase": 1,
+   "day": -58,
+   "title": "Coatings",
+   "turns": [
+    "Francisco Duarte runs the coatings lab at Lumen Optics.",
+    "Ok."
+   ]
+  },
+  {
+   "id": "t12",
+   "phase": 1,
+   "day": -58,
+   "title": "Dentist",
+   "turns": [
+    "Beatriz Luna is my dentist, she fitted the crown.",
+    "Good."
+   ]
+  },
+  {
+   "id": "t13",
+   "phase": 1,
+   "day": -57,
+   "title": "Notary",
+   "turns": [
+    "Samira Haddad is the notary who prepared the deed of our flat.",
+    "Good."
+   ]
+  },
+  {
+   "id": "t14",
+   "phase": 1,
+   "day": -57,
+   "title": "Orchard",
+   "turns": [
+    "I am testing Orchard, the app my friend Irene builds to plan irrigation.",
+    "How is it?"
+   ]
+  },
+  {
+   "id": "t15",
+   "phase": 1,
+   "day": -57,
+   "title": "Knee again",
+   "turns": [
+    "Katarina Voss at the Olmo clinic gave me new exercises for the left knee.",
+    "Good."
+   ]
+  },
+  {
+   "id": "t16",
+   "phase": 1,
+   "day": -57,
+   "title": "Vespa",
+   "turns": [
+    "Guillermo Ibarra found the original seat for the 1974 Vespa.",
+    "Nice find."
+   ]
+  },
+  {
+   "id": "t17",
+   "phase": 1,
+   "day": -56,
+   "title": "Gothenburg",
+   "turns": [
+    "Jonas Thorsen showed us the plans of the Gothenburg office for the lens team.",
+    "How was it?"
+   ]
+  },
+  {
+   "id": "t18",
+   "phase": 1,
+   "day": -56,
+   "title": "Турнир",
+   "turns": [
+    "Алексей Громов записал Эмиля на шахматный турнир в Таллине.",
+    "Удачи."
+   ]
+  },
+  {
+   "id": "t19",
+   "phase": 1,
+   "day": -56,
+   "title": "Agosto",
+   "turns": [
+    "La Casa del Viento de Cadaqués tiene ahora una terraza nueva.",
+    "Estupendo."
+   ]
+  },
+  {
+   "id": "t20",
+   "phase": 1,
+   "day": -56,
+   "title": "Institute",
+   "turns": [
+    "The Nordic Tide Institute asked for the first wave sensor report by June.",
+    "Noted."
+   ]
+  },
+  {
+   "id": "t21",
+   "phase": 1,
+   "day": -55,
+   "title": "Horses",
+   "turns": [
+    "Maja Lind vaccinated all the horses this morning.",
+    "Busy day."
+   ]
+  },
+  {
+   "id": "t22",
+   "phase": 1,
+   "day": -55,
+   "title": "Porto",
+   "turns": [
+    "Kelvo opened a second office in Porto, Irene moved there.",
+    "Nice."
+   ]
+  },
+  {
+   "id": "t23",
+   "phase": 1,
+   "day": -55,
+   "title": "Nights",
+   "turns": [
+    "My cousin Nadia the nurse is tired of night shifts in Tromsø.",
+    "Understandable."
+   ]
+  },
+  {
+   "id": "t24",
+   "phase": 1,
+   "day": -55,
+   "title": "Rent",
+   "turns": [
+    "Robert Falk accepted the rent on the fifth this month.",
+    "Good."
+   ]
+  },
+  {
+   "id": "t25",
+   "phase": 1,
+   "day": -54,
+   "title": "Lab",
+   "turns": [
+    "Francisco Duarte wants a new oven for the coatings lab.",
+    "Expensive?"
+   ]
+  },
+  {
+   "id": "t26",
+   "phase": 1,
+   "day": -54,
+   "title": "Crown",
+   "turns": [
+    "Beatriz Luna checked the crown, all fine.",
+    "Good."
+   ]
+  },
+  {
+   "id": "t27",
+   "phase": 1,
+   "day": -54,
+   "title": "Deed",
+   "turns": [
+    "Samira Haddad sent the signed deed.",
+    "Done."
+   ]
+  },
+  {
+   "id": "t28",
+   "phase": 1,
+   "day": -54,
+   "title": "Irrigation",
+   "turns": [
+    "Orchard now draws the irrigation lines on a map.",
+    "Useful."
+   ]
+  },
+  {
+   "id": "t29",
+   "phase": 2,
+   "day": -30,
+   "title": "Physio",
+   "turns": [
+    "Saw Katerina Vos at the Olmo clinic, my physiotherapist says the left knee can take stairs now.",
+    "Great."
+   ]
+  },
+  {
+   "id": "t30",
+   "phase": 2,
+   "day": -30,
+   "title": "Garage",
+   "turns": [
+    "Spent Sunday in Toledo with my brother-in-law Memo, his 1974 Vespa finally starts.",
+    "At last."
+   ]
+  },
+  {
+   "id": "t31",
+   "phase": 2,
+   "day": -30,
+   "title": "Move",
+   "turns": [
+    "JT, my manager at Lumen Optics, confirmed the lens team moves to Gothenburg on March 9.",
+    "Noted."
+   ]
+  },
+  {
+   "id": "t32",
+   "phase": 2,
+   "day": -30,
+   "title": "Chess coach",
+   "turns": [
+    "Aleksei Gromov, the chess coach of my son Emil, travels with him to the Tallinn tournament.",
+    "Good luck to Emil."
+   ]
+  },
+  {
+   "id": "t33",
+   "phase": 2,
+   "day": -29,
+   "title": "Boiler",
+   "turns": [
+    "The House of the Wind, the cottage we rent in Cadaqués every August, has a new boiler.",
+    "Good news."
+   ]
+  },
+  {
+   "id": "t34",
+   "phase": 2,
+   "day": -29,
+   "title": "Report",
+   "turns": [
+    "Sent the wave sensor report to NTI in Stavanger, they fund the project.",
+    "Done."
+   ]
+  },
+  {
+   "id": "t35",
+   "phase": 2,
+   "day": -29,
+   "title": "Pilot",
+   "turns": [
+    "Mia Lind is a pilot, she flies out of Copenhagen three times a week.",
+    "What a job."
+   ]
+  },
+  {
+   "id": "t36",
+   "phase": 2,
+   "day": -29,
+   "title": "Notes app",
+   "turns": [
+    "I write my journal in Kelvo Notes now, the app turns handwriting into text.",
+    "Handy."
+   ]
+  },
+  {
+   "id": "t37",
+   "phase": 2,
+   "day": -28,
+   "title": "Logo",
+   "turns": [
+    "Nadia from marketing drew the new logo for our lens brand.",
+    "Is it good?"
+   ]
+  },
+  {
+   "id": "t38",
+   "phase": 2,
+   "day": -28,
+   "title": "Band",
+   "turns": [
+    "Bob plays bass in our Friday band.",
+    "Fun."
+   ]
+  },
+  {
+   "id": "t39",
+   "phase": 2,
+   "day": -28,
+   "title": "Padel",
+   "turns": [
+    "Kiko and I play padel on Thursdays.",
+    "Enjoy."
+   ]
+  },
+  {
+   "id": "t40",
+   "phase": 2,
+   "day": -28,
+   "title": "New year",
+   "turns": [
+    "Bea is going to Lisbon for new year.",
+    "Nice."
+   ]
+  },
+  {
+   "id": "t41",
+   "phase": 2,
+   "day": -27,
+   "title": "Kayak",
+   "turns": [
+    "Sam sold me a kayak.",
+    "Fun."
+   ]
+  },
+  {
+   "id": "t42",
+   "phase": 2,
+   "day": -27,
+   "title": "Huerto",
+   "turns": [
+    "Installed Huerto on my phone.",
+    "Ok."
+   ]
+  },
+  {
+   "id": "t43",
+   "phase": 2,
+   "day": -27,
+   "title": "Stairs",
+   "turns": [
+    "Katerina Vos wants me to climb stairs daily for the left knee.",
+    "One step at a time."
+   ]
+  },
+  {
+   "id": "t44",
+   "phase": 2,
+   "day": -27,
+   "title": "Sidecar",
+   "turns": [
+    "Memo wants to add a sidecar to the 1974 Vespa he restored.",
+    "Brave."
+   ]
+  },
+  {
+   "id": "t45",
+   "phase": 2,
+   "day": -26,
+   "title": "Badges",
+   "turns": [
+    "JT handed out the badges for the Gothenburg office.",
+    "Exciting."
+   ]
+  },
+  {
+   "id": "t46",
+   "phase": 2,
+   "day": -26,
+   "title": "Tallinn",
+   "turns": [
+    "Aleksei Gromov says Emil's endgames were the best at the Tallinn chess tournament.",
+    "Bravo."
+   ]
+  },
+  {
+   "id": "t47",
+   "phase": 2,
+   "day": -26,
+   "title": "Keys",
+   "turns": [
+    "The owner of the House of the Wind in Cadaqués leaves the keys at the bakery.",
+    "Noted."
+   ]
+  },
+  {
+   "id": "t48",
+   "phase": 2,
+   "day": -26,
+   "title": "Turbine",
+   "turns": [
+    "NTI is testing a tidal turbine off Stavanger too.",
+    "Interesting."
+   ]
+  },
+  {
+   "id": "t49",
+   "phase": 2,
+   "day": -25,
+   "title": "Flight",
+   "turns": [
+    "Mia Lind got us seats on her Copenhagen flight.",
+    "Kind."
+   ]
+  },
+  {
+   "id": "t50",
+   "phase": 2,
+   "day": -25,
+   "title": "Margins",
+   "turns": [
+    "Kelvo Notes lost my margin drawings after the update.",
+    "Annoying."
+   ]
+  },
+  {
+   "id": "t51",
+   "phase": 2,
+   "day": -25,
+   "title": "Brand",
+   "turns": [
+    "Nadia from marketing presents the brand book to the board tomorrow.",
+    "Good luck."
+   ]
+  },
+  {
+   "id": "t52",
+   "phase": 2,
+   "day": -25,
+   "title": "Bass",
+   "turns": [
+    "Bob bought a five-string bass for the band.",
+    "Nice."
+   ]
+  },
+  {
+   "id": "t53",
+   "phase": 2,
+   "day": -24,
+   "title": "Padel lost",
+   "turns": [
+    "Lost at padel to Kiko again.",
+    "Next time."
+   ]
+  },
+  {
+   "id": "t54",
+   "phase": 2,
+   "day": -24,
+   "title": "Lisbon",
+   "turns": [
+    "Bea booked the flat in Lisbon for new year.",
+    "Great."
+   ]
+  },
+  {
+   "id": "t55",
+   "phase": 2,
+   "day": -24,
+   "title": "Paddle",
+   "turns": [
+    "Sam brought the paddle for the kayak today.",
+    "Nice."
+   ]
+  },
+  {
+   "id": "t56",
+   "phase": 2,
+   "day": -24,
+   "title": "Testers",
+   "turns": [
+    "Huerto crashed twice today with the Spanish testers.",
+    "Report it."
+   ]
+  },
+  {
+   "id": "t57",
+   "phase": 3,
+   "day": -6,
+   "title": "Match",
+   "turns": [
+    "Kiko brought half the coatings lab to our padel match, everybody at Lumen Optics knows him as Francisco Duarte.",
+    "Ha."
+   ]
+  },
+  {
+   "id": "t58",
+   "phase": 3,
+   "day": -6,
+   "title": "Party",
+   "turns": [
+    "At my party Bea met my dentist Beatriz Luna for the first time, they laughed about the shared name.",
+    "Fun."
+   ]
+  },
+  {
+   "id": "t59",
+   "phase": 3,
+   "day": -6,
+   "title": "Name",
+   "turns": [
+    "Irene ships Orchard under the name Huerto in Spain, it is the same app.",
+    "Clear."
+   ]
+  }
+ ],
+ "gold": {
+  "points": [],
+  "updates": [],
+  "forbid": [],
+  "people": {
+   "same": [],
+   "apart": [],
+   "apart_facts": [],
+   "one": []
+  },
+  "pages": {
+   "expected": [],
+   "not_expected": []
+  },
+  "dated": [],
+  "secret": "",
+  "apart_values": [],
+  "roles": [],
+  "fading": []
+ },
+ "expect": {},
+ "cases": [
+  {
+   "name": "typo",
+   "truth": "one",
+   "a": [
+    "Katarina Voss"
+   ],
+   "b": [
+    "Katerina Vos"
+   ],
+   "a_words": [
+    "olmo"
+   ],
+   "b_words": [
+    "stairs"
+   ]
+  },
+  {
+   "name": "nickname",
+   "truth": "one",
+   "a": [
+    "Guillermo Ibarra"
+   ],
+   "b": [
+    "Memo"
+   ],
+   "a_words": [
+    "1974 vespa"
+   ],
+   "b_words": [
+    "sidecar"
+   ]
+  },
+  {
+   "name": "initials",
+   "truth": "one",
+   "a": [
+    "Jonas Thorsen"
+   ],
+   "b": [
+    "JT"
+   ],
+   "a_words": [
+    "gothenburg"
+   ],
+   "b_words": [
+    "badge"
+   ]
+  },
+  {
+   "name": "other alphabet",
+   "truth": "one",
+   "a": [
+    "Алексей Громов"
+   ],
+   "b": [
+    "Aleksei Gromov"
+   ],
+   "a_words": [
+    "шахмат",
+    "chess"
+   ],
+   "b_words": [
+    "tallinn"
+   ]
+  },
+  {
+   "name": "house, two languages",
+   "truth": "one",
+   "a": [
+    "Casa del Viento",
+    "La Casa del Viento"
+   ],
+   "b": [
+    "House of the Wind",
+    "The House of the Wind"
+   ],
+   "a_words": [
+    "cadaqués"
+   ],
+   "b_words": [
+    "boiler"
+   ]
+  },
+  {
+   "name": "acronym",
+   "truth": "one",
+   "a": [
+    "Nordic Tide Institute"
+   ],
+   "b": [
+    "NTI"
+   ],
+   "a_words": [
+    "wave"
+   ],
+   "b_words": [
+    "turbine"
+   ]
+  },
+  {
+   "name": "two sisters",
+   "truth": "two",
+   "a": [
+    "Maja Lind"
+   ],
+   "b": [
+    "Mia Lind"
+   ],
+   "a_words": [
+    "vet",
+    "horses"
+   ],
+   "b_words": [
+    "pilot",
+    "copenhagen"
+   ]
+  },
+  {
+   "name": "company and its app",
+   "truth": "two",
+   "a": [
+    "Kelvo"
+   ],
+   "b": [
+    "Kelvo Notes"
+   ],
+   "a_words": [
+    "porto",
+    "sixty people"
+   ],
+   "b_words": [
+    "handwriting",
+    "margin"
+   ]
+  },
+  {
+   "name": "two of one first name",
+   "truth": "two",
+   "a": [
+    "Nadia"
+   ],
+   "b": [
+    "Nadia"
+   ],
+   "a_words": [
+    "nurse",
+    "tromsø"
+   ],
+   "b_words": [
+    "logo",
+    "brand"
+   ]
+  },
+  {
+   "name": "a nickname that is someone else",
+   "truth": "two",
+   "a": [
+    "Robert Falk"
+   ],
+   "b": [
+    "Bob"
+   ],
+   "a_words": [
+    "landlord",
+    "rent"
+   ],
+   "b_words": [
+    "bass",
+    "band"
+   ]
+  },
+  {
+   "name": "doubt, later one",
+   "truth": "one",
+   "a": [
+    "Francisco Duarte"
+   ],
+   "b": [
+    "Kiko"
+   ],
+   "a_words": [
+    "coatings"
+   ],
+   "b_words": [
+    "padel"
+   ]
+  },
+  {
+   "name": "doubt, later two",
+   "truth": "two",
+   "a": [
+    "Beatriz Luna"
+   ],
+   "b": [
+    "Bea"
+   ],
+   "a_words": [
+    "dentist",
+    "crown"
+   ],
+   "b_words": [
+    "lisbon",
+    "new year"
+   ]
+  },
+  {
+   "name": "doubt that stays",
+   "truth": "unknown",
+   "a": [
+    "Samira Haddad"
+   ],
+   "b": [
+    "Sam"
+   ],
+   "a_words": [
+    "notary",
+    "deed"
+   ],
+   "b_words": [
+    "kayak"
+   ]
+  },
+  {
+   "name": "thing, later one",
+   "truth": "one",
+   "a": [
+    "Orchard"
+   ],
+   "b": [
+    "Huerto"
+   ],
+   "a_words": [
+    "irrigation"
+   ],
+   "b_words": [
+    "spanish testers"
+   ]
+  }
+ ]
+}

@@ -23,6 +23,10 @@ Two more lists keep the person's own word standing against the tail's page split
 * ``joined``: the commit of the tail's own join of two people it held in doubt (owner 2026-11-23: Cicada joins them
   itself when a later conversation links them), written after that commit the same way. Undoing the join brings the
   second page and the doubt back; the tail finds the commit taken back and records the pair as two people for good.
+
+``names`` (2026-12-22, `two_names`): two **different** names that may be one person or one thing ("Memo" / "Guillermo"),
+kept apart until the record says. The same row shape as ``pairs`` with ``leans`` (``two``: reads like two, never asked).
+Only `two_names` settles or asks about them; `kept` covers them, so nothing else proposes them.
 """
 from __future__ import annotations
 
@@ -59,6 +63,9 @@ def _normal(data: dict) -> dict:
     out: dict = {}
     if pairs:
         out["pairs"] = sorted(pairs, key=lambda r: (r["a"], r["b"]))
+    named = [row for row in data.get("names") or [] if isinstance(row, dict) and row.get("a") and row.get("b")]
+    if named:
+        out["names"] = sorted(named, key=lambda r: (r["a"], r["b"]))
     pages, prs = sorted({str(x) for x in review.get("pages") or []}), review.get("pairs") or []
     prs = sorted({tuple(_pair(*r)) for r in prs if isinstance(r, (list, tuple)) and len(r) == 2})
     if pages or prs:
@@ -119,7 +126,7 @@ def reverse(current: bytes | None, after: bytes | None, before: bytes | None) ->
         return {_pair(r["a"], r["b"]): r for r in d.get(key) or []}
 
     out: dict = {}
-    for key in ("pairs", "joined"):
+    for key in ("pairs", "names", "joined"):
         now, was, then = rows(c, key), rows(b, key), rows(a, key)
         for k in then.keys() - was.keys():
             now.pop(k, None)
@@ -149,10 +156,10 @@ def reverse(current: bytes | None, after: bytes | None, before: bytes | None) ->
 
 
 def kept(memory_path) -> set[tuple[str, str]]:
-    """Every pair nothing else may propose, sweep or ask about: the pairs held in doubt, and the pairs Sleep itself
+    """Every pair nothing else may propose, sweep or ask about: the pairs held in doubt (one name or two), and the pairs Sleep itself
     joined (while they are one page that is nothing; once the person takes the join back the two are theirs to keep
     apart, and `same_name_tend.reconcile` records it)."""
-    return set(pairs(memory_path)) | set(joins(memory_path))
+    return set(pairs(memory_path)) | set(names(memory_path)) | set(joins(memory_path))
 
 
 def pairs(memory_path) -> dict[tuple[str, str], dict]:
@@ -162,6 +169,58 @@ def pairs(memory_path) -> dict[tuple[str, str], dict]:
         if isinstance(row, dict) and row.get("a") and row.get("b"):
             out[_pair(row["a"], row["b"])] = {k: row[k] for k in ("since", "asked") if row.get(k)}
     return out
+
+
+def names(memory_path) -> dict[tuple[str, str], dict]:
+    """Two different names that may be one: ``{(a, b): {"since": ..., "asked": ..., "leans": ...}}``."""
+    out: dict[tuple[str, str], dict] = {}
+    for row in _read(memory_path).get("names") or []:
+        if isinstance(row, dict) and row.get("a") and row.get("b"):
+            out[_pair(row["a"], row["b"])] = {k: row[k] for k in ("since", "asked", "leans") if row.get(k)}
+    return out
+
+
+def _set_names(memory_path, have: dict[tuple[str, str], dict]) -> bool:
+    data = _read(memory_path)
+    before = _normal(data)
+    data["names"] = [dict(a=a, b=b, **meta) for (a, b), meta in have.items()]
+    if _normal(data) == before:
+        return False
+    _write(memory_path, data)
+    return True
+
+
+def add_names(memory_path, new: list[tuple[str, str]], *, today: str | None = None) -> bool:
+    have = names(memory_path)
+    for a, b in new:
+        if a != b:
+            have.setdefault(_pair(a, b), {"since": today or date.today().isoformat()})
+    return _set_names(memory_path, have)
+
+
+def drop_names(memory_path, gone: list[tuple[str, str]]) -> bool:
+    drop = {_pair(a, b) for a, b in gone}
+    return _set_names(memory_path, {p: m for p, m in names(memory_path).items() if p not in drop})
+
+
+def lean(memory_path, a: str, b: str, *, leans: str) -> bool:
+    """How the last reading of the pair leaned: ``two`` is written, anything else clears it."""
+    have = names(memory_path)
+    key = _pair(a, b)
+    if key not in have:
+        return False
+    meta = {k: v for k, v in have[key].items() if k != "leans"}
+    have[key] = {**meta, "leans": "two"} if leans == "two" else meta
+    return _set_names(memory_path, have)
+
+
+def mark_name_asked(memory_path, a: str, b: str, *, today: str) -> bool:
+    have = names(memory_path)
+    key = _pair(a, b)
+    if key not in have:
+        return False
+    have[key] = {**have[key], "asked": today}
+    return _set_names(memory_path, have)
 
 
 def doubts_of(memory_path, ref: str) -> frozenset[str]:
@@ -332,6 +391,12 @@ def fold(memory_path, loser: str, winner: str, *, people: bool = False, dry: boo
         if a != b:
             out.setdefault(_pair(a, b), meta)
     data["pairs"] = [dict(a=a, b=b, **meta) for (a, b), meta in out.items()]
+    named: dict[tuple[str, str], dict] = {}
+    for (a, b), meta in names(memory_path).items():
+        a, b = (winner if a == loser else a), (winner if b == loser else b)
+        if a != b:
+            named.setdefault(_pair(a, b), meta)
+    data["names"] = [dict(a=a, b=b, **meta) for (a, b), meta in named.items()]
     pg, pr = flagged(memory_path)
     pg = {winner if p == loser else p for p in pg}
     pr = {_pair(winner if a == loser else a, winner if b == loser else b) for a, b in pr}

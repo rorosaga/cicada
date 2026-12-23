@@ -917,7 +917,7 @@ def _eligible(memory_path: Path, today: str) -> list[tuple[Path, dict]]:
             continue
         kind = str(fm.get("kind") or "")
         if kind == "merge_suggestion":
-            if str(fm.get("detected") or "") == "same_name_doubt":
+            if str(fm.get("detected") or "") in ("same_name_doubt", "two_names"):
                 continue
         elif kind not in inbox_tend.RECORD_KINDS or str(fm.get("asks") or "") in ("speaker", "sources", "still"):
             continue

@@ -2181,6 +2181,20 @@
       "disposition": "fresh_frontmatter_untracked"
     }
   ],
+  "services/two_names.py": [
+    {
+      "function": "_refit",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "write_question",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "fresh_frontmatter_untracked"
+    }
+  ],
   "services/connector_text.py": [
     {
       "function": "repair",
