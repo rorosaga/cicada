@@ -38,6 +38,7 @@ from typing import Callable, Iterable
 from loguru import logger
 
 from api.services import claim_reconciler as reconciler
+from api.services import side_by_side
 from api.services.claims import Claim, is_event, is_record, is_value_claim, same_value_attribute
 from api.services.id_utils import sanitize_id
 from api.services.value_alignment import MAX_LINE_CHARS, MAX_WORDS_CHARS
@@ -260,32 +261,44 @@ def plan(incoming: list[Claim], existing_by_subject: dict, judge: Callable[[str]
         logger.info(f"replaced: the waiting names were not read ({type(exc).__name__})")
     pool += out.held.values()
     asked = checked = 0
+    failed: Exception | None = None
+
+    def ask(prompts: list[str]) -> list[tuple[int, dict]]:
+        """No question here rests on the answer to one beside it, so a round's calls overlap (`side_by_side`)."""
+        nonlocal failed
+        replies, failure = side_by_side.answered([lambda text=text: judge(text) for text in prompts])
+        failed = failed or failure
+        return replies
+
     try:
+        shown: list[tuple[Claim, str, list[Claim]]] = []
         for new in changes:
             said = words.of(new)
             lines = candidates(new, pool, kinds, words.memory_path) if said else []   # no located words: nothing says it changed
             if not lines:
                 continue
-            if asked >= MAX_ASKS:
+            if len(shown) >= MAX_ASKS:
                 break
-            asked += 1
-            reply = judge(PROMPT.format(new=_line(new), new_words=said, replaces=replaces(new),
-                                        lines="\n".join(f"{i}. {_line(c)}" for i, c in enumerate(lines, 1))))
-            for i in _picked(reply, len(lines)):
-                if checked >= MAX_CHECKS:
-                    break
-                checked += 1
-                old = lines[i - 1]
-                before = words.of(old)
-                verdict = judge(CHECK.format(old=_line(old), new=_line(new), new_words=said,
-                                             old_words=f'   the words: "{before}"\n' if before else ""))
-                if not (isinstance(verdict, dict) and verdict.get("no_longer_so") is True):
-                    continue
-                # The same question from the other side: a yes to "it changed" is easy to give about a wider fact that stands.
-                last = judge(LAST.format(old=_line(old), new=_line(new), new_words=said))
-                if (isinstance(last, dict) and last.get("same_kind") is True
-                        and str(last.get("today")).strip().lower() == "false"):
-                    out.setdefault(new.id, set()).add(old.id)
+            shown.append((new, said, lines))
+        asked = len(shown)
+        picked = ask([PROMPT.format(new=_line(new), new_words=said, replaces=replaces(new),
+                                    lines="\n".join(f"{i}. {_line(c)}" for i, c in enumerate(lines, 1)))
+                      for new, said, lines in shown])
+        pairs = [(new, said, lines[i - 1]) for at, reply in picked for new, said, lines in (shown[at],)
+                 for i in _picked(reply, len(lines))][:MAX_CHECKS]
+        checked = len(pairs)
+        verdicts = ask([CHECK.format(old=_line(old), new=_line(new), new_words=said,
+                                     old_words=f'   the words: "{before}"\n' if (before := words.of(old)) else "")
+                        for new, said, old in pairs])
+        gone = [pairs[at] for at, verdict in verdicts if isinstance(verdict, dict) and verdict.get("no_longer_so") is True]
+        # The same question from the other side: a yes to "it changed" is easy to give about a wider fact that stands.
+        for at, last in ask([LAST.format(old=_line(old), new=_line(new), new_words=said) for new, said, old in gone]):
+            if (isinstance(last, dict) and last.get("same_kind") is True
+                    and str(last.get("today")).strip().lower() == "false"):
+                new, _said, old = gone[at]
+                out.setdefault(new.id, set()).add(old.id)
+        if failed is not None:
+            raise failed
     except Exception as exc:  # noqa: BLE001 - no answer keeps every line it was about, as before this step
         logger.info(f"replaced: a call failed ({type(exc).__name__}); the rest of the batch keeps its lines")
     logger.info(f"replaced: {len(changes)} change(s) said, {asked} asked, {checked} checked, "
