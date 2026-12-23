@@ -618,9 +618,10 @@ async def _enrich_opengraph(url: str, client, fallback: MediaMeta) -> MediaMeta:
         break
     else:
         return fallback
-    from api.services import link_enrichment  # lazy: it imports this module's neighbours
+    from api.services import link_enrichment, page_text  # lazy: it imports this module's neighbours
 
-    if getattr(resp, "status_code", 200) in (401, 403, 407, 451) or (
+    if getattr(resp, "status_code", 200) in (401, 403, 407, 451) or "challenge" in str(
+            (getattr(resp, "headers", {}) or {}).get("cf-mitigated") or "").lower() or (
             current != url and link_enrichment._redirected_to_wall(url, current)):
         # A wall, recorded rather than swallowed: the one request already made is
         # all that is read (no header change, no retry — the ToS rail).
@@ -645,6 +646,8 @@ async def _enrich_opengraph(url: str, client, fallback: MediaMeta) -> MediaMeta:
     soup = BeautifulSoup(html, "html.parser")
     if link_enrichment.classify_page(link_enrichment._html_title(html), "") == "interstitial":
         return replace(fallback, fetch_status="interstitial")
+    if await asyncio.to_thread(page_text.refused, html):
+        return replace(fallback, fetch_status="blocked")   # a bot check answered 200: Sleep's reader never asks again
 
     def meta(*selectors: tuple[str, str]) -> str | None:
         for attr, value in selectors:
@@ -675,6 +678,8 @@ async def _enrich_opengraph(url: str, client, fallback: MediaMeta) -> MediaMeta:
         # would make the key mean "the fetch broke". ``duration_s`` is
         # deliberately not set here: an OG page never states one (R17).
         provider=fallback.provider,
+        # What the page says of itself is kept; the stamp says nothing more is behind it for a reader not signed in.
+        fetch_status="login_wall" if await asyncio.to_thread(page_text.sign_in, html) else None,
     )
 
 

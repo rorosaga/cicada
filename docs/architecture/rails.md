@@ -504,6 +504,8 @@ work, update both.
 - **The ToS rail — not negotiable.** A fetched page is 4 s / ≤ 512 KB / no cookies / never behind auth. Consent
   interstitials and login walls are classified and retired **without a byte fetched**. **A block is never retried with
   different headers**, and link enrichment never asks a refused page again (2026-12-11, `link_enrichment.SiteRecord`).
+  A refusal or captcha answered with status 200 is a block, and a sign-in page a wall, decided before any text is looked
+  for; the reader's second extractor reads the same answer, never a second request (2026-12-23, `page_text`).
   No scraping behind authentication, ever. **One dated exception (2026-10-09):** a person's
   photo through unavatar.io from an X, Instagram or LinkedIn link already on their page, behind its own gate — **on by
   default since ruling 36 D5 (2026-10-22)**, shipped with sources on people (G61); `off` still closes it.
