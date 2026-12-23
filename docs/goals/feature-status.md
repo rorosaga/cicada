@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G136](memory-evolution.md#g136) | A day in an answer copied from a note as "14 March 2027" reads "March 14th, 2027" on the Mac and the phone, and the browser app says days in words too; the terminal says exact days in words, agents get them as written | building | | 2026-12-23 |
 | [G149](memory-evolution.md#g149) | A late note's ledger row says which step was running and whether there was anything to say (step names and numbers only) | merged | #1616 | 2026-12-22 |
 | [G149](memory-evolution.md#g149) | A prompt's note reads its rows in one step, so a busy thread in its process no longer holds the page lookup (921 to 29 ms on a made-up bank); under a load on the whole process late notes barely moved | merged | #1612 | 2026-12-22 |
 | [G185](memory-evolution.md#g185) | The tests that keep a list run before every push (`scripts/dev/pre-push`, seconds); a copy that could not apply what a sleeping home left with the relay keeps it for the next try, and the log names the line that failed | merged | #1581 | 2026-12-22 |

@@ -1,5 +1,6 @@
 // Chat, the primary surface: ask the memory, read an answer that cites its pages and says what it could not find.
 import { ApiError, post } from "../api.js";
+import { inAnswer } from "../days.js";
 import { h, icon, shortDate } from "../dom.js";
 import { plain, render } from "../markdown.js";
 
@@ -41,10 +42,10 @@ function answerView(turn) {
   const said = String(a.answer || "").toLowerCase();
   const gaps = (a.gaps || []).filter((g) => g && !said.includes(String(g).toLowerCase().replace(/[.\s]+$/, "")));
   return h("div", { class: `answer${a.failure ? " failed" : ""}` },
-    h("div", { class: "prose", html: render(a.answer || "") }),
+    h("div", { class: "prose", html: render(inAnswer(a.answer || "")) }),
     sources(a),
     gaps.length ? h("section", { class: "gaps" }, h("h2", { class: "label" }, "Not in your memory"),
-      h("ul", {}, gaps.map((g) => h("li", {}, g)))) : null);
+      h("ul", {}, gaps.map((g) => h("li", {}, inAnswer(g))))) : null);
 }
 
 // One conversation per tab, kept across views: an answer that lands while another view is open is there on return.

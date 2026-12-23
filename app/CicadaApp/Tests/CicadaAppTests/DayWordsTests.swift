@@ -59,13 +59,16 @@ final class DayWordsTests: XCTestCase {
             ("Due Jan 4, 2027 and Feb 1, 2027. Set Dec 9, 2026.", "Due January 4th, 2027 and February 1st, 2027. Set December 9th."),
             ("Dec 10: slipped. December 22 and 2026-12-23 too.", "December 10th: slipped. December 22nd and December 23rd too."),
             ("Born Feb 29, moved Sept 3.", "Born February 29th, moved September 3rd."),
+            ("Opens 14 March 2027. Ran 3 May 2026 to 5 Sept 2026.", "Opens March 14th, 2027. Ran May 3rd to September 5th."),
         ] {
             XCTAssertEqual(read(written), said)
             XCTAssertEqual(read(said), said, "a day already in words is left alone")
         }
         for kept in ["You said “done by Dec 10”.", "He wrote \"due Dec 10\" there.", "> ship on Dec 10", "Run `log Dec 10`.",
                      "[[Review Dec 10]]", "In Dec 2026 it moved.", "From Dec 9–12 it ran.", "It ran Dec 10-12.",
-                     "At Dec 10:30 it ran.", "Feb 30 is no day.", "They may 10 times."] {
+                     "At Dec 10:30 it ran.", "Feb 30 is no day.", "They may 10 times.",
+                     "14 to 16 March 2027", "14–16 March 2027", "14 March 2027–16 March 2027", "10 March photos",
+                     "31 February 2027", "The note says \"14 March 2027\".", "Plan 14 March 2027.pdf"] {
             XCTAssertEqual(read(kept), kept)
         }
         XCTAssertEqual(read("Dec 10 bench notes say it slipped on Dec 10.", ["Dec 10 bench notes"]),
