@@ -270,8 +270,23 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
 - **Cost.** On the benchmark bank the context build is ~20 ms (p95 ~30 ms, warm); the prompt grew from ~6–8k to
   ~8–17k characters. `api/tests/test_ask_source_words.py`.
 
-**Ask's days (G136, 2026-12-22).** Every agent door keeps a day exact (`2026-12-19`): `cicada_ask`, `/v1` and `POST /ask`
-send the model's words as written. A person's surface says it in words as it shows it: the Mac as it draws
+**Whose memory it is (G257, 2026-12-22).** Both of Ask's prompts open with one line, `owner_identity.whose_memory`, so every
+door that asks (the app, the phone, `cicada_ask`, `/v1`, the CLI) is told the same: whose memory it is and who "me" is. Before
+it, "What do you know about me?" on a new memory holding only a pasted ChatGPT memory was refused 3 of 3: nothing said the
+name in those notes was the person's. The bank's owner page says whose memory it is, `owner.json` who uses this install:
+- *The same person* (one name inside the other counts): "me" is the owner. A memory another AI app kept is told as what that
+  app had noted, never as the person's words.
+- *Somebody else's memory* (the demo, one somebody gave): "me" is the reader, and nothing of the owner's becomes theirs.
+- *No saved name:* the notes are told to the person as theirs, with the name they are under.
+
+People who share the owner's name are named in the line, at most 8 (`_namesakes`: a person page of their own, or their own
+section in the pasted notes, never a name the owner's page or the notes' profile uses). A rule alone was not enough: with only
+a first name saved, a search shows the other person's line by itself, and it was taken for the owner's in 3 of 5 tries.
+`api/tests/test_ask_whose_memory.py`.
+
+**Ask's days (G136, 2026-12-22).** Every agent door keeps a day exact (`2026-12-19`): `cicada_ask`, `/v1` and `POST /ask`.
+A whole English date the model copied in another form ("14 March 2027", "March 14, 2027") is made exact in Ask's own words
+(`day_words.exact`, in `ask_loop.ask`); a quote, code, a link, a file name, half a range and another language's date stay. A person's surface says it in words as it shows it: the Mac as it draws
 (`DayWords.swift`), the phone's door as it answers (`day_words`, only `phone_memory.shown`): "May 17th" in English,
 "17 de mayo" for a Spanish answer. The year is said only when it
 isn't this one, and a quote, code, a link, a file name or an id keeps the day as written. The notch has no Ask.
