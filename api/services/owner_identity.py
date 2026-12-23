@@ -228,6 +228,92 @@ def owner_name(memory_path: Path | None, settings=None, *, scan: bool = True) ->
     return dict(found).get(winner)
 
 
+def _one_line(name) -> str:
+    """A stored name as one short line of prompt text."""
+    return " ".join(str(name or "").replace('"', "").split())[:80]
+
+
+def _may_be_one(a: str, b: str) -> bool:
+    """Could two owner names be one person's: the same words, or one name inside the other ("Maya", "Maya Example")?"""
+    from api.services import text_fold
+
+    x, y = set(text_fold.words(a)), set(text_fold.words(b))
+    return bool(x and y) and (x <= y or y <= x)
+
+
+#: What a memory pasted from another AI app is (`memory_import`), said with every form of :func:`whose_memory`.
+_PASTED = ("Notes another AI app kept (source ai-memory) were given to Cicada by {whom}: their profile, preferences and "
+           "projects are about {whom}, and their entry on a person is about that other person. Tell them as what the app "
+           "had noted, never as something {whom} said.")
+#: Added when the owner's name is known, the only time another name on the notes means anything.
+_NOT_THEIRS = " If their profile is plainly of someone with another first name, say whose it is instead."
+#: The most people sharing the owner's name that :func:`whose_memory` lists.
+_NAMESAKES = 8
+
+
+def _namesakes(memory_path: Path, owner: str) -> list[str]:
+    """The people the record lists apart from the owner under a name that shares a word with theirs: a person page of
+    their own, or their own section in a memory another AI app kept. A search shows such a person's line alone, and
+    with only "Maya" saved the engine took "Maya Ortiz plays the cello" for the owner's (3 of 5, 2026-12-22). A name
+    the owner's page or the notes' own profile uses is the owner's, never listed."""
+    from api.services import bank_index, memory_import, text_fold
+
+    mine, found, own = set(text_fold.words(owner)), {}, ""
+    for f in bank_index.files(memory_path, "episodes"):
+        fm = f.frontmatter or {}
+        if fm.get("source") != memory_import.SOURCE or fm.get("source_deleted_at"):
+            continue
+        for section in memory_import.parse(markdown_parser.parse(f.path).body).sections:
+            if section.kind == "person":
+                found.setdefault(_one_line(section.title), None)
+            elif section.kind in ("profile", "preferences", "instructions"):
+                own += " " + " ".join([section.title, *(i.text for i in section.items)])
+    for f in bank_index.files(memory_path, "entities"):
+        fm = f.frontmatter or {}
+        if fm.get("owner") is True:
+            own += " . " + " . ".join(str(a) for a in [fm.get("name"), *(fm.get("aliases") or [])])
+        elif fm.get("type") == "person" and fm.get("status") not in ("dropped", "archived"):
+            found.setdefault(_one_line(fm.get("name")), None)
+    own_words = " " + " ".join(text_fold.words(own)) + " "
+
+    def apart(name: str) -> bool:
+        words = text_fold.words(name)
+        return bool(mine & set(words)) and not set(words) <= mine and f" {' '.join(words)} " not in own_words
+
+    return [name for name in found if apart(name)][:_NAMESAKES]
+
+
+def whose_memory(memory_path: Path | None, settings=None) -> str:
+    """Whose memory this is and who "me" is, for the engine that answers from it: the one text both of Ask's prompts
+    carry (``ask_loop``, ``ask_service``), so every door that asks says the same. Never raises.
+
+    The memory's own owner page says whose it is; ``owner.json`` says who uses this install. When the two are plainly
+    different people (the demo, a memory somebody else gave), "me" is not the owner. A page still called
+    :data:`PLACEHOLDER_NAME` is a person who has not said their name."""
+    try:
+        owner = _one_line(owner_name(memory_path, settings))
+        reader = _one_line(load_owner().get("name"))
+        apart = _namesakes(Path(memory_path), owner) if owner and owner != PLACEHOLDER_NAME else []
+    except Exception as exc:  # noqa: BLE001 - who it is helps an answer; its absence never fails one
+        logger.debug(f"whose memory unavailable ({type(exc).__name__})")
+        owner = reader = ""
+        apart = []
+    if not owner or owner == PLACEHOLDER_NAME:
+        return ("WHOSE MEMORY: it belongs to the person asking, who has not saved their name: no other line is theirs "
+                "for the name in it alone. " + _PASTED.format(whom="the person asking") + " Tell that profile to them as "
+                "theirs, and say which name it is under, since theirs isn't saved.")
+    if reader and not _may_be_one(owner, reader):
+        return (f"WHOSE MEMORY: it belongs to {owner}. The person asking is {reader}, somebody else: \"I\", \"me\" and "
+                f"\"my\" in the message are {reader}, and nothing this memory holds of {owner} is {reader}'s. Asked about "
+                f"themselves, say this is {owner}'s memory and what it says of {reader}, if anything. A question about "
+                f"{owner} is answered from it as any other, never refused. " + _PASTED.format(whom=owner) + _NOT_THEIRS)
+    others = (f"The record lists these people apart from {owner}, so a line about one of them is never about {owner}: "
+              f"{', '.join(apart)}. " if apart else "")
+    return (f"WHOSE MEMORY: it belongs to {owner}, the person asking: \"I\", \"me\" and \"my\" in the message are "
+            f"{owner}, and what the memory records about {owner} is about them. Sharing a first name makes nobody "
+            f"{owner}. {others}" + _PASTED.format(whom=owner) + _NOT_THEIRS)
+
+
 def owner_json_path() -> Path:
     return cicada_home() / OWNER_FILE_NAME
 

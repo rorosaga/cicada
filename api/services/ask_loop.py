@@ -380,7 +380,7 @@ def answer(
 
     ``llm_call(system, user, timeout) -> str``: one engine call (:func:`step_llm_fn`); ``single_llm_fn``: the
     single-prompt Ask's own call, for the ``cicada_ask`` tool and every fallback. ``trace`` receives the counts."""
-    from api.services import ask_failure, ask_service, claims
+    from api.services import ask_failure, ask_service, claims, owner_identity
 
     memory_path = Path(memory_path)
     trace = trace if trace is not None else Trace()
@@ -404,7 +404,8 @@ def answer(
     inner = lambda q: ask_service.answer_query(memory_path, q, top_k, llm_fn=single_llm_fn,  # noqa: E731
                                                source_words=source_words, no_engine=False)
     today = claims.current_day()
-    head = f"Today is {today.isoformat()} ({today.strftime('%A')}).\n\nMessage: {query}\n"
+    head = (f"Today is {today.isoformat()} ({today.strftime('%A')}).\n\n{owner_identity.whose_memory(memory_path)}\n\n"
+            f"Message: {query}\n")
     if source_words and counts(query):
         # The note names the raw tools, so a caller without the person's words (page tools alone) never gets it.
         head += f"\n{_COUNT_NOTE}\n"
@@ -602,8 +603,8 @@ def ask(memory_path, query: str, top_k: int = 6, *, resolved, source_words: bool
 
     single_fn = ask_service.scoped_llm_fn(resolved)
     if not loops_on(resolved):
-        return ask_service.answer_query(memory_path, query, top_k, llm_fn=single_fn, no_engine=no_engine,
-                                        source_words=source_words)
+        return _exact_days(ask_service.answer_query(memory_path, query, top_k, llm_fn=single_fn, no_engine=no_engine,
+                                                    source_words=source_words))
     trace = Trace()
     result = answer(memory_path, query, top_k, llm_call=step_llm_fn(resolved), single_llm_fn=single_fn,
                     source_words=source_words, no_engine=no_engine, trace=trace)
@@ -611,4 +612,13 @@ def ask(memory_path, query: str, top_k: int = 6, *, resolved, source_words: bool
     # Counts and enums only (never a query, an argument or a result).
     logger.info(f"ask loop: outcome={c['outcome']} steps={c['steps']} calls={c['calls']} unread={c['unread']} "
                 f"dropped={c['dropped']} seconds={c['seconds']} tools={','.join(f'{k}:{v}' for k, v in sorted(c['by_tool'].items()))}")
-    return result
+    return _exact_days(result)
+
+
+def _exact_days(result: dict) -> dict:
+    """The answer's and the gaps' own words with each whole date exact (:func:`day_words.exact`): an engine copies the
+    form it read ("14 March 2027"), and only an exact day reads as a person's surface says days."""
+    from api.services import day_words
+
+    return {**result, "answer": day_words.exact(str(result.get("answer") or "")),
+            "gaps": [day_words.exact(str(g)) for g in result.get("gaps") or []]}

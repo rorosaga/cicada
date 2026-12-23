@@ -265,6 +265,19 @@ def _git_commit(bank: Path, paths: list[str], subject: str) -> None:
         git_service.commit_paths_sync(bank, git_service.build_commit_message(subject, [], authors=["user"]), paths)
 
 
+def name_asker(bank: Path, unit: dict) -> None:
+    """The person asking is this unit's owner. Every run shares one home, and a cloned bank is never set up again, so
+    without this ``owner.json`` still names an earlier unit's person and Ask reads the memory as somebody else's
+    (``owner_identity.whose_memory``)."""
+    from api.services import owner_identity
+
+    owner = unit.get("owner")
+    if owner:
+        owner_identity.save_owner({"name": owner["name"], "entity_id": owner_identity.sanitize_id(owner["name"])})
+    else:
+        owner_identity.owner_json_path().unlink(missing_ok=True)
+
+
 def setup_bank(bank: Path, unit: dict) -> None:
     """A fresh marked bank, initialised like the system benchmark's, with this unit's owner named."""
     from api.services import owner_identity
@@ -355,6 +368,7 @@ async def run_unit(job: dict) -> int:
     answer_settings = settings.model_copy(update={"agent_model": job["answer_model"]})
     judge_settings = settings.model_copy(update={"agent_model": job["judge_model"]})
 
+    name_asker(bank, unit)
     # ---- ingest + Sleep, on the dataset's own clock -------------------------------------------------------------
     from api.services import sleep_cycle, sleep_paused
 

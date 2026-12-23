@@ -50,6 +50,33 @@ def say(day: date, *, today: date | None = None, spanish: bool = False, short: b
     return (f"{day:%a}, " if weekday else "") + f"{month} {day.day}{'' if tight else ending(day.day)}" + (f", {year}" if year else "")
 
 
+_MONTH_NAME = ("(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sept?(?:ember)?|Oct(?:ober)?|"
+               r"Nov(?:ember)?|Dec(?:ember)?)\b\.?")
+_NTH = r"([0-9]{1,2})(?:st|nd|rd|th)?"
+#: A whole English date as a writer may have put it: "14 March 2027", "14th of March, 2027", "March 14, 2027".
+_WRITTEN = re.compile(rf"{_KEPT}|(?<![\w/.:=#-])(?:(?:[Tt]he\s+)?{_NTH}\s+(?:of\s+)?{_MONTH_NAME},?\s+([0-9]{{4}})"
+                      rf"|{_MONTH_NAME}\s+{_NTH},?\s+([0-9]{{4}}))(?![\w/=-]|[.:]\w)", re.MULTILINE)
+#: The first half of a range ("14 to ", "14\u2013") just before a day: its month is the second half's, so both stay.
+_HALF_RANGE = re.compile(r"(?<![0-9])[0-9]{1,2}(?:st|nd|rd|th)?\s*(?:-|\u2013|\u2014|,|&|/|\bto\b|\band\b|\bor\b)\s*$")
+
+
+def exact(text: str) -> str:
+    """``text`` with each whole English date in its prose as ``YYYY-MM-DD``, the form every agent door carries and every
+    person's surface turns into its own words (Ask's answer, ``ask_loop``). A quote, code, a link or a file name keeps
+    the date as written, and so does half of a range ("14 to 16 March 2027")."""
+    def iso(match: re.Match) -> str:
+        day, month, year = match.group(1) or match.group(5), match.group(2) or match.group(4), match.group(3) or match.group(6)
+        if not day or (match.group(1) and _HALF_RANGE.search(text[:match.start()][-12:])):
+            return match.group(0)
+        number = next(i for i, name in enumerate(_EN_MONTHS, 1) if name[:3] == month[:3])
+        try:
+            return date(int(year), number, int(day)).isoformat()
+        except ValueError:
+            return match.group(0)
+
+    return _WRITTEN.sub(iso, text)
+
+
 def in_words(text: str, *, today: date | None = None) -> str:
     """``text`` with its days in words. English, or Spanish for a Spanish text."""
     if "-" not in text:
