@@ -221,7 +221,7 @@ def _same_header(kept: dict, whole: dict) -> bool:
     """Is ``kept`` (``bank_index``'s, which leaves out two long blocks) the header of a page read whole? A whole read
     also marks which ledger it folded in (``claims_ledger``'s ``read``): the parse's own mark, not the file's."""
     def of(fm: dict) -> dict:
-        out = {k: v for k, v in dict.items(fm) if k not in ("turns", markdown_parser.PROVENANCE)}
+        out = {k: v for k, v in dict.items(fm) if k not in markdown_parser.LEAN_LEAVES_OUT}
         if isinstance(out.get("claims_ledger"), dict):
             out["claims_ledger"] = {k: v for k, v in out["claims_ledger"].items() if k != "read"}
         return out

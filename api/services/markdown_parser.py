@@ -472,6 +472,8 @@ _TURNS_LINE = re.compile(r"^turns:[ \t]*(.*)$", re.M)
 #: (``header(lean=True)``, ``bank_index``'s cache) leaves it out: ~35% of a page header's memory on a 14.8k-page bank,
 #: and only a reader of one page's prose needs it (Neon, 9 Dec).
 PROVENANCE = "section_provenance"
+#: The two long blocks a lean header leaves out (:func:`header_of`).
+LEAN_LEAVES_OUT = ("turns", PROVENANCE)
 _PROVENANCE_LINE = re.compile(r"^section_provenance:[ \t]*(.*)$", re.M)
 
 #: Frontmatter keys whose string values repeat across tens of thousands of files: a header holds one shared copy.
