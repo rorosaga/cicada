@@ -32,7 +32,6 @@ final class FakeSetupEffects: SetupEffects {
     var gate: (() async -> Void)?
     func turnOff(_ id: FoundItemID) async { calls.append("turnOff:\(id.key)") }
     func forgetRecord(_ id: FoundItemID) { calls.append("forget:\(id.key)") }
-    func requestTour() { calls.append("offerTour") }
 }
 
 /// Track I part b (design §4.1.7, R-IB14) — what Start does, in order, and

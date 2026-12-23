@@ -84,7 +84,7 @@ enum GettingStartedPresentation: Equatable {
 
 /// Home's blocks, in the order the person's state asks for (owner 2026-10-14).
 enum HomeBlockID: Equatable, CaseIterable {
-    case start, setup, today, needsYou, reminders, readingSites, lastRead, tour, tip
+    case start, setup, today, needsYou, reminders, readingSites, lastRead, tip
 }
 
 enum HomeArrangement: Equatable {
@@ -97,13 +97,12 @@ enum HomeArrangement: Equatable {
         setupVisible && !graduated ? .firstWeek : .returning
     }
 
-    /// *Make it yours* never sits above Needs you (DR-38, P-a "the work leads"). The tour offer leads the first week:
-    /// onboarding's last page asked for it, and below the tall setup card it would start off-screen; for a returning
-    /// person it follows Needs you.
+    /// *Make it yours* never sits above Needs you (DR-38, P-a "the work leads"). Onboarding's
+    /// one card leads while it is there (`HomeStart`).
     var order: [HomeBlockID] {
         switch self {
-        case .firstWeek: [.start, .tour, .setup, .today, .needsYou, .reminders, .readingSites, .lastRead, .tip]
-        case .returning: [.start, .needsYou, .reminders, .readingSites, .today, .lastRead, .tour, .tip, .setup]
+        case .firstWeek: [.start, .setup, .today, .needsYou, .reminders, .readingSites, .lastRead, .tip]
+        case .returning: [.start, .needsYou, .reminders, .readingSites, .today, .lastRead, .tip, .setup]
         }
     }
 }

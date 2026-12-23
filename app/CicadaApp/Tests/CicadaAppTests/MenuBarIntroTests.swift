@@ -50,12 +50,11 @@ final class MenuBarIntroTests: XCTestCase {
         manager.introduce(.instant, defaults: defaults)
         XCTAssertTrue(manager.isVisible)
         XCTAssertEqual(MenuBarIntro.phase(defaults), .done)
-        // Onboarding v3: the flight is Done's closing beat (D2, 2026-12-03: there is no worm step before it any more);
-        // Open Cicada by pointer flies (when the worm's frame is known), ⏎ never does (DR-60).
+        // The flight is the last screen's closing beat (ruling 124); leaving it by pointer flies (when the worm's frame is known), ⏎ never does (DR-60).
         let view = try? source("Views/Onboarding/OnboardingView.swift")
         XCTAssertFalse(view?.contains("MenuBarStep(") == true, "no worm step")
-        XCTAssertTrue(view?.contains("case .done: openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer")
-                      == true, "⏎ on Done is the key's exit")
+        XCTAssertTrue(view?.contains("openCicada(input == .keyboard ? .openCicadaByKey : .openCicadaByPointer)")
+                      == true, "⏎ on the last screen is the key's exit")
         XCTAssertEqual(OnboardingExit.openCicadaByKey.reveal(from: CGRect(x: 1, y: 1, width: 9, height: 9),
                                                             reduceMotion: false), .instant, "⏎ never flies (DR-60)")
         XCTAssertEqual(OnboardingExit.openCicadaByPointer.reveal(from: nil, reduceMotion: false), .instant,
@@ -162,19 +161,5 @@ final class MenuBarIntroTests: XCTestCase {
     private func source(_ suffix: String) throws -> String {
         let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("CicadaApp/" + suffix) })
         return try String(contentsOf: file, encoding: .utf8)
-    }
-}
-
-/// D2 (owner 2026-12-03): Meet your bookworm is no longer a step; Done's worm says its one line, in plain words.
-final class MenuBarStepTests: XCTestCase {
-    func testDonesWormSaysWhereItLivesAndWhatItsNumberCounts() throws {
-        XCTAssertEqual(Copy.MeetWorm.doneLine, "I live in your menu bar. My number counts what waits to be read.")
-        for jargon in ["episode", "consolidat", "badge", "queue", "readable", "Sleep cycle"] {
-            XCTAssertFalse(Copy.MeetWorm.doneLine.localizedCaseInsensitiveContains(jargon), jargon)
-        }
-        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Onboarding/DonePage.swift") })
-        XCTAssertTrue(try String(contentsOf: file, encoding: .utf8).contains("Text(Copy.MeetWorm.doneLine)"))
-        XCTAssertFalse(OnboardingPage.allCases.map(\.storedName).contains("menuBar"), "no worm step")
-        XCTAssertEqual(OnboardingPage(stored: "menuBar"), .done, "a stored worm step resumes on Done")
     }
 }

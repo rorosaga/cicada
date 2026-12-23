@@ -436,9 +436,9 @@ struct ContentView: View {
 
     /// Onboarding v3 (2026-10-24) — Cicada was reopened from the drag helper's *Reopen Cicada* (Screen Recording or Full
     /// Disk Access waiting for a fresh process): back to the same step, and the helper looks again by preflight — it
-    /// closes at once when the grant took, or asks again. Onboarding's own marker waits for onboarding (`OnboardingView`).
+    /// closes at once when the grant took, or asks again.
     private func resumePermissionStep() {
-        guard let marker = PermissionResume.take(matching: { !$0.isOnboarding }) else { return }
+        guard let marker = PermissionResume.take() else { return }
         switch marker.place {
         case .traces: router.routeToSourceDetail(SourceCatalog.tracesId)
         case .settings: router.open(.settings(.privacy, .permissions))
@@ -451,7 +451,7 @@ struct ContentView: View {
     @ViewBuilder
     private var welcomeLayer: some View {
         if showFirstRun {
-            OnboardingView(mode: welcomeMode, dropTargeted: dropTargeted,
+            OnboardingView(mode: welcomeMode,
                            onShowHome: {
                                withAnimation(CicadaMotion.morph(reduceMotion: reduceMotion)) {
                                    selectedTab = .home
@@ -487,12 +487,6 @@ struct ContentView: View {
         )
         if shows {
             welcomeMode = .firstRun
-            showFirstRun = true
-        } else if store.banks.value != nil, store.graph.value != nil,
-                  let mode = PermissionResume.reopensOnboarding(PermissionResume.peek(), gateShows: false) {
-            // v3 — reopened from the drag helper mid-setup (a rerun, or a first run whose memory already has pages):
-            // back to onboarding's Sources step, which takes the marker and ticks the browser again.
-            welcomeMode = mode
             showFirstRun = true
         } else if MenuBarIntro.settlesWithoutStep(bankResolved: store.banks.value != nil,
                                                   graphLoaded: store.graph.value != nil,

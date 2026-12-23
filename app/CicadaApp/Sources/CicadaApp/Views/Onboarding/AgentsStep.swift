@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import CicadaUI
 
-/// The one working step (proposal 2026-12-22, on G217 and ruling 36 D3): the agents found on this Mac, one row each,
+/// The one working step (ruling 124, on G217 and ruling 36 D3): the agents found on this Mac, one row each,
 /// *Connect* at one click through Settings' own paths (`AgentConnect.run`, the Claude app's config merge, Cursor's link,
 /// else the setup prompt), and under them one line for who reads what comes in. A row turns green when that agent is
 /// connected (`AgentLiveProbe`, every 3 s while the step shows). Everything else about agents is the Agents page's.
@@ -183,7 +183,7 @@ struct WhoReadsRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             row.settingsCardSurface()
-            if open { IntelligenceStep(showsHeadline: false) }
+            if open { IntelligenceStep() }
         }
         .task { if engineVM.response == nil { await engineVM.load() } }
     }

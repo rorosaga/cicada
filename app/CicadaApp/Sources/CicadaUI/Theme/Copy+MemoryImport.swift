@@ -5,7 +5,6 @@ import Foundation
 extension Copy {
     public enum MemoryImport {
         public static let title = "Bring your memory"
-        public static let onboardingSubline = "Ask your other AI apps what they remember about you."
         public static let sourcesLine = "Ask another AI app for what it remembers about you, and keep it here."
         public static let other = "Another app"
 

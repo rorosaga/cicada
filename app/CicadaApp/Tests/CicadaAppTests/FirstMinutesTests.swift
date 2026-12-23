@@ -2,31 +2,31 @@ import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
 
-/// Proposal 2026-12-22, the first minutes: a memory an agent made is found and opened (never a second one beside it), the
+/// Ruling 124, the first minutes: a memory that is already here is found and opened (never a second one beside it), the
 /// notch's Turn on writes the notch alone, and Home's one card.
 final class FirstMinutesTests: XCTestCase {
-    private let agentName: (String) -> String? = { ["claude-code": "Claude Code", "codex": "Codex"][$0] }
+    private func found(_ entities: Int?, _ episodes: Int?, live: [AgentLiveRow] = []) -> FoundMemory? {
+        FoundMemory.of(entities: entities, episodes: episodes, live: live,
+                       name: { ["claude-code": "Claude Code", "codex": "Codex"][$0] })
+    }
 
     func testNothingHereIsNotAFoundMemory() {
-        XCTAssertNil(FoundMemory.of(entities: 0, episodes: 0, record: nil, live: [], name: agentName))
-        XCTAssertNil(FoundMemory.of(entities: 1, episodes: 0, record: nil, live: [], name: agentName), "the owner's page alone")
-        XCTAssertNil(FoundMemory.of(entities: nil, episodes: 4, record: nil, live: [], name: agentName), "unknown is never found")
+        XCTAssertNil(found(0, 0))
+        XCTAssertNil(found(1, 0), "the owner's page alone")
+        XCTAssertNil(found(nil, 4), "unknown is never found")
     }
 
-    func testAFoundMemorySaysWhatItHoldsAndWhoMadeIt() throws {
-        let record = try XCTUnwrap(SetupRecord.parse(Data(#"{"made_by":"claude-code","at":"2026-12-20T15:00:00Z"}"#.utf8)))
-        let found = try XCTUnwrap(FoundMemory.of(entities: 6, episodes: 12, record: record, live: [], name: agentName))
-        XCTAssertEqual(found.holds, "12 conversations · 5 pages")
-        XCTAssertTrue(try XCTUnwrap(found.who).hasPrefix("Claude Code set it up on December"))
-        let used = FoundMemory.of(entities: 0, episodes: 1, record: nil,
-                                  live: [AgentLiveRow(id: "codex", connected: true, via: "mcp"),
-                                         AgentLiveRow(id: "claude-code", connected: true, via: "remote")], name: agentName)
-        XCTAssertEqual(used?.who, "Codex uses it already.", "an agent on another computer did not make this one")
+    /// Nothing records who made it, so it says what it holds and, when Cicada knows, who uses it; never who set it up.
+    func testAFoundMemorySaysWhatItHoldsAndOnlyWhoIsKnownToUseIt() throws {
+        let quiet = try XCTUnwrap(found(6, 12))
+        XCTAssertEqual(quiet.holds, "12 conversations · 5 pages")
+        XCTAssertNil(quiet.who)
+        XCTAssertEqual(found(6, 0)?.holds, "5 pages", "no conversation is not said as a zero")
+        XCTAssertEqual(found(2, 0)?.holds, "1 page")
+        let used = found(0, 1, live: [AgentLiveRow(id: "codex", connected: true, via: "mcp"),
+                                      AgentLiveRow(id: "claude-code", connected: true, via: "remote")])
+        XCTAssertEqual(used?.who, "Codex uses it already.", "an agent on another computer is not on this Mac")
         XCTAssertEqual(used?.holds, "1 conversation")
-    }
-
-    func testABrokenSetupRecordIsNoRecord() {
-        for raw in ["", "[]", "{}", #"{"made_by":""}"#, #"{"made_by":3}"#] { XCTAssertNil(SetupRecord.parse(Data(raw.utf8)), raw) }
     }
 
     func testAMemoryInAnotherFolderIsUsedInsteadOfANewOne() {
@@ -53,16 +53,6 @@ final class FirstMinutesTests: XCTestCase {
         XCTAssertFalse(shows(fresh: false), "a person who ran the app before never sees the welcome over their pages")
         XCTAssertFalse(shows(fresh: true, onboarded: true))
         XCTAssertFalse(shows(fresh: true, demo: true))
-    }
-
-    func testThreeScreensAndEveryOldStepStillResumes() {
-        XCTAssertEqual(OnboardingPage.shown(agentConnected: true), [.welcome, .agents, .notch])
-        for stored in ["intelligence", "agents"] {
-            XCTAssertEqual(OnboardingPage(stored: stored).map(OnboardingPage.resume), .agents, stored)
-        }
-        for stored in ["sources", "memory", "savedLists", "notch", "done"] {
-            XCTAssertEqual(OnboardingPage(stored: stored).map(OnboardingPage.resume), .notch, stored)
-        }
     }
 
     /// 2026-12-22, from the review of the pictures: *Turn on* is about the notch alone. No browser's bookmarks start being read by it.
@@ -94,11 +84,31 @@ final class FirstMinutesTests: XCTestCase {
         func section(_ kind: String, _ title: String) -> MemoryImportSection {
             MemoryImportSection(kind: kind, title: title, page: nil, items: [])
         }
-        XCTAssertEqual(HomeStart.questions(sections: [section("profile", "Profile"), section("person", "Bob Example"),
-                                                      section("topic", "Tides"), section("project", "Alpha Project"),
-                                                      section("project", "alpha project"), section("topic", "Maps")], nodes: []),
+        let sections = [section("profile", "Profile"), section("person", "Bob Example"), section("topic", "Tides"),
+                        section("project", "Alpha Project"), section("project", "alpha project"), section("topic", "Maps")]
+        XCTAssertEqual(HomeStart.questions(sections: sections, nodes: [], aboutMe: false),
                        ["What do you know about Alpha Project?", "Who is Bob Example?", "What do you know about Tides?"])
-        XCTAssertEqual(HomeStart.questions(sections: [section("profile", "Profile")], nodes: []), [], "no name, no question")
+        XCTAssertEqual(HomeStart.questions(sections: sections, nodes: [], aboutMe: true),
+                       ["What do you know about me?", "What do you know about Alpha Project?", "Who is Bob Example?"])
+        let nameless = [section("profile", "Profile")]
+        XCTAssertEqual(HomeStart.questions(sections: nameless, nodes: [], aboutMe: false), [], "no name, no question")
+        XCTAssertEqual(HomeStart.questions(sections: nameless, nodes: [], aboutMe: true), ["What do you know about me?"])
+    }
+
+    /// Ask finds nothing for "about me" with a model on this Mac, which answers from one search (G257).
+    func testAboutMeIsAskedOnlyOfAnEngineThatLooksThingsUp() {
+        func can(_ engine: String, _ model: String = "") -> Bool {
+            let preview = SleepEnginePreview(engine: engine, model: model, why: "")
+            return HomeStart.canAskAboutMe(SleepEngineResponse(
+                mode: "auto", model: model, disambiguationModel: "", source: "prefs", candidates: [],
+                preview: SleepEnginePreviews(manual: preview, scheduled: preview), selected: "auto"))
+        }
+        XCTAssertTrue(can("claude-cli"))
+        XCTAssertTrue(can("litellm", "openai/gpt-x"))
+        XCTAssertFalse(can("ollama"))
+        XCTAssertFalse(can("litellm", "ollama/some-model"))
+        XCTAssertFalse(can("none"))
+        XCTAssertFalse(HomeStart.canAskAboutMe(nil), "unknown is never yes")
     }
 
     func testCopyIsShort() {

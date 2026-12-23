@@ -19,7 +19,7 @@ import CicadaUI
 ///
 /// Owner ruling 2026-10-14, "Graduate + Needs you first": the blocks follow the person's state (`HomeArrangement`).
 /// In the first week Getting started leads; once the person has chats in memory it graduates to one line at the foot,
-/// and Needs you leads. *Make it yours* and the tour offer never sit above Needs you.
+/// and Needs you leads. *Make it yours* never sits above Needs you.
 struct HomeView: View {
     let open: (FindDestination) -> Void
     @Binding var selectedTab: AppTab
@@ -31,7 +31,6 @@ struct HomeView: View {
     @Environment(Store.self) private var store
     @Environment(IntakeRouter.self) private var intake
     @Environment(SleepViewModel.self) private var sleepVM
-    @Environment(TourController.self) private var tour
     @Environment(SleepEngineViewModel.self) private var engineVM
     /// The one card after onboarding (`HomeStart`), and its import.
     @State private var start: HomeStart?
@@ -159,7 +158,6 @@ struct HomeView: View {
                 })
             }
         }
-        .onAppear { tour.adoptOffer() }
         .onChange(of: store.bank, initial: true) { _, bank in start = HomeStart.load(bank: bank) }
         // Onboarding is a layer over Home: it arms the card while Home is already there.
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification).receive(on: RunLoop.main)) { _ in
@@ -207,7 +205,8 @@ struct HomeView: View {
     // MARK: The blocks
 
     private var startQuestions: [String] {
-        HomeStart.questions(sections: startImport.addedSections, nodes: store.graph.value?.nodes ?? [])
+        HomeStart.questions(sections: startImport.addedSections, nodes: store.graph.value?.nodes ?? [],
+                            aboutMe: HomeStart.canAskAboutMe(engineVM.response))
     }
 
     /// The card as drawn: a memory with nothing to ask about by name yet has no card, rather than a question Ask cannot answer.
@@ -264,9 +263,6 @@ struct HomeView: View {
             if mode == .blocks && !(joinsToday && oneLine) {
                 LastReadSection(empty: empty.lastReadNever, selectedTab: $selectedTab)
             }
-        case .tour:
-            // Seam 3 — onboarding's "Open Cicada" asked for the tour's offer; Home asks once.
-            if tour.offerPending { TourOfferCard() }
         case .tip:
             if tipShown { AppearanceTip() }
         }

@@ -154,16 +154,6 @@ final class MemoryImportModel {
         return .paste
     }
 
-    /// The flow is under way (an app chosen, nothing added yet): its own step button is the screen's one primary,
-    /// so a host's Continue steps back to a quiet link meanwhile.
-    var holdsPrimary: Bool {
-        guard selected != nil else { return false }
-        switch phase {
-        case .added, .undone: return false
-        default: return true
-        }
-    }
-
     var canPreview: Bool { !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && phase == .steps }
 
     func load() async {

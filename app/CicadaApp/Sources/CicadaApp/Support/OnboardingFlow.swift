@@ -10,8 +10,6 @@ enum StartStep: Equatable {
     case close
     case turnOn(FoundItemID)
     case createDemoBank
-    /// Seam 3 — F-07's Open Cicada offers the tour through the runner, so the spy sees it.
-    case offerTour
 }
 
 /// Track I T6 (design §4.1.7), paged by round 4 phase B (G145) — what onboarding's buttons do, in order, as data;
@@ -39,13 +37,13 @@ enum OnboardingFlow {
     static func beginSteps(name: String) -> [StartStep] { [.saveOwner(trimmed(name))] }
 
     /// R-OB15 — Open Cicada (F-07): mark the LIVE bank (a rerun too — I-b final review, finding 2), record the agents
-    /// Cicada saw connect (sources were recorded as they started), offer the tour (seam 3), land on Home.
+    /// Cicada saw connect, land on Home, where one card waits (`HomeStart`): no tour offer beside it (ruling 124).
     static func finishSteps(recorded: [FoundItemID]) -> [StartStep] {
-        [.markOnboarded, .recordGettingStarted(recorded), .showHome]   // no tour offer on top: Home has one card
+        [.markOnboarded, .recordGettingStarted(recorded), .showHome]
     }
 
     /// Set up later. From Welcome it still saves the name (G117 R1); from a later page the name is saved and what
-    /// the person started keeps running. Never the tour — it follows a finished setup, not a skip. A nil name is one the
+    /// the person started keeps running. A nil name is one the
     /// person never confirmed (the Mac account's, untouched — `WelcomeName.unconfirmed`): nothing is saved for it.
     static func laterSteps(name: String?, ownerSaved: Bool) -> [StartStep] {
         let save = !ownerSaved && name != nil ? [StartStep.saveOwner(trimmed(name ?? ""))] : []
