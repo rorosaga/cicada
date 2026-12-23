@@ -50,7 +50,7 @@ struct HomeView: View {
     var body: some View {
         let showsResults = FindPanelBody.showsBody(placement: .page, query: search.model.query,
                                                    mode: search.model.mode)
-        // One clock per evaluation, so every section agrees on which UTC day "today" is.
+        // One clock per evaluation, so every section agrees on which day "today" is.
         let today = Date()
         let _ = runner.checklistRevision
         // Owner 2026-10-14 — the person's state orders the page: setup leads only while it is whole and the person has

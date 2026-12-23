@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import time
 from datetime import date
 from pathlib import Path
 
@@ -37,6 +38,15 @@ def _commit(repo: Path, rel: str, text: str, *, author: str | None, when: str) -
          env={"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
 
 
+@pytest.fixture(autouse=True)
+def utc(monkeypatch):
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
 @pytest.fixture
 def repo(tmp_path) -> Path:
     r = tmp_path / "memory"
@@ -52,9 +62,9 @@ def repo(tmp_path) -> Path:
     return r
 
 
-def test_memory_write_days_by_author_buckets_by_utc_day(repo):
+def test_memory_write_days_by_author_buckets_by_the_persons_day(repo):
     days = run(consumption_stats.memory_write_days_by_author(repo, "gpt-5.4-mini"))
-    assert days == {"2026-08-01": 1, "2026-08-02": 1}, "the -07:00 commit is the next UTC day"
+    assert days == {"2026-08-01": 1, "2026-08-02": 1}, "the -07:00 commit is the next day in UTC, this suite's zone here"
     assert run(consumption_stats.memory_write_days_by_author(repo, "user")) == {"2026-08-03": 2}
     assert run(consumption_stats.memory_write_days_by_author(repo, "unknown")) == {"2026-08-04": 1}
     assert run(consumption_stats.memory_write_days_by_author(repo, "nobody")) == {}

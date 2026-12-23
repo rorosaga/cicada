@@ -114,7 +114,7 @@ def _conversations(memory_path: Path, result: dict) -> tuple[list[dict], int]:
         if not fm or fm.get("deleted"):
             continue
         rows.append({"title": sensitive_titles.title_shown(fm.get("title"), fm) or "A conversation",
-                     "day": days.get(eid) or str(fm.get("timestamp") or "")[:10] or None})
+                     "day": days.get(eid) or str(episode_ids.local_day(fm.get("timestamp")) or "") or None})
     rows.sort(key=lambda r: r["day"] or "", reverse=True)
     return rows[:CONVERSATIONS_MAX], len(rows)
 
