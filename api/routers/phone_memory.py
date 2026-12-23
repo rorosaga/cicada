@@ -26,6 +26,9 @@ class FindRequest(BaseModel):
 class PhoneAskRequest(BaseModel):
     id: str = Field(pattern=r"^[A-Za-z0-9-]{8,64}$")
     query: str = Field(min_length=1, max_length=phone_memory.QUERY_MAX)
+    # Ruling 120: this phone shows an open question under the answer; the ids are the ones the conversation has shown.
+    withQuestion: bool = False
+    skipQuestions: list[str] = Field(default_factory=list, max_length=200)
 
 
 def _device(request: Request):
@@ -72,7 +75,8 @@ async def phone_ask(body: PhoneAskRequest, request: Request, settings: Settings 
         async def run() -> None:
             try:
                 resolved, _why = await engine_select.resolve_settings(settings, user_triggered=True)
-                got = await asyncio.to_thread(phone_memory.answer, Path(memory), body.query, resolved=resolved)
+                got = await asyncio.to_thread(phone_memory.answer, Path(memory), body.query, resolved=resolved,
+                                              skip=body.skipQuestions if body.withQuestion else None)
             except Exception:  # noqa: BLE001 - no engine to resolve: said as any other fault
                 got = phone_memory.failed()
             phone_memory.asks.finish(device.id, body.id, got)

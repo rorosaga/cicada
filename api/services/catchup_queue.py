@@ -260,9 +260,17 @@ def entry(item: InboxItem, open_items: list[InboxItem], on_page: int) -> dict:
     return out
 
 
+def stopped_until_said(items: list[InboxItem]) -> str | None:
+    """The one thing Home may say (ruling 120, the Mac's `HomeCannotWait`): "sensitive" while private text is held back,
+    else "agent_request" while an app asks for more, else None."""
+    kinds = {_kind(i) for i in items if i.status == "pending"}
+    return next((k for k in ("sensitive", "agent_request") if k in kinds), None)
+
+
 def build(items: list[InboxItem]) -> dict:
-    """The served inbox in, the phone's questions out: `{total, pages, items}` in the server's order (the most used
-    pages first, `question_order`), nothing re-ranked here."""
+    """The served inbox in, the phone's questions out: `{total, pages, items, stopped}` in the server's order (the most
+    used pages first, `question_order`), nothing re-ranked here. `stopped`: what waits until the person says
+    (`stopped_until_said`), a word and never how many."""
     open_items = [i for i in items if i.status == "pending" and not is_top_card(i)]
     asked = leads([i for i in items if askable(i)])
     per_page: dict[str, int] = {}
@@ -272,4 +280,5 @@ def build(items: list[InboxItem]) -> dict:
         "total": len(asked),
         "pages": len(per_page),
         "items": [entry(i, open_items, per_page[page_key(i)]) for i in asked],
+        "stopped": stopped_until_said(items),
     }
