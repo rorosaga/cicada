@@ -541,8 +541,12 @@ struct SourceCatalogDetail: View {
         SourceHeadLine.app(rows: Array(agents?.rows.values.map { $0 } ?? []))?.name
     }
 
+    private var ownAccounts: [OwnAccount] { (resolved ?? ownResolved).ownAccounts[row.id] ?? [] }
+
     private var headLine: String? {
-        SourceHeadLine.text(account: (resolved ?? ownResolved).accounts[row.id], streams: pageStreams, app: agentName)
+        let browser = row.entry.savedListKey == nil ? nil : row.browser
+        let account = SourceHeadLine.account((resolved ?? ownResolved).accounts[row.id], own: ownAccounts, browser: browser)
+        return SourceHeadLine.text(account: account, streams: pageStreams, app: agentName)
     }
 
     private var headHelp: String? { SourceHeadLine.help(entryId: row.id, streams: pageStreams, app: agentName) }
@@ -616,7 +620,7 @@ struct SourceCatalogDetail: View {
     @ViewBuilder
     private var browserIdentity: some View {
         if let key = row.entry.savedListKey, let browser = row.browser {
-            BrowserIdentityArea(site: row.entry.title, browser: browser) {
+            BrowserIdentityArea(site: row.entry.title, browser: browser, accounts: ownAccounts) {
                 Task { @MainActor in _ = await reading.setSavedList(key, true) }
             }
         }
@@ -1092,7 +1096,7 @@ struct SourceCatalogDetail: View {
                 SourceSearchHeader(query: $query, prompt: searchPrompt)
                 if let cards = cardChannel {
                     // G245 — a list source's saves are cards under one tab per stream (plan 3.2 item 3).
-                    SourceStreamItemsSection(channel: cards, streams: pageStreams, query: query, startTab: startTab,
+                    SourceStreamItemsSection(channel: cards, streams: pageStreams, accounts: ownAccounts, query: query, startTab: startTab,
                                              historyChannel: historyChannel, onAll: { allSaves($0) },
                                              onDrill: { drill = $0 })
                 }
@@ -1145,7 +1149,7 @@ struct SourceCatalogDetail: View {
             switch drill {
             case .all(let channel):
                 SourceSearchHeader(query: $query, prompt: searchPrompt)
-                if SourceListKey.streamParts(channel) != nil {
+                if SourceListKey.streamParts(channel) != nil || SourceListKey.account(of: channel) != nil {
                     SourceStreamCards(key: channel, query: query, cap: nil) { _ in }
                 } else {
                     SourceItemsSection(channel: channel, saved: savedStyle, query: query, cap: nil) { self.drill = $0 }

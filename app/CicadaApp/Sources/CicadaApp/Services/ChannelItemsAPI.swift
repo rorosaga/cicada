@@ -66,6 +66,9 @@ extension APIClient: ChannelItemsAPI {
                 path += "&folder=" + (folder.addingPercentEncoding(withAllowedCharacters: SourceSearch.queryAllowed) ?? "")
             }
         }
+        if let account = SourceListKey.account(of: channel) {
+            path += "&account=" + (account.addingPercentEncoding(withAllowedCharacters: SourceSearch.queryAllowed) ?? "")
+        }
         let words = SourceSearch.normalized(query)
         guard !words.isEmpty else { return path }
         return path + "&q=" + (words.addingPercentEncoding(withAllowedCharacters: SourceSearch.queryAllowed) ?? "")

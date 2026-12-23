@@ -233,6 +233,13 @@ struct SavedGridColumn: View {
                     SavedPictureResults(find: model.pictureFind, open: { id in Instant.run { model.selected = id } },
                                         clear: { model.clearPictureFind() })
                 }
+                if let page, model.filter.source != nil, page.accounts.count > 1 || model.filter.account != nil {
+                    OwnAccountTabs(accounts: page.accounts, selection: Binding(get: { model.filter.account }, set: {
+                        model.filter.account = $0
+                        model.filter.author = nil
+                        model.selected = nil
+                    }))
+                }
                 if let page, model.filter.source != nil, !page.chips(sourceCount: source?.count).isEmpty {
                     chips(page, sourceCount: source?.count)
                 }
@@ -405,6 +412,7 @@ struct SavedGridColumn: View {
                 let from = save.source.flatMap { sources[$0] }
                 SavedTile(save: save, mark: from?.mark, line: SavedGrid.tileLine(save, source: showsSource ? from : nil, today: today),
                           who: SavedGrid.who(save, filter: model.filter),
+                          from: model.filter.account == nil ? OwnAccount.named(save.item.savedFrom, in: page.accounts) : [],
                           selected: model.selected == save.id, picked: model.selecting?.has(save.id)) {
                     Instant.run { press(save.id) }
                 }
@@ -457,6 +465,8 @@ struct SavedTile: View {
     let mark: String?
     let line: String
     var who = SavedGrid.Who()
+    /// G291: the person's own accounts it was saved from, where they have several and none is chosen above.
+    var from: [OwnAccount] = []
     let selected: Bool
     /// Whether it is picked; nil while nothing is being picked.
     var picked: Bool? = nil
@@ -502,10 +512,12 @@ struct SavedTile: View {
         }
         .buttonStyle(.cicadaPlain)
         .onHover { hovering = $0 }
-        .help([save.item.title, who.line].filter { !$0.isEmpty }.joined(separator: "\n"))
-        .accessibilityLabel([save.item.title, who.line, line].filter { !$0.isEmpty }.joined(separator: ", "))
+        .help([save.item.title, who.line, fromLine].filter { !$0.isEmpty }.joined(separator: "\n"))
+        .accessibilityLabel([save.item.title, who.line, fromLine, line].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(selected || picked == true ? .isSelected : [])
     }
+
+    private var fromLine: String { from.isEmpty ? "" : Copy.Accounts.from(from.map(\.name)) }
 
     private var picture: some View {
         let shape = CicadaTheme.shape(CicadaTheme.cornerRadiusSmall)
@@ -524,6 +536,9 @@ struct SavedTile: View {
                 let on = selected || picked == true
                 shape.strokeBorder(on ? CicadaTheme.textSecondary : CicadaTheme.ring(hovering ? .strong : .resting),
                                    lineWidth: on ? 2 : 1)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if !from.isEmpty { OwnAccountFaces(accounts: from, side: 20).padding(CicadaTheme.scaled(6)) }
             }
             .overlay(alignment: .topTrailing) {
                 if let picked { pickMark(picked).padding(CicadaTheme.spacingSM) }

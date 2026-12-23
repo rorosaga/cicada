@@ -36,6 +36,8 @@ struct SavedFilter: Hashable, Sendable {
     var group: String?
     /// G245: the account that posted it, within one source.
     var author: String?
+    /// G291: the person's own account it was saved from (`OwnAccount.handle`), within one source.
+    var account: String?
 
     /// The words the route is asked with: trimmed and cut like a source page's one search.
     var words: String { SourceSearch.normalized(query) }
@@ -47,12 +49,13 @@ struct SavedFilter: Hashable, Sendable {
         next.stream = nil
         next.folder = nil
         next.author = nil
+        next.account = nil
         return next
     }
 
     /// Whether it names less than a whole source: what "Select all" may take (the route refuses more).
     var isNarrow: Bool {
-        source != nil && (stream != nil || folder != nil || author != nil || group != nil || !words.isEmpty)
+        source != nil && (stream != nil || folder != nil || author != nil || account != nil || group != nil || !words.isEmpty)
     }
 
     /// The same saves whatever their order: what a selection belongs to.
@@ -66,7 +69,7 @@ struct SavedFilter: Hashable, Sendable {
     /// The source's own page's "All N" (`SourceListKey.make(channel, stream:, folder:)`): the same list, here.
     static func from(listKey key: String, source: String) -> SavedFilter {
         let parts = SourceListKey.streamParts(key)
-        return SavedFilter(source: source, stream: parts?.stream, folder: parts?.folder)
+        return SavedFilter(source: source, stream: parts?.stream, folder: parts?.folder, account: SourceListKey.account(of: key))
     }
 
     /// `GET /saved/items?…`: every value but the unreserved characters encoded, so `&`, `=`, `+` and `#` stay words.
@@ -82,6 +85,7 @@ struct SavedFilter: Hashable, Sendable {
         if !words.isEmpty { path += "&q=" + encoded(words) }
         if let group, !group.isEmpty { path += "&group=" + encoded(group) }
         if let author, !author.isEmpty { path += "&author=" + encoded(author) }
+        if let account, !account.isEmpty { path += "&account=" + encoded(account) }
         return path
     }
 }
@@ -171,6 +175,8 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
     var folders: [Folder] = []
     /// G245: the accounts the source's saves were posted by, most saves first (before the account filter).
     var authors: [Author] = []
+    /// G291: the person's own accounts on the source, most saves first (before that filter); empty with one.
+    var accounts: [OwnAccount] = []
     /// G260 S5: his groups with their counts under the filter (before the group and the find), then Other and none.
     var groups: [SavedGroupCount] = []
     /// What the filter and the find keep.
@@ -181,7 +187,7 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
     var offset = 0
     var items: [SavedItem] = []
 
-    enum CodingKeys: String, CodingKey { case sources, all, streams, folders, authors, groups, total, within, latest, offset, items }
+    enum CodingKeys: String, CodingKey { case sources, all, streams, folders, authors, accounts, groups, total, within, latest, offset, items }
 
     init(sources: [SavedSourceRow] = [], all: Int = 0, streams: [Stream] = [], folders: [Folder] = [], total: Int = 0,
          within: Int = 0, latest: String? = nil, offset: Int = 0, items: [SavedItem] = []) {
@@ -196,6 +202,7 @@ struct SavedItemsPage: Decodable, Hashable, Sendable {
         streams = (try? c.decodeIfPresent([Stream].self, forKey: .streams)) ?? []
         folders = (try? c.decodeIfPresent([Folder].self, forKey: .folders)) ?? []
         authors = (try? c.decodeIfPresent([Author].self, forKey: .authors)) ?? []
+        accounts = (try? c.decodeIfPresent(LossyList<OwnAccount>.self, forKey: .accounts))?.items ?? []
         groups = (try? c.decodeIfPresent([SavedGroupCount].self, forKey: .groups)) ?? []
         total = (try? c.decodeIfPresent(Int.self, forKey: .total)) ?? 0
         within = (try? c.decodeIfPresent(Int.self, forKey: .within)) ?? total
@@ -329,6 +336,7 @@ struct SavedSelection: Equatable, Sendable {
             narrow["stream"] = filter.stream
             narrow["folder"] = filter.folder
             narrow["author"] = filter.author
+            narrow["account"] = filter.account
             narrow["group"] = filter.group
             if !filter.words.isEmpty { narrow["q"] = filter.words }
             body["filter"] = narrow

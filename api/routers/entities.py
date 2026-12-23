@@ -77,6 +77,7 @@ from api.services import (
     quiet_pages,
     repo_context,
     repo_observations,
+    save_accounts,
     save_dates,
     saved_posts,
     same_name,
@@ -619,12 +620,14 @@ def _saved_facts(memory_path: Path, entity_id: str, fm: dict, block: EntityMedia
         return block
     held = source_streams.episodes(memory_path).folders_of
     names = [n for ep in fm.get("source_episodes") or [] for n in held.get(str(ep), ())]
+    mine = save_accounts.told_apart(memory_path, [str(ep) for ep in fm.get("source_episodes") or []])
     when = save_dates.of(memory_path, entity_id)
     # The grid's own picture: the tile a list read brought stands in for a page with none, unless the person chose initials.
     preview = block.preview
     if preview is None and entity_picture.inputs_for(fm).choice != "initials":
         preview = media_preview.served_path(memory_path, entity_id, fm)
     return block.model_copy(update={"folders": list(dict.fromkeys(names)), "posted": when.posted, "saved_day": when.day,
+                                    "saved_from": list(dict.fromkeys(name for names in mine for name in names)),
                                     "preview": preview})
 
 
