@@ -61,6 +61,21 @@ def test_a_namesake_the_notes_list_is_named_as_somebody_else(memory):
     assert "never about Maya: Maya Ortiz. " in said   # not the brother, and not the name the profile itself uses
 
 
+def test_the_fuller_name_in_the_notes_profile_is_the_owners(memory):
+    """ "It names 'Maya Example', so it may not be you" (1 of 3), with "Maya" saved."""
+    _owner(memory, "Maya")
+    _notes(memory, NOTES)
+    assert "Maya Example is Maya's own fuller name" in owner_identity.whose_memory(memory)
+
+
+@pytest.mark.parametrize("line", ["Works with Maya Ortiz", "Maya is a landscape architect", "Mayan History is a hobby"])
+def test_a_name_inside_a_profile_line_is_not_taken_for_the_owners(memory, line):
+    _owner(memory, "Maya")
+    _notes(memory, f"## profile: About me\n- [stated] {line}\n## person: Maya Ortiz\n- [stated] an engineer\n")
+    said = owner_identity.whose_memory(memory)
+    assert "fuller name" not in said and "never about Maya: Maya Ortiz. " in said
+
+
 def test_a_namesake_with_a_page_is_named_and_the_owners_alias_is_not(memory):
     _owner(memory, "Maya")
     page = markdown_parser.parse(memory / "entities" / "maya.md")

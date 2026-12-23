@@ -279,8 +279,9 @@ name in those notes was the person's. The bank's owner page says whose memory it
 - *Somebody else's memory* (the demo, one somebody gave): "me" is the reader, and nothing of the owner's becomes theirs.
 - *No saved name:* the notes are told to the person as theirs, with the name they are under.
 
-People who share the owner's name are named in the line, at most 8 (`_namesakes`: a person page of their own, or their own
-section in the pasted notes, never a name the owner's page or the notes' profile uses). A rule alone was not enough: with only
+People who share the owner's name are named in the line, at most 8 (`_names_like`: a person page of their own, or their own
+section in the pasted notes, never the owner's alias), and so is the fuller name that opens a line of the notes' own profile
+("Maya Example" when only "Maya" is saved), as the owner's. A rule alone was not enough: with only
 a first name saved, a search shows the other person's line by itself, and it was taken for the owner's in 3 of 5 tries.
 `api/tests/test_ask_whose_memory.py`.
 

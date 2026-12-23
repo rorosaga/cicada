@@ -24,6 +24,7 @@ is what keeps a bank's claim lineage from forking — the exact failure mode
 from __future__ import annotations
 
 import json
+import re
 import unicodedata
 from dataclasses import dataclass
 from datetime import date
@@ -251,14 +252,19 @@ _NOT_THEIRS = " If their profile is plainly of someone with another first name, 
 _NAMESAKES = 8
 
 
-def _namesakes(memory_path: Path, owner: str) -> list[str]:
-    """The people the record lists apart from the owner under a name that shares a word with theirs: a person page of
-    their own, or their own section in a memory another AI app kept. A search shows such a person's line alone, and
-    with only "Maya" saved the engine took "Maya Ortiz plays the cello" for the owner's (3 of 5, 2026-12-22). A name
-    the owner's page or the notes' own profile uses is the owner's, never listed."""
+def _names_like(memory_path: Path, owner: str) -> tuple[str, list[str]]:
+    """``(own, apart)``: the fuller name the pasted notes' own profile gives the owner ("" for none), and the people the
+    record lists apart from them under a name that shares a word with theirs.
+
+    ``own``: with only "Maya" saved, a profile opening "Maya Example is …" was told as somebody who "may not be you" in
+    1 of 3 (2026-12-22). Only a name that opens a line of the profile counts, and only the first one.
+    ``apart``: a person page of their own, or their own section in the notes. A search shows such a person's line alone,
+    and "Maya Ortiz plays the cello" was taken for the owner's in 3 of 5. The owner's aliases and ``own`` never count."""
     from api.services import bank_index, memory_import, text_fold
 
     mine, found, own = set(text_fold.words(owner)), {}, ""
+    known = {tuple(text_fold.words(owner))}
+    opens = re.compile(rf"\s*({re.escape(owner)}(?:\s+[^\W\d_a-z][\w\u2019'-]+){{1,3}})\b")
     for f in bank_index.files(memory_path, "episodes"):
         fm = f.frontmatter or {}
         if fm.get("source") != memory_import.SOURCE or fm.get("source_deleted_at"):
@@ -266,21 +272,22 @@ def _namesakes(memory_path: Path, owner: str) -> list[str]:
         for section in memory_import.parse(markdown_parser.parse(f.path).body).sections:
             if section.kind == "person":
                 found.setdefault(_one_line(section.title), None)
-            elif section.kind in ("profile", "preferences", "instructions"):
-                own += " " + " ".join([section.title, *(i.text for i in section.items)])
+            elif section.kind == "profile" and not own:
+                own = next((_one_line(m.group(1)) for item in section.items if (m := opens.match(item.text))), "")
     for f in bank_index.files(memory_path, "entities"):
         fm = f.frontmatter or {}
         if fm.get("owner") is True:
-            own += " . " + " . ".join(str(a) for a in [fm.get("name"), *(fm.get("aliases") or [])])
+            known |= {tuple(text_fold.words(str(a))) for a in fm.get("aliases") or []}
         elif fm.get("type") == "person" and fm.get("status") not in ("dropped", "archived"):
             found.setdefault(_one_line(fm.get("name")), None)
-    own_words = " " + " ".join(text_fold.words(own)) + " "
+    if own:
+        known.add(tuple(text_fold.words(own)))
 
     def apart(name: str) -> bool:
         words = text_fold.words(name)
-        return bool(mine & set(words)) and not set(words) <= mine and f" {' '.join(words)} " not in own_words
+        return bool(mine & set(words)) and not set(words) <= mine and tuple(words) not in known
 
-    return [name for name in found if apart(name)][:_NAMESAKES]
+    return own, [name for name in found if apart(name)][:_NAMESAKES]
 
 
 def whose_memory(memory_path: Path | None, settings=None) -> str:
@@ -293,10 +300,10 @@ def whose_memory(memory_path: Path | None, settings=None) -> str:
     try:
         owner = _one_line(owner_name(memory_path, settings))
         reader = _one_line(load_owner().get("name"))
-        apart = _namesakes(Path(memory_path), owner) if owner and owner != PLACEHOLDER_NAME else []
+        own, apart = _names_like(Path(memory_path), owner) if owner and owner != PLACEHOLDER_NAME else ("", [])
     except Exception as exc:  # noqa: BLE001 - who it is helps an answer; its absence never fails one
         logger.debug(f"whose memory unavailable ({type(exc).__name__})")
-        owner = reader = ""
+        owner = reader = own = ""
         apart = []
     if not owner or owner == PLACEHOLDER_NAME:
         return ("WHOSE MEMORY: it belongs to the person asking, who has not saved their name: no other line is theirs "
@@ -307,11 +314,12 @@ def whose_memory(memory_path: Path | None, settings=None) -> str:
                 f"\"my\" in the message are {reader}, and nothing this memory holds of {owner} is {reader}'s. Asked about "
                 f"themselves, say this is {owner}'s memory and what it says of {reader}, if anything. A question about "
                 f"{owner} is answered from it as any other, never refused. " + _PASTED.format(whom=owner) + _NOT_THEIRS)
+    full = f"{own} is {owner}'s own fuller name, so what is said of {own} is about them. " if own else ""
     others = (f"The record lists these people apart from {owner}, so a line about one of them is never about {owner}: "
               f"{', '.join(apart)}. " if apart else "")
     return (f"WHOSE MEMORY: it belongs to {owner}, the person asking: \"I\", \"me\" and \"my\" in the message are "
             f"{owner}, and what the memory records about {owner} is about them. Sharing a first name makes nobody "
-            f"{owner}. {others}" + _PASTED.format(whom=owner) + _NOT_THEIRS)
+            f"{owner}. {full}{others}" + _PASTED.format(whom=owner) + _NOT_THEIRS)
 
 
 def owner_json_path() -> Path:
