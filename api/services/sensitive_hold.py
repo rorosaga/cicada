@@ -22,16 +22,18 @@ costs the bank-wide half and logs its class, and a prompt is still read by itsel
 model call could run on a bank with one bad file otherwise. **A text that cannot be read is closed:** when masking raises,
 a text with a value or a hit in it (or one that cannot be checked at all) goes as a mark alone. Never raises.
 
-**Agents the person talks to are not this.** recall, ``cicada_sources`` and Ask's cited sources hand the record as stored
-to the person's own agent on the person's own ask, until they remove it. Ask's own model is an engine Cicada runs, so it
-goes through here."""
+**Agents the person talks to read more.** recall, ``cicada_sources`` and Ask's cited sources hand the record as stored to
+the person's own agent on the person's own ask, until they remove it. **Except what Sleep has not checked yet**
+(2026-12-22): nobody has told the person about a value in there, so every door to an agent (:data:`AGENT_DOORS`) passes
+its finished answer through :func:`for_agent`, which holds back the confident values of those conversations alone, by
+value like the rest of this module. Ask's own model is an engine Cicada runs, so it goes through :func:`hold_back`."""
 from __future__ import annotations
 
 import hashlib
 import re
 import sys
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass, replace
 from pathlib import Path
 
 from loguru import logger
@@ -54,6 +56,13 @@ _banks: dict[str, dict[str, _Entry]] = {}
 #: bank -> a value's digest -> the conversations holding it as an exact token. Kept up to date file by file.
 _holding: dict[str, dict[bytes, set[str]]] = {}
 _holding_lock = threading.Lock()
+#: bank -> {file name: its entry}, for :func:`for_agent`: only the conversations Sleep has not checked.
+_unchecked: dict[str, dict[str, _Entry]] = {}
+#: Every door that hands an agent text, as ``file:function``. A new one goes through :func:`for_agent` and is named here
+#: (`test_agent_hold` fails otherwise). The person's own app, phone and terminal are not doors.
+AGENT_DOORS = ("mcp/server.py:_handle_local_tool", "mcp/server.py:_handshake_text", "api/services/tool_door.py:run",
+               "api/remote/runtime.py:_run", "api/routers/capture.py:hook_context_answer",
+               "api/routers/state.py:get_handshake", "api/cli.py:main")
 #: What an engine reads in place of a text this could not read.
 WITHHELD = "[held back: this text could not be checked]"
 
@@ -61,6 +70,7 @@ WITHHELD = "[held back: this text could not be checked]"
 def forget() -> None:
     with _lock:
         _banks.clear()
+        _unchecked.clear()
     with _holding_lock:
         _holding.clear()
 
@@ -170,13 +180,18 @@ def _common(key: str, files: dict, changed: set[str], values: list[str]) -> set[
 
 
 def _cut_in_two(text: str, marks: dict[str, str]) -> str:
-    """A value a length limit cut: at least half of it right before an ellipsis, or at a line's end."""
+    """A value a length limit cut: at least half of it right before an ellipsis, or at a line's end; or its second half
+    right after an ellipsis (an excerpt that starts inside it)."""
     for value, mark in marks.items():
         if not sensitive_text.distinctive(value) or not 6 <= len(value) <= 128:
             continue
         heads = [re.escape(value[:n]) for n in range(len(value) - 1, max(3, len(value) // 2 - 1), -1)]
         rx = re.compile(rf"(?<![\w])(?:{'|'.join(heads)})(?=…|\.\.\.|[\"'”’»)\]]*\s*$)", re.M)
         text = rx.sub(lambda _m: mark, text)
+        if "…" in text or "..." in text:
+            tails = [re.escape(value[-n:]) for n in range(len(value) - 1, max(3, len(value) // 2 - 1), -1)]
+            text = re.sub(rf"(?<=…)\s*(?:{'|'.join(tails)})(?!\w)|(?<=\.\.\.)\s*(?:{'|'.join(tails)})(?!\w)",
+                          lambda _m: mark, text)
     return text
 
 
@@ -252,13 +267,161 @@ def hold_texts(texts, memory_path):
     return [_read_or_close(t, marks, left, by_itself=False) for t in texts] if marks else texts
 
 
+# ---- what an agent reads --------------------------------------------------------------------------------------------
+
+
+def unchecked(fm: dict | None) -> bool:
+    """Has Sleep not looked at this conversation as it is now? One an agent or a parser retired was never checked."""
+    fm = fm or {}
+    return fm.get("processed") is not True or fm.get("processed_by") not in (None, "", "sleep")
+
+
+def _unchecked_rows(bank: str, files) -> list[tuple]:
+    """``[(file, entry)]`` of the unchecked conversations that hold a confident value. Reads only what moved since."""
+    with _lock:
+        known, whole = dict(_unchecked.get(bank) or {}), dict(_banks.get(bank) or {})
+    now: dict[str, _Entry] = {}
+    rows = []
+    for f in files:
+        if not unchecked(f.frontmatter):
+            continue
+        name, stamp = f.path.name, (f.mtime_ns, f.size)
+        entry = next((e for e in (known.get(name), whole.get(name)) if e is not None and e.stamp == stamp), None)
+        if entry is None:
+            try:
+                entry = _read(f)
+            except Exception as exc:  # noqa: BLE001 - one unreadable conversation is no value
+                logger.debug(f"sensitive hold skipped one: {type(exc).__name__}")
+                entry = _Entry(stamp)
+        now[name] = entry
+        if entry.held:
+            rows.append((f, entry))
+    with _lock:
+        _unchecked[bank] = now
+    return rows
+
+
+def _unchecked_marks(memory_path: Path) -> dict[str, str]:
+    """``value -> its mark`` for the unchecked conversations, read from their files for this one call."""
+    bank = str(memory_path)
+    rows = bank_index.derived(memory_path, "episodes", "sensitive_hold.unchecked", lambda fs: _unchecked_rows(bank, fs))
+    marks: dict[str, str] = {}
+    for f, entry in rows:
+        body = f.body() or ""
+        for kind, start, end in entry.held:
+            if value := body[start:end]:
+                marks[value] = HELD_MARK.format(kind=kind)
+    return marks
+
+
+def _is_common(memory_path: Path, value: str) -> bool:
+    """:func:`_common` for one value that stands in an answer, asked of the word index instead of every file, so an
+    answer never waits for the bank to be read. Not known: not common, and it is held."""
+    from api.services import search_index, text_fold
+
+    tokens = text_fold.query_tokens(value)
+    if not tokens:
+        return False
+    try:
+        with search_index.Reader(memory_path) as reader:
+            match = search_index.match_expression(tokens)
+            if reader.count_episodes(match) <= sensitive_text.RARE_CONVERSATIONS + 1:
+                return False
+            ids = list(dict.fromkeys(d for d, _r in reader.ranked("pas", match, 200)))[:40]
+            refs = [d.ref for d in reader.docs(ids).values()]
+        holding = 0
+        for ref in refs:
+            f = bank_index.file(memory_path, "episodes", f"{ref}.md")
+            holding += bool(f is not None and sensitive_text.holds(f.body() or "", value))
+            if holding > sensitive_text.RARE_CONVERSATIONS + 1:
+                return True
+    except Exception as exc:  # noqa: BLE001 - not knowing a value is common masks it: the safe way to be wrong
+        logger.debug(f"sensitive hold could not count a value: {type(exc).__name__}")
+    return False
+
+
+def _agent_text(text: str, marks: dict[str, str] | None) -> str:
+    if marks is None:       # the bank could not be read: the text is read by itself instead, never handed over unread
+        return _read_or_close(text, {}, frozenset(), by_itself=True)
+    return _read_or_close(text, marks, frozenset(), by_itself=False) if marks else text
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from _strings(v)
+    elif isinstance(value, (list, tuple)):
+        for v in value:
+            yield from _strings(v)
+
+
+def _deep(value, marks):
+    if isinstance(value, str):
+        return _agent_text(value, marks)
+    if isinstance(value, dict):
+        return {k: _deep(v, marks) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(_deep(v, marks) for v in value)
+    return value
+
+
+def for_agent(answer, memory_path):
+    """``answer`` as an agent the person talks to may read it: what is confident in a conversation Sleep has not checked
+    is a typed mark, wherever its value stands. A plain string, a tool body's ``Reply`` (its text, segments and data) or
+    any dataclass with those fields (``tool_door.Answer``, the command line's ``Result``); the same object when nothing
+    changed. Once Sleep has read the conversation and the person has been told, the record reads as stored (ruling 60).
+    Never raises."""
+    if answer is None:
+        return answer
+    memory_path = Path(memory_path)
+    rich = is_dataclass(answer)
+    text = (answer.text or "") if rich else str(answer)
+    data, segments = getattr(answer, "data", None), getattr(answer, "segments", None)
+    try:
+        marks = _unchecked_marks(memory_path)
+        if marks:
+            said = [text, *_strings(data)]
+            marks = {(sensitive_text.Guarded(v) if sensitive_text.distinctive(v)
+                      and any(sensitive_text.holds(t, v) for t in said) and _is_common(memory_path, v) else v): m
+                     for v, m in marks.items()}
+        if not marks:
+            return answer
+    except Exception as exc:  # noqa: BLE001 - closed: see `_agent_text`
+        logger.warning(f"Sensitive hold could not read the bank: {type(exc).__name__}")
+        marks = None
+    new_text, new_data = _agent_text(text, marks), _deep(data, marks)
+    if new_text == text and new_data == data:
+        return answer
+    if segments:            # a split is kept only while it still rebuilds the text
+        segments = [(kind, _agent_text(part, marks)) for kind, part in segments]
+        if "".join(part for _k, part in segments) != new_text:
+            segments = None
+    if rich:
+        changed = {"text": new_text, "data": new_data}
+        return replace(answer, **changed, **({"segments": segments} if hasattr(answer, "segments") else {}))
+    if type(answer) is str:
+        return new_text
+    return type(answer)(new_text, code=getattr(answer, "code", None), data=new_data, segments=segments)
+
+
+def warm_for_agent(memory_path) -> None:
+    """The first look at the unchecked conversations, off any answer's budget. Never raises."""
+    try:
+        _unchecked_marks(Path(memory_path))
+    except Exception as exc:  # noqa: BLE001
+        logger.debug(f"sensitive hold not warmed: {type(exc).__name__}")
+
+
 def _keep_across_restarts() -> None:
     """Speed 2026-12-04: a restart read every conversation again before the first engine call. Kept in
     `header_snapshot`, only while this module and the finders it uses are the code that made it."""
-    from api.services import header_snapshot, sensitive_flags, sensitive_text
+    from api.services import header_snapshot, sensitive_flags, sensitive_text, typed_login
 
     header_snapshot.keep("sensitive_hold.entries", _entries_of, _seed_entries,
-                         header_snapshot.code_mark(sys.modules[__name__], sensitive_flags, sensitive_text, authorship))
+                         header_snapshot.code_mark(sys.modules[__name__], sensitive_flags, sensitive_text, typed_login,
+                                                   authorship))
 
 
 _keep_across_restarts()
