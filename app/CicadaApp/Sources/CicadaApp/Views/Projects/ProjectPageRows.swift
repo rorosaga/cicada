@@ -156,6 +156,7 @@ struct ProjectWorkRowView<Trailing: View, MenuItems: View>: View {
     let meta: String?
     let clock: String?
     var isNew = false
+    var isLive = false
     var selected = false
     let owner: GraphNode?
     let open: (() -> Void)?
@@ -184,7 +185,10 @@ struct ProjectWorkRowView<Trailing: View, MenuItems: View>: View {
                 Text(text).font(CicadaTheme.font(size: 14, weight: .medium)).foregroundStyle(CicadaTheme.textPrimary)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 if let meta {
-                    Text(meta).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
+                    HStack(spacing: CicadaTheme.scaled(6)) {
+                        if isLive { LiveDot(diameter: CicadaTheme.scaled(8), color: CicadaTheme.success) }
+                        Text(meta).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
+                    }
                 }
             }
             .modifier(ProjectLineWords(selected: selected, open: open))
@@ -359,6 +363,7 @@ struct ProjectMemoryRow: View {
     let name: String
     let type: EntityType
     let why: String?
+    var isFile = false
     var selected = false
     let open: () -> Void
     var takeOut: (() -> Void)? = nil
@@ -369,9 +374,13 @@ struct ProjectMemoryRow: View {
     var body: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
             ZStack {
-                EntityPicture(id: id, name: name, type: type, size: 26, imageArrived: $pictured)
-                // No made-up picture stands in for one (owner 2026-10-28): the kind's own dot marks the slot.
-                if type != .person && !pictured { TypeDot(type: type) }
+                if isFile {
+                    Image(systemName: "doc.text").font(CicadaTheme.icon(.list)).foregroundStyle(CicadaTheme.textTertiary)
+                } else {
+                    EntityPicture(id: id, name: name, type: type, size: 26, imageArrived: $pictured)
+                    // No made-up picture stands in for one (owner 2026-10-28): the kind's own dot marks the slot.
+                    if type != .person && !pictured { TypeDot(type: type) }
+                }
             }
             .frame(width: CicadaTheme.scaled(26), height: CicadaTheme.scaled(26))
             .accessibilityHidden(true)
@@ -425,6 +434,7 @@ struct ProjectAddSection<Rows: View>: View {
     let all: (String, () -> Void)?
     /// Bumped by the page's key for this list: open the field and take the keys.
     var request = 0
+    var also: AnyView? = nil
     let save: (_ text: String, _ day: String?) -> Void
     @ViewBuilder let rows: () -> Rows
 
@@ -438,6 +448,7 @@ struct ProjectAddSection<Rows: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ProjectHeading(title: title) {
+                if let also { also }
                 if !alwaysOpen, !adding {
                     TextButton(title: Copy.ProjectPages.add, inline: true, action: start).disabled(blocked)
                 }

@@ -5,15 +5,18 @@ question (is a claim current) is asked on every run; a full read ignores what wa
 
 from __future__ import annotations
 
+import asyncio
 import datetime
+import os
 import shutil
 
 from api.config import Settings
-from api.services import bank_index, graph_builder, markdown_parser, tail_reads
+from api.services import bank_index, claim_reads, graph_builder, markdown_parser, sleep_cycle, tail_reads
 from api.services.claims import Claim, write_claims
 from api.services.graph_builder import regenerate_edges_from_claims
 from api.services.hub_builder import regenerate_hubs_and_index
 from api.services.wikilink_resolver import materialize_wikilink_edges
+from api.tests import drain_harness
 
 
 def _page(bank, stem, name, prose, claims=(), **fm):
@@ -121,3 +124,94 @@ def test_graph_edges_is_rewritten_only_when_its_bytes_would_change(tmp_path):
     path.write_text("edges:\n- {source: a, target: b, label: uses}\n")
     assert markdown_parser.write_yaml_if_changed(path, rows) is True
     assert path.read_text() == "edges:\n- source: a\n  target: b\n  label: uses\n"
+
+
+def _behind_its_stamp(page, old, new):
+    """The page's words changed and its size and time as they were: the one change no stamp shows."""
+    st = page.stat()
+    text = page.read_text()
+    assert old in text and len(old) == len(new)
+    page.write_text(text.replace(old, new))
+    os.utime(page, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def test_the_audit_reads_again_what_was_answered_from_memory_and_counts_what_differs(tmp_path):
+    bank = _bank(tmp_path)
+    _tail(bank)
+    tail_reads.audit(bank)
+    assert not tail_reads.owed(bank)
+    _tail(bank)
+    assert tail_reads.owed(bank)
+    assert tail_reads.audit(bank) == (8, 0) and tail_reads.audit(bank) == (0, 0)
+
+    _behind_its_stamp(bank / "entities" / "bravo-tool.md", "A planner", "A sorting")
+    _behind_its_stamp(bank / "entities" / "topic-page-1.md", "Topic Page 1", "Topic Leaf 1")   # its header
+    _tail(bank)
+    assert b"A planner" in _outputs(bank)["hubs/concepts.md"]
+    assert tail_reads.audit(bank) == (8, 2)
+    _tail(bank)
+    assert b"A sorting" in _outputs(bank)["hubs/concepts.md"] and b"Topic Leaf 1" in _outputs(bank)["hubs/concepts.md"]
+
+
+def test_a_run_draws_the_edges_and_hubs_again_when_its_pass_finds_a_difference(tmp_path, monkeypatch):
+    def seed(root):
+        _bank(root)   # and one page no batch writes: never charged by decay
+        _page(root, "bravo-tool", "Bravo Tool", "## Summary\nA planner for [[Alpha Project]].", confidence=0.9,
+              decay_class="evergreen")
+
+    memory = drain_harness.seed_bank(tmp_path, drain_harness.episode_ids(6), extra=seed)
+    rig = drain_harness.install(monkeypatch)
+    settings = Settings(CICADA_MEMORY_PATH=str(memory), sleep_max_episodes_per_cycle=2, link_enrich_enabled=False)
+    assert settings.memory_path == memory
+
+    async def change(batch_no, _episodes):
+        if batch_no == 3:
+            _behind_its_stamp(memory / "entities" / "bravo-tool.md", "A planner", "A sorting")
+    rig.on_extract = change
+    asyncio.run(sleep_cycle.run(settings, "sleep_t", user_triggered=True, drain=True))
+    assert sleep_cycle.get_sleep_state().edge_differences == 1
+    assert b"A sorting" in _outputs(memory)["hubs/concepts.md"]
+    assert drain_harness.git(memory, "log", "--format=%s", "--", "hubs").splitlines()[0].startswith("Edges redrawn")
+    assert not [ln for ln in drain_harness.git(memory, "status", "--porcelain").splitlines()
+                if "hubs/" in ln or "graph_edges" in ln]
+
+
+def test_the_audit_checks_the_claims_and_the_parsed_pages_a_run_answered_from_too(tmp_path):
+    bank = _bank(tmp_path)
+    page = bank / "entities" / "alpha-project.md"
+    claim_reads.clear()
+    claim_reads.bank_claims(bank)
+    tail_reads.audit(bank)
+    claim_reads.bank_claims(bank)
+    assert tail_reads.owed(bank) and tail_reads.audit(bank) == (8, 0)
+
+    claim_reads.bank_claims(bank)
+    _behind_its_stamp(page, "uses bravo", "owns bravo")   # its size and time say nothing changed
+    assert claim_reads.bank_claims(bank)["alpha-project"][0].text == "uses bravo"
+    assert tail_reads.audit(bank) == (8, 1)
+    assert claim_reads.bank_claims(bank)["alpha-project"][0].text == "owns bravo"
+    tail_reads.audit(bank)
+
+    with markdown_parser.page_cache(bank, run_long=True) as run:
+        assert not tail_reads.owed(bank)
+        markdown_parser.parse(page), markdown_parser.parse(page)
+        assert tail_reads.owed(bank)   # a run that ends here, before its tail, is checked too
+        assert tail_reads.audit(bank) == (1, 0)
+        markdown_parser.parse(page)
+        ((key, held),) = next(iter(run.entries.values())).items()   # what no stamp could show: the kept copy itself is off
+        run.entries[next(iter(run.entries))] = {key: (*held[:3], held[3].replace("robot", "ro-bo"))}
+        assert tail_reads.audit(bank) == (1, 1)
+        assert "robot" in markdown_parser.parse(page).body
+
+
+def test_a_page_whose_claims_are_in_its_ledger_is_no_difference(tmp_path):
+    bank = _bank(tmp_path)
+    _page(bank, "alpha-project", "Alpha Project", "## Summary\nA robot arm.",
+          [Claim(id=f"clm_{i}", text=f"uses part {i} " + "of the long arm " * 8, subject="alpha-project", predicate="uses",
+                 object=f"part-{i}") for i in range(400)])
+    page = bank / "entities" / "alpha-project.md"
+    assert markdown_parser.parse(page).frontmatter["claims_ledger"]["read"]
+    with markdown_parser.page_cache(bank, run_long=True):
+        for _ in range(2):
+            _tail(bank), claim_reads.bank_claims(bank), markdown_parser.parse(page)
+        assert tail_reads.audit(bank) == (8, 0)

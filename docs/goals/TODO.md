@@ -1868,7 +1868,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 57 | Capture for apps without hooks defaults to the tool their model calls as they talk | In force |
 | 58 | Exports are one-time | In force |
 | 59 | One click may open the connector's own port to the internet | In force |
-| 60 | A confident sensitive hit is held back from the engine; an unsure one is reported | In force |
+| 60 | A confident sensitive hit is held back from the engine; an unsure one is reported | In force; amended by 125 |
 | 61 | A chat can change a book's status, and books have covers | In force; amended by 71 |
 | 62 | A save with no reason gets a lean pass: indexed, findable, read once when the person talks about it | Withdrawn by 80 |
 | 63 | A Claude key is served by Anthropic's own SDK, and the next provider's SDK slots in the same way | In force |
@@ -1932,8 +1932,11 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 116 | The Mac app redesign: the answer as a conversation, a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
 | 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
+| 124 | The first launch is three screens and one card on Home; a memory that was here first is opened, and *Not now* on the notch means all it opens by itself | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
+| 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
+| 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
 | 122 | The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened | In force |
 
 ### The rulings
@@ -4579,6 +4582,49 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    **The first run is held.** A memory that already has a question of these kinds older than 30 days settles none of them until told to (`POST /inbox/silence?on=true`; `GET` says `held` and the counts), and then the next Sleep does it; a memory with none starts by itself.
    **A wrong other-name is taken off, not dropped (owner, 2026-12-22, via the orchestrator; G21, G209).** He was asked whether Cicada may remove a wrong name by itself when its own records show the two are different things, listed under Settled by Sleep with Undo: yes. It amends (c) and "the person applies or leaves it" (2026-10-29) for Cicada's own `wrong_alias` suggestions alone. The proof is read again when it acts; never a name the person typed or kept, never the page's own title (`alias_collisions.suggestion`). Only the record counts as proof, never a model's read of the pages; a suggestion it does not prove, or whose pair has an open "same as?", stays open for him and silence does not drop it.
    *Revisit when:* the person undoes one of these, or says a value was kept that they would have corrected.
+121. **Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do (owner, 2026-12-22, via the orchestrator; G209, G148; extends 74, 74b and 74c).**
+   The owner: "two same people or two same things written with different names/nicknames or different languages, all this
+   things maybe can just be merged, but i think should happen under the hood. when smth is not clear that is the same it
+   keeps separate and its noted and once there is evidence that is not the same or it is the same then the action happens."
+   (a) **What it adds to 74, 74b and 74c.** Those join a misspelling, a full name to its short-name page, and two people on
+   two counted signals; a nickname, initials, another alphabet or language, and anything that is not a person stayed a
+   question or nothing. This rule covers those, two pages or a page and a name still waiting for one, people and things.
+   (b) **What joins.** The main model reads both records and every turn that names both, twice, the second time looking for a
+   reason they are two; both say one, on words the code finds. *Said:* the person's own words, in one turn, present the two
+   names as one. Somebody else's words (a named speaker in a meeting) can be wrong, a guess or a joke: they count only as a
+   plain statement about these same two names, and then only when the names are also forms of one name that fit nobody else.
+   *Or a fact:* one line of each side states the same specific fact, resting on a word
+   few other pages say, AND the code itself sees the two titles as forms of one name (nickname, initials, spelling, alphabet; for
+   a thing also a translation, the one form only the reader can see), AND the name fits nobody else, AND no turn names both
+   (74 b). A name's form is never proof, and a shared fact is never proof: a couple shares a house, two sisters a school.
+   (b2) **Two more proofs of one person, read by code first (the orchestrator, 2026-12-22, after the dry run).** *One
+   personal account:* both records hold the same account as their own, exactly, and the names fit. Not when a company
+   or a thing holds it too, when anybody whose name does not fit holds it, when it is not made of the first name of
+   one of the two (a team's, a family's, a fan page's), or when each has another account on that site. *The one other
+   person:* in one turn the person says "<Full Name> and I ..." and then "<Short> and me ..." of the same thing, no
+   sentence of theirs holds both names, and the short name fits nobody else. Both still need the two reads to say one:
+   a page that also holds a stranger's fact stays held. Two different accounts on one site stop every join but the
+   person's own words.
+   (c) **Never:** a person with a thing; two full names that cannot be one person; a name inside a longer one for a thing (a
+   part, a product, a version); the owner's page; a page titled by a relation; a page in a same-name doubt; an alias the
+   person removed; a pair they, or an undo, called two.
+   (d) **The doubt** is one line in `_same_name_doubts.yaml` (`names:`, ids only). While it stands no other lane joins or
+   asks about the pair, and it is read again when something new is said of either. Two reads that say two, on a turn that
+   names both, keep them apart. A pair only the small model thought of leaves no trace.
+   (e) **The question:** only for a doubt whose names fit, or that reads like one, and never one that reads like two: once,
+   with what was said of each ("Is <short>, who sold you a kayak, the same person as <Full Name>, the notary who prepared
+   your deed?"), at most three a run and ten open, brought up when either name is.
+   (f) **Undo** is one tap in Settled by Sleep; undoing a join keeps the two apart for good.
+   (g) **Nothing is swept, and it ships off** (its own switch, `api/scripts/two_names.py on|off`, no restart). It looks at what changed since its last run. It goes on for
+   the owner after a dry run on a copy of his memory over the names of the last nights, the pairs read by a person; a pass
+   over what was there before is a dry run of its own.
+   Unchanged: an alias brings a page to the judge and never decides (2026-10-08), and a reference ("the wind house
+   guy") is not a name. *Why it held up:* measured on invented data, Claude plan: 46 pairs that tempt a wrong join,
+   three runs with every pair let past the small model, 0 wrong joins in 99 readings and 39 of 39 true pairs joined;
+   14 pairs through the real Sleep, three runs, 0 wrong in 18 and 18 of 24 true pairs joined (1 of 8 before); the
+   relatives of 74, three runs, all six pairs apart. What it misses is left apart: a thing written in two languages
+   whose names are still waiting for a page has nothing to join yet. *Revisit when:* the person undoes a join of this
+   rule (`inbox/settled`, `two_names_one`).
 122. **The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened (owner, 2026-12-22, via main and the orchestrator; G125; adds to ruling 12's one home for prices, amends the run items' cap of 200).**
    His words: "a git contribution like graph where at a glance i could see in the year what days stuff was captured and from where, and if sleep ran that day, and i can go into specific days and see the stuff form that day, what things in memory changed, what was the cost of consolidation".
    **Which day (he was asked, and said yes, 2026-12-22):** the day a conversation or save is from, not the day it reached Cicada, so an old export fills the days it speaks of; a save with no date of its own carries the day it arrived. The person's own day, in the machine's zone.
@@ -4625,14 +4671,57 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 119. **A project's page shows the work as it comes in, its days, his calendars and its memories, on one page (owner, 2026-12-22, via main and the orchestrator; G141, G110, G224; amends ruling 45 Q6 and Q7, and ruling 48's five rows a section for this page's Work).**
    His words: "a better view for the project page would be one where i can see what conversations/agents have been working on it, as they come in, a deadlines/simplified calendar view, maybe small rounded corner squares per days like a github contribution graph with days lit up that have deadlines or smth, can sync my calendars, i can see what memories are part of the project, stuff like this". On the drawings: "yeah go ahead build it".
    **The page:** one strip of days, today where the two columns meet; behind it Work, newest first, every conversation and line of his with its app's mark; ahead of it Next, To do and Memories. A lit day and the list it opens come from one rule. Amount is green, a deadline and an event differ by shape and by words, never by colour alone.
-   **Working now is said only when Cicada knows it:** a prompt came in and no end of turn has. That is Claude Code and Codex on his computer, through their hooks; every other app shows when its conversation is kept, never as working. **The hooks record times only:** the app, the session's id, which event (a prompt, an end, an interruption, a failure) and when. Never the prompt, the answer, the error, the folder or the transcript's path. The record stays outside every memory, for 30 days, in the session record that already holds prompt times (G110). After 30 minutes with no sign it stops saying working.
+   **Working now is said only when Cicada knows it:** a prompt came in and no end of turn has. That is Claude Code and Codex on his computer, through their hooks; every other app shows when its conversation is kept, never as working. **The hooks record times only:** the app, the session's id, which event (a prompt, an end, an interruption, a failure, still going) and when. Never the prompt, the answer, the error, the folder or the transcript's path. The record stays outside every memory, for 30 days, in the session record that already holds prompt times (G110). After 30 minutes with no sign it stops saying working.
    **Calendars:** a project shows only the calendars he ticked, never one guessed from a title. Reading only; writing into his calendar needs its own yes. An event is not work and not a mention: it ties no conversation. Same permission and window as before (30 days back, 60 ahead).
    **Memories:** each says why it is there, unless he put it there himself; what he takes out stays out.
    **Unchanged:** ruling 45 Q8 (what ties a conversation), ruling 56 (a project starts only on his ask).
    **Revisit** if a session shows as working when it is not, or if he misses events further than 60 days ahead.
    **Built (slice 1 of 5, 2026-12-22):** the strip of days, Work, Next, To do and Memories over `GET /projects/{id}/work`; the
-   band, Pulse, the standing line, the side panel and the project's one-column-beside-a-list layout are gone. Working now,
-   calendars, the list with Finish and Reopen, and Memories in full follow, each its own PR.
+   band, Pulse, the standing line, the side panel and the project's one-column-beside-a-list layout are gone. Calendars,
+   the list with Finish and Reopen, and Memories in full follow, each its own PR.
+   **Built (slice 2, 2026-12-22): working now.** The card on top of Work says which app is at work and since when, and turns
+   back into *Left off* when the turn ends, is interrupted, or fails. **Mine:** a session with no reply kept yet shows by its
+   app's name when it runs in a repository the project's conversations ran in; two at once share the card. An agent working
+   alone past 30 minutes stays (orchestrator, the same day): its tools tell Cicada it is still going, in the background and
+   at most every two minutes, and what a tool did is never read. A version of
+   Claude Code before 2.1.335 has no word for an interruption, so there it clears after the 30 minutes; Codex asks him once
+   to trust the new hook.
+   **Built (slice 3, 2026-12-22): his calendars.** *Calendars* beside Next ticks which of the Mac's calendars a project
+   shows, from what Cicada already reads: no new permission, nothing written to a calendar, 60 days ahead (his answer).
+   Events are marked on the days ahead and listed in Next, a repeating one once (same series, or same title in the same
+   calendar) with how it goes on: "then every week", or "then 4 more times" when it has no plain rhythm or stops. **Mine:** a full calendar never hides the
+   next deadline; a calendar macOS gave a new id is followed by its name and account, and one that is gone is said, never
+   guessed; no Undo button, since unticking takes a tick back. Writing a deadline into his calendar stays a separate yes.
+   **Built (slice 4, 2026-12-22): the list.** In motion, Quiet and Finished; each row is its project's newest line and what is
+   next. He finishes a project and opens it again; a finished one leaves the sidebar, asks nothing and is not called current to
+   an agent. **Mine:** quiet and resting are one shelf, since both only mean nothing was heard; a part shows on its project's page
+   and in a find, not in the list; finishing a project leaves its parts as they are.
+   **Built (slice 5, 2026-12-22): Memories in full.** People, pages, files and saves apart, why each is there, and Take out with
+   an Undo that puts back exactly what was. **Mine:** the files of a watched folder given to the project are its files, with no
+   tick more; one he takes out stays out however often it is edited; books and papers are pages, a save is a link he kept.
+124. **The first launch is three screens, then one card on Home (owner, 2026-12-22, via main and the orchestrator; G92, G145, G217; amends rulings 36 (D3), 39, 93 and 99 in where they are asked, never in what they allow).**
+   He asked for a first launch "as short and sweet as possible", with a memory that is already there recognised ("memory
+   bank detected") and a look at a notch notification before turning them on, and said yes to the pictures and to what they
+   leave out. **Hello** (or *Your memory is already here*, whose one button opens it) · **Connect your agents**, one click
+   each, with one line for who reads what comes in · **The notch**, *Turn on* or *Not now*. Then Home with one card: paste
+   what another AI app knows, press a question, get an answer before any Sleep. Six screens became three.
+   **What it replaces, in his earlier words:** the Permissions step (2026-11-03) and the Mac's tiles: each permission is
+   asked when its source is turned on, and all of them stay in Settings → Privacy & data; ruling 99's two agent switches in
+   onboarding (2026-12-05): the Agents page alone, still off until turned on; *Bring your memory* as a step (2026-12-01):
+   Home's card and Sources; the *Saved lists* step (2026-10-26, ruling 39's dated line): Sources, nothing ticked for the
+   person; agents grouped by company (2026-10-22, ruling 36 D3): one row each, by product name; "Then try it" (2026-10-24):
+   a row turns green when the agent first calls; *You're set*'s quote and the tour's offer (2026-09-24): the page is gone,
+   the tour starts from Help, Settings and the demo; the menu-bar worm's number explained before it appears (2026-10-23):
+   nothing explains it now, and the worm still arrives as setup closes.
+   **The notch:** *Turn on* is about the notch alone and reads nothing. *Not now* also stops its offers to read an app until
+   Settings turns the notch on. A browser's bookmarks keep their own click, and the notch asks why one was saved only after.
+   **A found memory** is said without who made it, since nothing records that; the screen names an agent only when it is
+   seen using it. Someone who already uses the app never meets this screen.
+   **My readings, marked as mine:** "What do you know about me?" leads the questions only with an engine that looks things
+   up in steps; a memory in one other known folder is used rather than starting an empty one, and with more than one
+   nothing is guessed; the two sounds of 2026-10-24 are one, since setup asks for no permission; Getting started offers
+   the browsers and apps found on this Mac again after setup, since setup no longer does.
+   *Revisit when:* people reach Home and never turn on a source, or ask what the number in the menu bar is.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
    He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page
@@ -5841,6 +5930,17 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     `why != "plan"`); each is a one-line change, costed in G237. Changed-source reads need no engine at all (`source_refresh`).
     **Not yet proved:** no call has reached the real API; G237 names the one small run that does. **Revisit** if that run
     differs from the plan's own spread on pages, claims or spans, or if the first real 429 does not read as designed.
+125. **A likely secret Sleep has not checked yet reaches no agent (owner, 2026-12-23, via main and the orchestrator; G235;
+    amends ruling 60's "An agent the person talks to reads the record as stored until they remove it").** Shown this change
+    with the recommendation to take it, among the work waiting on him, the owner said yes to all of it: *"make sure to merge
+    everything"*. Ruling 60 rests on the person having been told what a conversation holds, and until Sleep reads it nobody
+    has told them. So until then every door to an agent (`sensitive_hold.AGENT_DOORS`: the MCP server, the tool door, the
+    remote connector, the note beside a message, the handshake, the command line in an agent's shell) holds back that
+    conversation's confident values as `[held back: <kind>]`, as an engine reads them. **Unchanged:** once Sleep has checked
+    it, an agent reads the record as stored until the person chooses Remove; an unsure hit is read, checked or not; the
+    person's own app, phone and terminal show their words; the stored body is never touched. A new door goes through
+    `for_agent` or `test_agent_hold` fails. **Revisit** if an agent is often refused a value the person wanted it to have.
+
 60. **A confident sensitive hit is held back from the engine; an unsure one is reported (owner 2026-11-04, G235).** Asked
     "hold back confident hits and only report unsure ones", the owner: "Yes hold them back." Before any engine read,
     `sensitive_text` finds likely credentials, card and bank numbers and ID numbers with no model. Confident

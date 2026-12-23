@@ -270,8 +270,9 @@ the detail keeps the series (`PROJECT_SHAPE` g141-4, 2026-10-19: 40 % of the lis
 while Sleep runs and each commits alone over its own pages as `Cicada-Author: user`,
 `user/companion_app`.
 **g141-7 (2026-10-27, ruling 45).** A row and the detail's `project` carry `mine`, `mineVia`, `description` and
-`descriptionBy` {by, day, session?}, and `oneLiner` is the person's description when there is one. `GET /projects` (g141-10, ruling 56) sends
-only the person's own rows; `project_timeline.list_projects`, which `followups` reads, still holds every page. `suggested`
+`descriptionBy` {by, day, session?}, and `oneLiner` is the person's description when there is one. `GET /projects` (ruling 56) sends
+only the person's own rows, each since g141-12 with `last`, the newest row of its Work (`project_work.newest`; null with none), and
+`finishedOn`; `project_timeline.list_projects`, which `followups` reads, still holds every page. `suggested`
 and `dismissed` are always empty, kept one release for a client built against g141-7..9 (remove after 0.9). A page not
 started answers on `GET /projects/{id}/timeline` as before, `mine: false`.
 The detail adds `influences` [{id, source, label, url, entity, entityType, tag, how, by, day, claimId, predicate, ref,
@@ -287,20 +288,36 @@ page writes nothing; a GitHub repository page joins `repositories:` through `git
 a refusal that can only be checked once the page exists, such as a `part-of` claim naming the new project, or any other
 failure while attaching removes the new page and restores each back-link, `project_ownership.create_with_pages`; the
 description is scrubbed on every door, `clean_description`, its count ledgered as `project`), `POST /projects/{id}/accept` {name?} ("Add to my projects": a fallback page is retyped in place; a `g-p-` id is a 404
-since ruling 56), `POST /projects/{id}/dismiss` ("Remove from my projects"), `PATCH /projects/{id}` {name?, description?},
-`POST /projects/{id}/pages` {entity, remove?} (Pages in this project; a repository page is one of its repositories,
+since ruling 56), `POST /projects/{id}/dismiss` ("Remove from my projects"), `PATCH /projects/{id}` {name?, description?, finished?},
+`POST /projects/{id}/pages` {entity, remove?, undo?} (`undo` takes the person's own removal back, exactly; Pages in this project; a repository page is one of its repositories,
 ruling 53, and its removal unlinks it — remembered — and says "Not part of it"; `project_ownership.attach`),
-`POST /projects/{id}/conversations` {episode, remove?} (the whole conversation — every episode of its session or source
+`POST /projects/{id}/conversations` {episode, remove?, undo?} (the whole conversation — every episode of its session or source
 id — in one page write), `POST /projects/{id}/influences` {url? | what? | entity?, how?,
 note?} and `POST /projects/{id}/influences/withdraw` {claimId, page?} | {ref, predicate?}. `GET
 /projects/{id}/conversations?offset&limit` (≤ 200) answers {project, total, counts: {repo, named, claims, added, provider,
 relay}, conversations: [TimelineConversation + {day, why, relayed, providerLabel, manual}], offset, partial} — the same
 ETag folding as the timeline, no ETag while the word index builds or a raw scan answered (`partial`).
+`GET /projects/{id}/calendars` (ruling 119) answers {project, synced, calendars: [{id, title, account, provider, ticked,
+missing}]}, the picker's list, from the last sync's own record (it asks macOS for nothing); `PUT` {ids} is the whole list of
+ticked ones, so sending the list before undoes it (400 for an id no sync named, at most 50; `project_ownership.set_calendars`,
+person only). The timeline (`g141-11`) carries `calendars`, the ticked ones, and `events: [{id, title, day, endDay, at,
+calendar, series}]` from yesterday on, soonest first, at most 600; its ETag folds `project_calendars.token`, so a calendar
+that goes with no event moving still reaches an open page. Since `g141-13` a row of `pages` has its `group` (people, pages,
+files, saves), a save its `origin`, and the files of a watched folder given to the project (`project_id`) are rows too, with
+`episodeId`, `folder`, and `by`, the agent whose recorded edit its words are; taken out through `/conversations`. The ETag
+folds `project_pages.folders_token`.
 `GET /projects/{id}/work?day&before` (ruling 119) is what happened in a project, day by day: {project, total,
 conversations, days: [{day, n}], rows: [{id, kind: conversation | line | happening, day, at, kept, text, said, app,
-chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, resume, proposed, partial}. `days` counts
+chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, working: [{app, since, conversation?}], resume, proposed,
+partial}. `days` counts
 the same rows `rows` pages through (whole days, newest first; `before` a day for the next page, `day` for one day unfolded),
-so a counted day always has rows. The same ETag folding as the timeline, never today or a viewer zone in it.
+so a counted day always has rows. The same ETag folding as the timeline, never today or a viewer zone in it, and the
+`sessions` component. `working` (first page only) is the sessions at work now, newest prompt first
+(`continuity_sessions.working`, `mcp/conversation.md`): the app and when its last prompt came in, never the prompt;
+`conversation` once a first reply was kept. A session is the project's when its conversation is; before that, when it runs in
+a repository the project's own conversations ran in.
+**`sessions` in `GET /sync/version`** is a stamp of who is at work, not of the registry file: it moves when a session starts
+or ends its work and when one passes the 30-minute cap, and on no other write.
 
 **`POST /sources/site-change` (G221, owner 2026-11-25)** — the same body as the two routes below, for a click that
 changed a site's save control when nothing on the page said which way. The record decides (`site_saves.on_list`): a

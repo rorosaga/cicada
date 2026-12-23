@@ -339,12 +339,9 @@ struct SidebarProjects: View {
     /// The order on screen, so a row never moves under the pointer (`held`).
     @State private var order = Held()
 
-    /// The page's Current list in the page's own order, without the sub-projects indented there and without what has gone
-    /// quiet, at most `projectLimit`.
+    /// The page's projects in motion in the page's own order, never a quiet or a finished one, at most `projectLimit`.
     static func shown(_ projects: [ProjectRow], today: ISODay) -> [ProjectRow] {
-        let current = ProjectsModel.entries(projects.filter(\.mine), tab: .current, query: "", today: today)
-            .prefix { if case .quiet = $0 { false } else { true } }
-        return Array(current.compactMap(\.line).filter { $0.depth == 0 }.map(\.row).prefix(ShellMetrics.projectLimit))
+        Array(ProjectsModel.shelves(projects.filter(\.mine), today: today).moving.prefix(ShellMetrics.projectLimit))
     }
 
     struct Held: Equatable { var bank: String?; var day: ISODay?; var ids: [String] = [] }

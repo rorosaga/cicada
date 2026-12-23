@@ -119,7 +119,7 @@ struct PrivacyView: View {
             SearchFilesView()
             // Ruling 84 (2026-11-26): the folders Cicada's own agent may read — its own group, the person's switches.
             AgentReadFoldersGroup()
-            // Owner 2026-11-03: onboarding's Permissions rows, reachable later — the same component, live.
+            // Owner 2026-11-03: one live row per macOS permission.
             SettingsGroupCard {
                 SettingsRow(.permissions, title: Copy.MacPermissions.settingsTitle) { EmptyView() } below: {
                     MacPermissionsRows(place: .settings)

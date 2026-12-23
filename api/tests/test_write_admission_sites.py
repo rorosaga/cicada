@@ -442,6 +442,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "PATCH /projects/{project_id}": (ADMITTED, None),
     "POST /projects/{project_id}/conversations": (ADMITTED, None),
     "POST /projects/{project_id}/pages": (ADMITTED, None),
+    "PUT /projects/{project_id}/calendars": (ADMITTED, None),   # ruling 119
     "POST /projects/{project_id}/influences": (ADMITTED, None),
     "POST /projects/{project_id}/influences/withdraw": (ADMITTED, None),
     "POST /projects/{project_id}/backlog": (ADMITTED, None),

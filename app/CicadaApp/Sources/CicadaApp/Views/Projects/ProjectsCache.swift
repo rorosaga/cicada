@@ -218,6 +218,9 @@ final class ProjectsCache {
         workDay = (id, day, value)
     }
 
+    /// The picker's list, asked for each time it opens: the calendars of the Mac are not the project's to keep.
+    func calendars(_ id: String) async -> ProjectCalendars? { try? await api.fetchProjectCalendars(id: id) }
+
     // MARK: - Ruling 45 paints
 
     func paint(_ change: ProjectChange, id: UUID) {
@@ -294,10 +297,11 @@ final class ProjectsCache {
 }
 
 /// R-PP3 — when the visible Projects page asks again: a sync version event that moved a component both `/projects`
-/// ETags fold (`entities`, `episodes`, `inbox`; `routers/projects.py`) or the bank itself. A Sleep tick alone does
-/// not: nothing the page shows moved.
+/// ETags fold (`entities`, `episodes`, `inbox`; `routers/projects.py`) or the bank itself, or a session starting or
+/// ending its work (`sessions`, which `/work` alone folds: the other reads answer 304). A Sleep tick alone does not:
+/// nothing the page shows moved.
 enum ProjectsRefresh {
-    static let components = ["entities", "episodes", "inbox", "bank"]
+    static let components = ["entities", "episodes", "inbox", "sessions", "bank"]
 
     static func shouldRevalidate(old: VersionVector?, new: VersionVector?) -> Bool {
         guard let new else { return false }
@@ -386,10 +390,10 @@ struct ProjectPaint: Identifiable, Equatable {
     static func reads(_ change: ProjectChange) -> Set<String> {
         let list = "\u{0}list"
         switch change {
-        case .accept(let id, _), .dismiss(let id), .header(let id, _, _): return [list, "t:\(id)"]
+        case .accept(let id, _), .dismiss(let id), .header(let id, _, _), .finish(let id, _): return [list, "t:\(id)"]
         case .tie(let id, _, _): return ["t:\(id)", "w:\(id)"]
-        case .withdrawInfluence(let id, _, _, _, _), .tiePage(let id, _, _, _, _): return ["t:\(id)"]
-        case .create, .addInfluence: return []
+        case .withdrawInfluence(let id, _, _, _, _), .tiePage(let id, _, _, _, _), .calendars(let id, _): return ["t:\(id)"]
+        case .create, .addInfluence, .giveBack: return []
         }
     }
 
@@ -407,6 +411,8 @@ struct ProjectPaint: Identifiable, Equatable {
                     out.projects[i].mine = true
                     if let name, !name.isEmpty { out.projects[i].name = name }
                 }
+            case .finish(let id, let day):
+                if let i = out.projects.firstIndex(where: { $0.id == id }) { out.projects[i].finishedOn = day }
             case .dismiss(let id):
                 if let i = out.projects.firstIndex(where: { $0.id == id }) { out.projects[i].mine = false }
             case .header(let id, let name, let description):
@@ -439,12 +445,22 @@ struct ProjectPaint: Identifiable, Equatable {
                 if let name, !name.isEmpty { t.project.name = name }
             case .dismiss:
                 t.project.mine = false
+            case .finish(_, let day):
+                t.project.finishedOn = day
             case .withdrawInfluence(_, let claimId, _, let ref, _):
                 t.influences.removeAll { ($0.claimId != nil && $0.claimId == claimId) || ($0.ref != nil && $0.ref == ref) }
-            case .tie(_, _, true):
-                t.conversationCount = max(0, t.conversationCount - 1)
+            case .tie(_, let episode, true):
+                if t.pages.contains(where: { $0.episodeId == episode }) {   // a file of the project's folder
+                    t.pages.removeAll { $0.episodeId == episode }
+                    t.pagesTotal = max(0, t.pagesTotal - 1)
+                } else {
+                    t.conversationCount = max(0, t.conversationCount - 1)
+                }
             case .tiePage(_, let entity, let name, let type, let remove):
                 t = ProjectPagesPaint.apply(t, entity: entity, name: name, type: type, remove: remove)
+            case .calendars(_, let shown):
+                t.calendars = shown
+                t.events.removeAll { event in !shown.contains { $0.id == event.calendar } }   // a new one's come with the answer
             default:
                 break
             }
@@ -463,6 +479,7 @@ struct ProjectPaint: Identifiable, Equatable {
             out.rows.removeAll { $0.conversation?.episodeId == episode && !$0.folds }
             out.total = max(0, out.total - (before - out.rows.count))
             if out.resume?.conversation?.episodeId == episode { out.resume = nil }
+            out.working.removeAll { $0.conversation?.episodeId == episode }
         }
         return out
     }

@@ -3,9 +3,10 @@ import CicadaUI
 
 /// The strip of days over a project (ruling 119): one square a day, today where the page's two columns meet. Behind it,
 /// greener the more happened; ahead of it, what is planned. A deadline is a solid square with a mark in it, so the shape
-/// says it without the colour; every square says itself in words. Pure, so the arithmetic is tested without a window.
+/// says it without the colour, and an event of a calendar
+/// they ticked is an outline with a dot; every square says itself in words. Pure, so the arithmetic is tested without a window.
 enum ProjectDays {
-    enum Mark: Equatable { case none, goal, late, met }
+    enum Mark: Equatable { case none, goal, late, met, event }
 
     struct Square: Identifiable, Equatable {
         let day: ISODay
@@ -40,7 +41,7 @@ enum ProjectDays {
 
     /// `split` is where the left column ends; without one (a narrow page) most of the strip is behind today.
     static func layout(width: CGFloat, split: CGFloat?, side: CGFloat, scale: CGFloat = 1, today: ISODay,
-                       days: [ProjectActivityDay], milestones: [ProjectMilestone],
+                       days: [ProjectActivityDay], milestones: [ProjectMilestone], events: [ProjectEvent] = [],
                        calendar: Calendar = .autoupdatingCurrent, locale: Locale = .autoupdatingCurrent) -> Layout {
         let step = side + gap * scale
         /// 0 on the first day of a week, where the extra gap goes.
@@ -70,10 +71,14 @@ enum ProjectDays {
         while x + side <= width + 0.5 {
             let on = byDay[day.ordinal] ?? []
             let n = amount[day.ordinal] ?? 0
-            squares.append(Square(day: day, x: x, level: level(n, peak: peak), mark: mark(on, day: day, today: today),
+            let happening = day < today ? [] : ProjectEvents.on(day, events, calendar: calendar)
+            let goal = mark(on, day: day, today: today)
+            squares.append(Square(day: day, x: x, level: level(n, peak: peak),
+                                  mark: goal == .none && !happening.isEmpty ? .event : goal,
                                   isToday: day == today, isAhead: day > today,
                                   spoken: Copy.ProjectPages.spokenDay(RelativeDay.phrase(day, today: today, locale: locale), n: n,
-                                                                      goals: on.map { DayWords.inText($0.name) })))
+                                                                      goals: on.map { DayWords.inText($0.name) },
+                                                                      events: happening.map { DayWords.inText($0.title) })))
             let date = day.civil.day
             if day == today {
                 labels.append(Label(text: RelativeDay.phrase(day, today: today, locale: locale), x: x, isToday: true))
@@ -196,6 +201,10 @@ struct ProjectDayMark: View {
                 shape.fill(mark == .late ? CicadaTheme.warning : CicadaTheme.textPrimary)
                 CicadaTheme.shape(1).fill(CicadaTheme.bgBase)
                     .frame(width: side * 0.32, height: side * 0.32).rotationEffect(.degrees(45))
+            case .event:
+                if level > 0 { shape.fill(CicadaTheme.workDay(level)) }   // today: its work so far, under the dot
+                shape.strokeBorder(CicadaTheme.textSecondary, lineWidth: CicadaTheme.scaled(1.5))
+                Circle().fill(CicadaTheme.textSecondary).frame(width: side * 0.3, height: side * 0.3)
             case .met:
                 shape.fill(CicadaTheme.textPrimary)
                 Image(systemName: "checkmark").resizable().scaledToFit().fontWeight(.heavy).frame(width: side * 0.56)

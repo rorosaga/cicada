@@ -120,3 +120,12 @@ def test_a_busy_projects_work_fits_the_pages_budget(big):
     assert search_index.ensure_fresh(big, wait=True, max_age_s=0) == "ready"
     assert project_work.build(big, "proj-01", tz_name="UTC").conversations >= 300
     _within("project work", _p95(lambda: project_work.build(big, "proj-01", tz_name="UTC")), 0.150)
+
+
+def test_the_newest_line_of_every_project_fits_the_lists_budget(big):
+    """Ruling 119: each row of the list says its project's newest line, read for all of the person's projects at once."""
+    from api.services import project_work, sync_ticker
+
+    ids = [f"proj-{p:02d}" for p in range(20)] + [f"proj-{p:02d}-part-{k}" for p in range(20) for k in (0, 1)]
+    with sync_ticker.request_scans(big):   # the route's own: the list has listed the folders already
+        _within("newest lines", _p95(lambda: project_work.newest(big, ids[:40], tz_name="UTC")), 0.080)

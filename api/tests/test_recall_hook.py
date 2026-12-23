@@ -167,3 +167,20 @@ def test_the_shown_line_counts_what_rode_and_never_quotes_it():
     assert line == ("◪ Cicada added 1 page and 1 conversation to this message: alpha-project, ep_2026-11-01_001")
     assert hook_recall.shown_line(hook_recall.Injection("primer text", (), "primer")) is None
     assert hook_recall.shown_line(hook_recall.Injection(None, (), "no_match")) is None
+
+
+def test_a_turn_that_ended_without_a_reply_sends_its_app_session_and_event_and_nothing_else(tmp_path):
+    """Ruling 119 (2): times only. The payload also holds a path, a folder and the error's words; none of it leaves."""
+    base = {"session_id": SID, "cwd": "/home/example/alpha-project", "transcript_path": UPS["transcript_path"],
+            "prompt": PROMPT}
+    for name, extra, event in (("Interrupt", {"source": "user", "reason": "stop"}, "turn_interrupted"),
+                               ("StopFailure", {"error": "rate_limit", "error_details": "secret words",
+                                                "last_assistant_message": "secret words"}, "turn_failed")):
+        rc, calls, out, log = _run(tmp_path, {**base, **extra, "hook_event_name": name})
+        assert (rc, out) == (0, "")
+        assert [c[1] for c in calls] == [{"event": event, "harness": "claude-code", "session_id": SID}]
+        assert "secret" not in log.read_text() and "/home/example" not in log.read_text()
+    _, calls, _, _ = _run(tmp_path, {**base, "hook_event_name": "StopFailure", "agent_id": "a1"})
+    assert calls == [], "a sub-agent's failure is not the end of the person's turn"
+    _, calls, _, _ = _run(tmp_path, {**base, "hook_event_name": "Interrupt"}, environ={"CICADA_RECALL": "off"})
+    assert calls == []

@@ -12,6 +12,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -32,6 +33,18 @@ def _bank(tmp_path: Path) -> Path:
     for sub in ("episodes", "entities", "sources", "inbox"):
         (memory / sub).mkdir(parents=True, exist_ok=True)
     return memory
+
+
+@pytest.fixture
+def own_zone(monkeypatch):
+    """Sets this process's zone, and puts it back after."""
+    def set_zone(name: str) -> None:
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+    yield set_zone
+    monkeypatch.undo()
+    if hasattr(time, "tzset"):
+        time.tzset()
 
 
 def _fm(path: Path) -> dict:
@@ -416,9 +429,14 @@ def test_the_received_date_is_shown_only_when_it_is_days_after_the_item_s_own():
     assert episode_time.received_after("2023-05-01", "not a date") is None
 
 
-def test_the_reader_and_what_came_in_carry_the_received_day(tmp_path):
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="the process's zone cannot be set here")
+@pytest.mark.parametrize("zone, own_day", [("America/Caracas", "2026-10-23"), ("UTC", "2026-10-24"),
+                                           ("Europe/Madrid", "2026-10-24")])
+def test_the_reader_and_what_came_in_carry_the_received_day(tmp_path, own_zone, zone, own_day):
+    """The day a person reads is their own (ruling 34): 01:30 UTC on the 24th is still the 23rd in Caracas."""
+    own_zone(zone)
     memory = _bank(tmp_path)
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime(2026, 10, 24, 1, 30, tzinfo=timezone.utc)
     old = {"id": "ep_2023-05-01_001", "timestamp": "2023-05-01T08:00:00+00:00", "received_at": now.isoformat(),
            "source": "calendar", "origin": "calendar", "title": "Old event", "event_start": "2023-05-01T08:00:00+00:00"}
     live = {"id": "ep_2026-10-24_001", "timestamp": now.isoformat(), "received_at": now.isoformat(),
@@ -430,7 +448,7 @@ def test_the_reader_and_what_came_in_carry_the_received_day(tmp_path):
     assert provenance.episode_document(memory, "ep_2026-10-24_001").received_at is None
     rows = {r["id"]: r for r in channel_items.items(memory, "calendar")["items"]}
     assert rows["ep_2023-05-01_001"]["day"] == "2023-05-01"
-    assert rows["ep_2023-05-01_001"]["received"] == now.date().isoformat()
+    assert rows["ep_2023-05-01_001"]["received"] == own_day
     assert "received" not in rows["ep_2026-10-24_001"]
 
 

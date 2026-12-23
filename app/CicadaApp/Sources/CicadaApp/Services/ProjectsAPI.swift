@@ -9,6 +9,8 @@ protocol ProjectsAPI: Sendable {
     /// Ruling 119: conversations and the person's lines, newest first. `day` asks for one day, unfolded; `before` for the
     /// page that ends before that day.
     func fetchProjectWork(id: String, day: String?, before: String?, etag: String?) async throws -> Conditional<ProjectWork>
+    /// Ruling 119: the calendars of this Mac to pick from, as Cicada last read them.
+    func fetchProjectCalendars(id: String) async throws -> ProjectCalendars
 }
 
 extension APIClient: ProjectsAPI {
@@ -26,5 +28,12 @@ extension APIClient: ProjectsAPI {
         // Both are the server's own `YYYY-MM-DD`, or an `ISODay`'s: nothing to encode.
         let query = day.map { "?day=\($0)" } ?? before.map { "?before=\($0)" } ?? ""
         return try await getConditional(Self.provenancePath("/projects", id, "/work") + query, etag: etag)
+    }
+
+    func fetchProjectCalendars(id: String) async throws -> ProjectCalendars {
+        guard let answer = try await getConditional(Self.provenancePath("/projects", id, "/calendars"), etag: nil).value as ProjectCalendars? else {
+            throw APIError.serverUnreachable
+        }
+        return answer
     }
 }

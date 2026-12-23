@@ -49,6 +49,11 @@ enum ClaudeDesktopConfig {
         return .write(data)
     }
 
+    /// This server is in the file already. Reads only.
+    static func isSetUp(server: [String: Any], at url: URL, fileManager: FileManager = .default) -> Bool {
+        merge(existing: fileManager.contents(atPath: url.path), server: server) == .unchanged
+    }
+
     /// Never creates Claude's folder: a Mac where Claude desktop never ran has nothing to set up yet.
     static func apply(server: [String: Any], at url: URL, fileManager: FileManager = .default) -> Outcome {
         var isDirectory: ObjCBool = false

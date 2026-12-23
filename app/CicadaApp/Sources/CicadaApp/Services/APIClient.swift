@@ -5986,6 +5986,7 @@ extension APIClient {
     func sendProjectChange(_ change: ProjectChange) async throws -> ProjectOwnershipResponse {
         let route = change.route
         if route.method == "PATCH" { return try await patch(route.path, body: route.body) }
+        if route.method == "PUT" { return try await put(route.path, body: route.body) }
         return try await post(route.path, body: route.body)
     }
 

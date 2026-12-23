@@ -292,5 +292,6 @@ def test_the_full_pass_runs_on_every_way_out(tmp_path, monkeypatch, way):
         monkeypatch.setattr(sleep_drain, "classify", lambda *_a, **_k: sleep_drain.DrainStop("plan_limit", "The plan's limit."))
     memory, _built = _run(tmp_path, monkeypatch, keep=True, hook=way)
     assert sleep_cycle.get_sleep_state().touched_differences == 0
+    assert sleep_cycle.get_sleep_state().edge_differences == 0   # the pages its edges and hubs were drawn from
     assert not index_reads.owed(memory)
     _as_a_full_read(memory)

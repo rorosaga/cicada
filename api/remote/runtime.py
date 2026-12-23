@@ -39,7 +39,8 @@ from typing import Callable
 from loguru import logger
 
 from api.remote import catalog
-from api.services import bank_binding, demo_guard, handshake, mcp_tools, telemetry, tool_contract, write_admission
+from api.services import (bank_binding, demo_guard, handshake, mcp_tools, sensitive_hold, telemetry, tool_contract,
+                          write_admission)
 
 HANDLE_RE = re.compile(r"^rc_([a-z0-9]{8})_(\d{4}-\d{2}-\d{2})(?:_([0-9a-f]{8}))?$")
 REFERENCE_HEADER = mcp_tools.REFERENCE_HEADER
@@ -447,7 +448,7 @@ class RemoteRuntime:
             handshake.record("remote", meta, bank=memory_path.name, harness=connector.harness,
                              client_name=connector.last_client)
             text = primer.replace(handshake.CONVERSATION_SLOT, mint_handle(connector.id, today))
-            return text + self._reading_note(memory_path, connector)
+            return sensitive_hold.for_agent(text + self._reading_note(memory_path, connector), memory_path)
         handle = resolve_handle(connector.id, args.get("conversation"), today)
         ctx = self.tool_context(connector, handle, memory_path, bank_name)
         if tool == "cicada_capture_turns":
@@ -463,6 +464,7 @@ class RemoteRuntime:
         else:
             text = _DISPATCH[tool](ctx, args)
         self.conversations.set_hint_sent(handle, ctx.state_hint_sent)
+        text = sensitive_hold.for_agent(text, memory_path)      # before the fence and the reply cap cut it
         if tool in catalog.READ_TOOLS:
             text = _fenced(text, ctx.available or frozenset())
         return text

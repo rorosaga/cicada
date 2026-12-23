@@ -133,6 +133,7 @@ public struct PrimaryActionButton: View {
                 if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
             }
             .frame(minWidth: large ? CicadaTheme.scaled(96) : nil)
+            .largeControlLabel(large)
             .primaryActionInk()
         }
         .primaryActionStyle()
@@ -190,6 +191,27 @@ public struct PillButtonStyle: PrimitiveButtonStyle {
         } else {
             Button(configuration).buttonStyle(.bordered)
         }
+    }
+}
+
+/// The system draws a control at one size whatever Cicada's text size is, so beside words that grew a large button stayed
+/// small. Its plate does follow its label (macOS 26): the label takes the text size, and the padding makes up the rest, so
+/// the 28 pt plate grows by the same factor. At the default size nothing is applied. The bezel before macOS 26 ignores
+/// its label's height, so there the button keeps the system's size.
+private struct LargeControlLabel: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        #if canImport(SwiftUI, _version: 7.0)
+        if on, CicadaTheme.scaled(1) != 1, #available(macOS 26, *) {
+            let inset = CGFloat(6)   // the system's own, above and below a large control's label
+            content.font(CicadaTheme.font(size: 13)).padding(.vertical, max(0, CicadaTheme.scaled(inset) - inset))
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 
@@ -298,6 +320,9 @@ extension View {
 
     /// The prominent action's label ink — see `PrimaryActionInk`.
     public func primaryActionInk() -> some View { modifier(PrimaryActionInk()) }
+
+    /// A large system button's label, at Cicada's text size — see `LargeControlLabel`.
+    public func largeControlLabel(_ on: Bool = true) -> some View { modifier(LargeControlLabel(on: on)) }
 
     /// See `MeadowPillStyleModifier` — the intake's Import / Read now only (R-IA16).
     public func meadowPillStyle() -> some View { modifier(MeadowPillStyleModifier()) }

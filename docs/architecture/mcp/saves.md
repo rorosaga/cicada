@@ -304,7 +304,7 @@ export's own folder; an item must be `/r/<sub>/comments/<id>[/<slug>[/<comment>]
 `Favorites` — the export's; `/@<user>/video|photo/<id>`, with the export's `tiktokv.com/share/video/<id>/` as an alias,
 so a favourite the export brought in is the same row). `reading.json`'s `saved_lists` takes the three keys. **Off by
 default** (review of #596): `list_defaults` never turns one of the three on — `apply_list_defaults` walks only
-`reading_settings.DEFAULT_ON_SAVED_LISTS` (X, Instagram, LinkedIn), since the app has no switch or onboarding row for
+`reading_settings.DEFAULT_ON_SAVED_LISTS` (X, Instagram, LinkedIn), since the app has no switch for
 them yet, so neither the consent nor the remembered off the 2026-10-26 default rests on exists; only the person's own
 `PUT /reading/settings` turns one on. The app follow-up that ships their switches may revisit the default.
 **Spotify and Goodreads join (ROR-128, ruling 72, owner 2026-11-06: a site's terms do not decide this).** Two more

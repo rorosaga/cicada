@@ -9,22 +9,12 @@ extension Copy {
     enum Projects {
         // MARK: The page
         static let page = "Projects"
-        static let current = "Current"
-        static let past = "Past"
-        static let fadingHelp = "Projects in motion until a while ago: quiet longer than their usual rhythm, heard from in the last 90 days"
-        static func showMore(_ next: Int, left: Int) -> String {
-            "Show \(UsageFormat.count(next)) more · \(UsageFormat.count(left)) not shown"
-        }
-        static let showMoreHelp = "Draw the next past projects"
-        static let findPast = "Find a past project…"
         static let tabMenu = "Show"
         static let gathering = "Gathering your projects…"
         static let reading = "Reading this project…"
         static let readingCard = "Reading this page…"
         static let loadFailedTitle = "Couldn't load your projects"
         static let projectFailedTitle = "Couldn't open this project"
-        static let noneCurrent = "Nothing is in motion right now. What you worked on before is under Past."
-        static let nonePast = "Nothing in the past yet."
         static let gone = "This project isn't in this bank any more."
         static let find = "Find a project…"
         static let stillIndexing = "still indexing"
@@ -41,39 +31,6 @@ extension Copy {
             return "Something went wrong reading your projects. Try again in a moment."
         }
         static func noMatch(_ query: String) -> String { "No project matches “\(query)”" }
-
-        // MARK: A row (Projects v2: a name, one line, one signal)
-        static func quietFor(days: Int) -> String { "Quiet \(UsageFormat.count(days)) days" }
-        static let nothingHeard = "Nothing heard yet"
-        /// "Heard yesterday", "Heard 9 days ago" — the distance is `RelativeDay`'s (DR-58).
-        static func heard(_ distance: String) -> String { "Heard \(distance)" }
-        /// A nil name is a milestone named after its own project: only its day is said.
-        static func next(_ name: String?, _ when: String?) -> String {
-            switch (name, when) {
-            case let (name?, when?): "Next · \(name), \(when)"
-            case let (name?, nil): "Next · \(name)"
-            case let (nil, when?): "Next · \(when)"
-            case (nil, nil): "Next · \(noDateYet)"
-            }
-        }
-        static func nextOverdue(_ name: String?, since day: String) -> String {
-            name.map { "Next · \($0), overdue since \(day)" } ?? "Next · overdue since \(day)"
-        }
-        static let noDateYet = "no date yet"
-        static func doneOf(_ p: ProjectProgress) -> String {
-            "\(UsageFormat.count(p.done)) of \(UsageFormat.count(p.total)) done"
-        }
-        static func parts(_ n: Int) -> String { n == 1 ? "1 part" : "\(UsageFormat.count(n)) parts" }
-        /// Projects v3: parts are always shown under their parent, so a row says how many, never a fold state.
-        static func rowLabel(_ name: String, standing: String, parts n: Int) -> String {
-            guard n > 0 else { return "\(name), \(standing)" }
-            return "\(name), \(standing), \(parts(n))"
-        }
-
-        /// A milestone on the lead's plan, read aloud (its mark and day are drawn, never words).
-        static func stepLabel(_ name: String, state: String?, day: String?) -> String {
-            [name, state, day].compactMap { $0 }.joined(separator: ", ")
-        }
 
         // MARK: The band (R-PP10, R-PP12)
         static func happened(_ words: String, _ when: String) -> String { "Happened: \(words), \(when)" }

@@ -172,6 +172,9 @@ class Settings(BaseSettings):
     # separately). Off unless chosen (G117); Settings → Sleep's pref
     # promotes it when CICADA_LLM_MODE is not pinned (R-E13).
     agent_allow_overage: bool = False               # CICADA_AGENT_ALLOW_OVERAGE
+    # Ruling 121 (2026-12-22): Sleep's step for two names of one person or thing (`two_names`). Off by default. On one
+    # computer it is turned on and off with `python -m api.scripts.two_names on|off`, no restart; this turns it on too.
+    two_names: bool = False                         # CICADA_TWO_NAMES
     # Stage 1 through `--json-schema`. OFF until the demo-bank comparison is
     # recorded in G49 (R-E14, R1 §5.4).
     agent_extraction_schema: bool = False           # CICADA_AGENT_EXTRACTION_SCHEMA

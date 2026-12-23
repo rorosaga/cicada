@@ -556,7 +556,9 @@ def recall_hook_command(python: str, repo: Path, harness: str) -> str:
 
 def autorecall_argv(h: Harness, *, home: Path, repo: Path, python: str) -> dict[str, list[dict]]:
     """Both of the recall hook's command sets for one harness, whatever its
-    state. ``on`` registers SessionStart and UserPromptSubmit; it is idempotent
+    state. ``on`` registers SessionStart and UserPromptSubmit, then the events that
+    tell a turn ended with no reply or is still going (ruling 119; the registry skips one the installed
+    harness does not know, and neither decides the state below); it is idempotent
     (``install`` answers ``present`` for an event already right, and updates a
     stale one). ``off`` removes Cicada's recall entries and nothing else
     (``--hook recall``): the Stop hook stays."""
@@ -566,7 +568,8 @@ def autorecall_argv(h: Harness, *, home: Path, repo: Path, python: str) -> dict[
     touches = [f"~/{h.settings}"]
     return {
         "on": [_step("autorecall", [*registry, "install", "--settings", settings, "--event", event,
-                                    "--command", command], touches) for event in RECALL_EVENTS],
+                                    "--command", command], touches)
+               for event in (*RECALL_EVENTS, *hook_registry.TURN_EVENTS.get(h.id, ()))],
         "off": [_step("autorecall-off", [*registry, "uninstall", "--settings", settings, "--hook", "recall"],
                       touches)],
     }
@@ -606,7 +609,7 @@ def _plugin_row(h: Harness, binary: str, *, home: Path, repo: Path, python: str)
     capture, recall = hook_command(python, repo, h.id), recall_hook_command(python, repo, h.id)
     left = [event for event in _SETTINGS_EVENTS
             if hook_registry.status(settings, event=event, command=capture) != "absent"]
-    left += [event for event in RECALL_EVENTS
+    left += [event for event in (*RECALL_EVENTS, *hook_registry.TURN_EVENTS[h.id])
              if hook_registry.status(settings, event=event, command=recall) != "absent"]
     detail = (f"Cicada's hooks are also in ~/{h.settings} ({', '.join(left)}), so they run twice. "
               "Run ./install.sh to remove them." if left else None)

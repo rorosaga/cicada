@@ -72,23 +72,19 @@ final class AgentHarnessModel {
 /// saying what stops working. The browser offers its two profiles (owner ruling 2026-12-05): a separate profile kept for
 /// agents (the default, the agent browser) or full access to the person's own Chrome, whose one step is Chrome's own
 /// remote-debugging switch. Under the choices, two small cards with the GitHub mark (the bundled one, never fetched)
-/// open each harness's repository on the person's click; in Settings they also say what is installed.
+/// open each harness's repository on the person's click and say what is installed.
 ///
-/// One view for onboarding's Agents step, Settings > Agents and the Sources browser's profile line.
+/// One view for Settings > Agents and the Sources browser's profile line.
 /// DR-5 (one neutral button per row), DR-9/DR-10 (ringed cards), DR-39 (only what is on unfolds), DR-40, DR-52 (the
 /// bundled brand mark), DR-59 (calm, no "!"), DR-60 (a key never animates: the reveal is the person's pointer only),
 /// DR-66 (Reduce Motion fades).
 struct AgentHarnessChoices: View {
-    enum Place { case onboarding, settings }
-
-    let place: Place
     /// Where a relaunch the drag helper needs brings the person back.
     let permissionPlace: PermissionPlace
     @State private var model: AgentHarnessModel
     @State private var confirmingOff: AgentHarnessKind?
 
-    init(place: Place, permissionPlace: PermissionPlace, model: AgentHarnessModel? = nil) {
-        self.place = place
+    init(permissionPlace: PermissionPlace, model: AgentHarnessModel? = nil) {
         self.permissionPlace = permissionPlace
         _model = State(initialValue: model ?? AgentHarnessModel())
     }
@@ -104,8 +100,7 @@ struct AgentHarnessChoices: View {
             .settingsCardSurface()
             HStack(spacing: CicadaTheme.spacingSM) {
                 ForEach(AgentHarnessKind.allCases) { kind in
-                    AgentHarnessRepoCard(kind: kind, card: model.status.choice(kind).card,
-                                         showsVersion: place == .settings)
+                    AgentHarnessRepoCard(kind: kind, card: model.status.choice(kind).card)
                 }
             }
         }
@@ -165,7 +160,7 @@ struct AgentHarnessChoices: View {
             ChromeDebuggingRow().settingsCardSurface()
         }
         // The separate profile's own browser: the Agents page's card, the same one (sign-ins, Open, its switch).
-        if kind == .browser, model.status.profile == .separate, place == .settings {
+        if kind == .browser, model.status.profile == .separate {
             AgentBrowserCard().settingsCardSurface()
         }
     }
@@ -233,11 +228,10 @@ struct ChromeDebuggingRow: View {
 }
 
 /// A small card with the bundled GitHub mark: the repository's name and one plain line, opened in the person's browser
-/// on their click only. In Settings it also says what is installed.
+/// on their click only, and what is installed.
 struct AgentHarnessRepoCard: View {
     let kind: AgentHarnessKind
     let card: AgentHarnessStatus.Card
-    var showsVersion = false
     @State private var hovering = false
 
     var body: some View {
@@ -251,7 +245,7 @@ struct AgentHarnessRepoCard: View {
                         .lineLimit(1)
                     Text(Copy.AgentHarness.cardLine(kind)).font(CicadaTheme.captionFont)
                         .foregroundStyle(CicadaTheme.textSecondary).lineLimit(1)
-                    if showsVersion, let line = AgentHarnessRules.installedLine(card) {
+                    if let line = AgentHarnessRules.installedLine(card) {
                         Text(line).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary).lineLimit(1)
                     }
                 }

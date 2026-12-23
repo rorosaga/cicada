@@ -61,6 +61,7 @@ _DETECTED = {
     "spelling": "duplicate_check",
     "alias_collision": "shared_name_check",
     "same_name_doubt": "same_name_review",
+    "two_names": "same_name_review",
 }
 #: ``trigger`` — what a nudge or a proposal was raised under (the commit's own trigger vocabulary).
 _TRIGGERS = {

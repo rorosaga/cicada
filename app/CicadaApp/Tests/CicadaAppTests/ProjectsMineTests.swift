@@ -93,13 +93,16 @@ final class ProjectsMineTests: XCTestCase {
             ProjectWorkRow(id: "r\(n)", day: "2026-09-2\(n)", text: "Row \(n)", conversations: folding,
                            conversation: ProjectConversation(id: "c\(n)", episodeId: "ep_\(n)", title: "Row \(n)"))
         }
-        let page = ProjectWork(project: "p", total: 7, rows: [row(1), row(2), row(3, folding: 5)], resume: row(1))
+        let page = ProjectWork(project: "p", total: 7, rows: [row(1), row(2), row(3, folding: 5)],
+                               working: [ProjectWorking(app: "codex", since: "", conversation: row(1).conversation)], resume: row(1))
         func without(_ n: Int) -> ProjectWork {
             ProjectPaint.apply([ProjectPaint(id: UUID(), change: .tie(id: "p", episode: "ep_\(n)", remove: true))], to: page, project: "p")
         }
         XCTAssertEqual(without(1).rows.map(\.id), ["r2", "r3"])
         XCTAssertEqual(without(1).total, 6)
         XCTAssertNil(without(1).resume)
+        XCTAssertTrue(without(1).working.isEmpty)
+        XCTAssertEqual(without(2).working.count, 1)
         XCTAssertEqual(without(3).rows.map(\.id), ["r1", "r2", "r3"], "a row of five waits for the server's count")
     }
 
@@ -107,10 +110,6 @@ final class ProjectsMineTests: XCTestCase {
     func testThePanelFoldsUnderTheCardWhenNarrow() {
         XCTAssertTrue(ProjectKnowledgeLayout.sideBySide(available: 1100))
         XCTAssertFalse(ProjectKnowledgeLayout.sideBySide(available: 700))
-    }
-
-    func testAListWithNoneOfMineIsEmpty() {
-        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 0, lines: 0, finding: false), .empty)
     }
 
     /// Decision 10: an Add paints the person's tie at once (a proposal they took moves out of the proposals), and

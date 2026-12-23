@@ -40,7 +40,7 @@ from api.services.telegram_capture import (
 from api.services import turn_capture as turn_capture_mod, private_store
 from api.services.transcript_capture import capture_posted, capture_transcript
 from api.services import reminder_hook, reminder_heard, window_capture
-from api.services import sensitive_titles
+from api.services import sensitive_hold, sensitive_titles
 
 router = APIRouter()
 
@@ -290,6 +290,28 @@ def transcript_job(req: "TranscriptCaptureRequest", settings: Settings):
     return target, memory_path, _capture, _after_write(memory_path, target, req, settings)
 
 
+def _turn_time(memory_root, harness: str, session_id: str, events: dict) -> None:
+    """Ruling 119 (2): keep when a session's turn ended, or when it was last seen going, so a project's page says it is at
+    work only while it is. A time only; a failure costs nothing (`continuity_sessions.apply` never raises)."""
+    target = bank_registry.capture_bank(memory_root)
+    if target is not None:
+        continuity_sessions.apply(target.path, bank_paths=continuity_sessions.bank_paths_for(memory_root), harness=harness,
+                                  session_id=session_id, events=events, deadline=None)
+
+
+def _ending(work, req, settings: Settings):
+    """``work`` with the turn's end kept first, when this capture is one: before the transcript is read, so a new
+    prompt sent meanwhile is newer than the end. A resend (``bank_id``) is of a turn long over and says nothing."""
+    if req.hook_event not in continuity_sessions.TURN_END_EVENTS or getattr(req, "bank_id", None):
+        return work
+    at = episode_ids.utc_now_iso()
+
+    def run():
+        _turn_time(settings.memory_root, req.harness, req.session_id, {"ended_at": at})
+        return work()
+    return run
+
+
 @router.post("/capture/transcript")
 async def capture_transcript_endpoint(
     req: TranscriptCaptureRequest,
@@ -316,7 +338,7 @@ async def capture_transcript_endpoint(
     whole session, so the first reply after switching back saves it in full.
     """
     target, memory_path, _capture, _landed = transcript_job(req, settings)
-    result = await answer_within(_capture, _landed)
+    result = await answer_within(_ending(_capture, req, settings), _landed)
     if result is None:
         return accepted(bank=target.name if target is not None else None,
                         redirected_from=target.redirected_from if target is not None else None)
@@ -410,7 +432,7 @@ async def capture_session_endpoint(req: SessionCaptureRequest, request: Request,
             host=req.host)
 
     _landed = _after_write(memory_path, target, req, settings)
-    result = await answer_within(_capture, _landed)
+    result = await answer_within(_ending(_capture, req, settings), _landed)
     if result is None:
         return accepted(bank=target.name if target is not None else None, bank_id=filed,
                         redirected_from=target.redirected_from if target is not None else None)
@@ -514,7 +536,9 @@ class HookContextRequest(BaseModel):
     ``source`` is the harness's SessionStart kind; it is ``Any`` so a value a
     newer harness invents still answers 200 (normalized in the handler)."""
 
-    event: Literal["session_start", "user_prompt_submit"]
+    #: Ruling 119 (2): ``turn_interrupted``, ``turn_failed`` and ``at_work`` carry the harness and the session id and
+    #: nothing else; the time is when they arrive.
+    event: Literal["session_start", "user_prompt_submit", "turn_interrupted", "turn_failed", "at_work"]
     harness: Literal[*continuity_sessions.HARNESSES]
     session_id: str = Field(..., min_length=1, max_length=200)
     cwd: str | None = Field(None, max_length=4096)
@@ -555,12 +579,41 @@ async def hook_context_endpoint(req: HookContextRequest, settings: Settings = De
     return await hook_context_answer(req, settings.memory_root)
 
 
+#: When a finished note must have been checked, counted from the event's arrival: just before the hook's own client stops
+#: waiting (0.9 s, `api/hooks/recall.py`), so a slow machine loses no note it would have got. Past it the note is dropped,
+#: never sent unchecked.
+HOLD_NOTE_BY_S = 0.85
+
+
+async def _held_note(note: str, memory_root, bank: str | None, *, spent_s: float = 0.0) -> str | None:
+    """The finished note as an agent may read it (``sensitive_hold.for_agent``): the one place every part of it, a late
+    note's kept part and a reminder's line included, passes on its way out."""
+    def held() -> str | None:
+        path = bank_registry.bank_dir(memory_root, bank) if bank else None
+        if path is None:
+            target = bank_registry.capture_bank(memory_root)
+            path = target.path if target is not None else None
+        return sensitive_hold.for_agent(note, path) if path is not None else note
+
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(held), timeout=max(0.05, HOLD_NOTE_BY_S - spent_s))
+    except Exception as exc:  # noqa: BLE001 - closed: a note nobody could check is not sent
+        logger.warning(f"hook-context: a note was not checked in time ({type(exc).__name__})")
+        return None
+
+
 async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_catch_up: bool = False) -> dict:
     """The body of ``POST /capture/hook-context``, shared by the backend's route and the recall process
     (``api.hook_server``). ``defer_catch_up``: a stale index is caught up only after the answer is built, never beside
     it (the recall process, whose one job is this answer)."""
     started = time.perf_counter()
     arrived = episode_ids.utc_now_iso()   # G110: the event's own time, before any work
+    if req.event in ("turn_interrupted", "turn_failed", "at_work"):
+        going = req.event == "at_work"
+        await asyncio.to_thread(_turn_time, memory_root, req.harness, req.session_id,
+                                {"seen_at" if going else "ended_at": arrived})
+        return {"additionalContext": None, "injected": [], "reason": "at_work" if going else "turn_over", "shown": None,
+                "latencyMs": int((time.perf_counter() - started) * 1000)}
     source = req.source if isinstance(req.source, str) and req.source in hook_recall.SESSION_SOURCES else None
     budget = hook_recall.PRIMER_BUDGET_S if req.event == "session_start" else hook_recall.PROMPT_BUDGET_S
     # The note aims a little before the wait gives up: its answer still has to come back from the thread to this loop.
@@ -618,6 +671,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
                                       session_id=req.session_id)
         if due:
             note = f"{note}\n\n{due}" if note else due
+    if note:
+        note = await _held_note(note, memory_root, bank, spent_s=time.perf_counter() - started)
     if deferred:
         # After the answer is built: a walk that late can only slow the next message if it comes within ~0.2 s.
         asyncio.get_running_loop().call_soon(search_index.catch_up, list(deferred))

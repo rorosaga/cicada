@@ -19,7 +19,7 @@ enum LocalNetworkStep {
     static func markSeen(defaults: UserDefaults = .standard) { defaults.set(true, forKey: seenKey) }
 }
 
-/// The step's body: the onboarding Permissions step's own row (`PermissionList`, one row: Local network, what it
+/// The step's body: the Permissions list's own row (`PermissionList`, one row: Local network, what it
 /// unlocks, *Allow…* raising macOS's prompt on that click only, or *Allowed*), one line about the firewall's question
 /// only when the firewall is on, and *Continue* — the surface's one primary (DR-5, DR-40). Nothing is required: Continue
 /// never waits on the row. Reuses the row, its card (DR-9, DR-10) and its words; no new pattern, no motion (DR-60).
