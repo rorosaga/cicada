@@ -4614,10 +4614,10 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    (g) **Nothing is swept, and it ships off** (`CICADA_TWO_NAMES`). It looks at what changed since its last run. It goes on for
    the owner after a dry run on a copy of his memory over the names of the last nights, the pairs read by a person; a pass
    over what was there before is a dry run of its own.
-   Unchanged: an alias brings a page to the judge and never decides (2026-10-08), and a reference ("the wind house guy") is
-   not a name. *Why it held up:* measured on invented data, Claude plan: 30 pairs that tempt a wrong join, three runs
-   with every pair let past the small model, 0 wrong joins in 66 readings and 24 of 24 true pairs joined; 14 pairs
-   through the real Sleep, three runs, 0 wrong in 18 and 6 of 8 true pairs joined each run (1 of 8 before); the
+   Unchanged: an alias brings a page to the judge and never decides (2026-10-08), and a reference ("the wind house
+   guy") is not a name. *Why it held up:* measured on invented data, Claude plan: 46 pairs that tempt a wrong join,
+   three runs with every pair let past the small model, 0 wrong joins in 99 readings and 39 of 39 true pairs joined;
+   14 pairs through the real Sleep, three runs, 0 wrong in 18 and 18 of 24 true pairs joined (1 of 8 before); the
    relatives of 74, three runs, all six pairs apart. What it misses is left apart: a thing written in two languages
    whose names are still waiting for a page has nothing to join yet. *Revisit when:* the person undoes a join of this
    rule (`inbox/settled`, `two_names_one`).
