@@ -44,7 +44,7 @@ def _message(subject, paths, *, trigger="sleep/extraction", authors=("model-a",)
 
 def _run_of(memory, commits, monkeypatch, *, window=None):
     """Hand the routes a run: its commit list (the ledger's) and its window."""
-    monkeypatch.setattr(sleep_consolidated, "run_commits", lambda _mp, _drain: list(commits))
+    monkeypatch.setattr(sleep_consolidated, "run_commits", lambda _mp, _drain, _known=(): list(commits))
     start, end = window or (None, None)
     monkeypatch.setattr(sleep_consolidated, "run_window", lambda _mp, _drain: (start, end))
     main.app.dependency_overrides[get_settings] = lambda: settings(memory)
@@ -460,6 +460,7 @@ def test_two_thousand_pages_are_classified_without_parsing_them(tmp_path, monkey
         return real(text, ledger)
 
     monkeypatch.setattr(page_change, "read_version", counting)
+    monkeypatch.setattr(sleep_consolidated, "CAP", 200)
     out = asyncio.run(sleep_consolidated.build(memory, [commit]))
     assert out.counts["updated"] == 5 and out.counts["faded"] == 285 and out.counts["bookkeeping"] == 1710
     assert len(parsed) <= 2 * 6, f"{len(parsed)} page versions parsed: only the pages with prose or lists, two each"

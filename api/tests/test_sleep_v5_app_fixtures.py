@@ -262,7 +262,7 @@ def _items5_wire(tmp_path, monkeypatch) -> dict:
 
     tmp_path.mkdir()
     memory, commits, decay = synthetic_run(tmp_path)
-    monkeypatch.setattr(sleep_consolidated, "run_commits", lambda _mp, _drain: list(commits))
+    monkeypatch.setattr(sleep_consolidated, "run_commits", lambda _mp, _drain, _known=(): list(commits))
     monkeypatch.setattr(sleep_consolidated, "run_window", lambda _mp, _drain: (None, None))
     main.app.dependency_overrides[get_settings] = lambda: settings(memory)
     body = TestClient(main.app).get("/sleep/runs/sleep_items5/items").json()
