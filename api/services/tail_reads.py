@@ -164,7 +164,10 @@ def owed(memory_path: Path) -> bool:
     prefix = os.path.join(str(memory_path), "entities") + os.sep
     with _LOCK:
         served = set(_SERVED)
-    return any(p.startswith(prefix) for p in served | claim_reads.served())
+    cache = markdown_parser.open_page_cache()
+    # A run that ends before its tail may have been answered by its page cache alone.
+    pages = set(cache.served) if cache is not None and cache.run_long else set()
+    return any(p.startswith(prefix) for p in served | claim_reads.served() | pages)
 
 
 def audit(memory_path: Path) -> tuple[int, int]:

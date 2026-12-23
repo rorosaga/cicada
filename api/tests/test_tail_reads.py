@@ -193,7 +193,9 @@ def test_the_audit_checks_the_claims_and_the_parsed_pages_a_run_answered_from_to
     tail_reads.audit(bank)
 
     with markdown_parser.page_cache(bank, run_long=True) as run:
+        assert not tail_reads.owed(bank)
         markdown_parser.parse(page), markdown_parser.parse(page)
+        assert tail_reads.owed(bank)   # a run that ends here, before its tail, is checked too
         assert tail_reads.audit(bank) == (1, 0)
         markdown_parser.parse(page)
         ((key, held),) = next(iter(run.entries.values())).items()   # what no stamp could show: the kept copy itself is off
