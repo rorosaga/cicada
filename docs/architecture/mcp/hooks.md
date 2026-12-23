@@ -169,6 +169,19 @@ same way.
   `timeout` 15 → 7; on a quiet machine both 23 of 40. Tried and dropped: a keep-warm tick that read the last message
   again instead of the fixed text: under the same load it held the interpreter while the next prompt came and pushed
   notes to 445-513 ms.
+- **Rows at once (G149, 2026-12-22).** The page lookup read up to 400 rows one by one, and each row gives Python's
+  interpreter lock up: on a made-up bank of the owner's size it took 11 ms alone and 921 ms beside one busy thread (a
+  catch-up, another note). It now gets its rows in one step (`search_index.rows_at_once`, as `docs`, `inbox_docs` and
+  the topic leg's claims), and the recall process gives the lock over after 0.5 ms, not Python's 5 (`SWITCH_S`): 29 ms.
+  The notes say the same (80 of 80 messages). Under a simulated load on the whole process the late answers barely moved
+  (68 to 60 of 291, within chance): there the note waits for a core, not for the lock. Of dev's 68, 46 had nothing to
+  say on that message in another arm, so `timeout` counts more than notes lost. Tried there with no gain to show, and
+  left out: building the pages before the vector comes, and the catch-up done by the backend.
+- **What a late note was doing (G149, 2026-12-22).** The ledger said only `late_in: note`. A prompt's row now times the
+  parts of that stage (`steps`: `hook_recall.STEPS`, milliseconds; `vector` is counted inside `question` and `topic`
+  too), and the row of a note the budget cut off is written when its thread ends (or after 10 s): `late_step`, the part
+  running at the cut; `would`, the reason the whole note came to (`no_match`: nothing to say), `would_show`, how many
+  pages and conversations it held; `done_ms` and `done_cpu_ms`. Names of steps, enums and numbers, never words.
 - **The primer goes out whatever the rest of a session start costs (G274, 2026-12-11).** On one machine 708 of 1,178
   session starts since the hook shipped were answered `timeout` (179 of 191 from 9 December): the note first walked
   the captured conversations for where the last session in that folder stopped, and a late walk lost the primer too.

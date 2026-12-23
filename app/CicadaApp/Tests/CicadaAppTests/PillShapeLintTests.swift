@@ -80,7 +80,6 @@ final class PillShapeLintTests: XCTestCase {
     }
 
     func testTheComposerIsAPill() throws {
-        XCTAssertTrue(try source("CicadaApp/Views/Home/CatchupView.swift").contains("softCard(shape: .composer"))
         // Past half of one line's height (about 38 pt at 100 %), so one line is a full capsule.
         XCTAssertGreaterThanOrEqual(CicadaTheme.radiusComposer, CicadaTheme.scaled(20))
     }

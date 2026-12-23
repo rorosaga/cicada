@@ -27,8 +27,8 @@ true" (key and what answering it does unchanged). A decay answer shows no confid
 an option by when its claim was last said (a late read does not bump; a later re-saying does), `claim_reconciler`
 writes `Last mentioned <day>` plus `source_episode`, and the contradiction prompts ask for a question to "you" and a
 label of what the statement says. The built-list cache (`inbox_service._BUILT`) is in memory only, so a new release
-never serves old words from it. The app's catch-up chat (`app.md`, "Catch me up") adds two
-routes. `POST /inbox/catchup/turn` `{itemId, message, history, upcoming}` is one turn of the conversation
+never serves old words from it. The catch-up chat adds two
+routes. Neither app has the chat since 2026-12-22 (ruling 120); the routes stay for phone builds made before that. `POST /inbox/catchup/turn` `{itemId, message, history, upcoming}` is one turn of the conversation
 (`catchup_chat.turn`): the engine is resolved as Ask's is — `engine_select.resolve_settings(user_triggered=True)`, a
 person asking is a person present (rulings 4/31/46: never a metered key nobody chose) — and with no engine to call it
 answers `{"engine": false, "why": …}` and spends nothing. The model gets the open question in its plain words with

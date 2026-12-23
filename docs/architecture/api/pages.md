@@ -112,7 +112,9 @@ ledger, which the card never reads). **Ruling 94 (d):** each belief row also say
 cites carries its faded facts (at most five, newest said first, same row shape) in `older` with `olderTotal`; `for_caller`
 drops `older`, so an agent reads the facts through the claims as before. Nothing is matched by similarity: which line a source backs was decided when the
 page was written; the numbering is derived on read and cached per page by its file, ledger and `episodes` stamps (cold
-p50 0.21 ms / p95 1.4 ms, held 0.03 ms on an owner-scale copy). **`GET /episodes/{id}/span`** also names the speaker
+p50 0.21 ms / p95 1.4 ms, held 0.03 ms on an owner-scale copy). **`GET /episodes/{id}/span`** carries `day`, the day its words were
+said by the rule Ask dates its lines with (the turn's time, else the conversation's, in the person's zone; never the id's day), so a quote's label and the
+answer above it agree; null for a page. It also names the speaker
 (2026-12-21, for the words behind an answer): `harness`, `origin`, `source`, `correspondent` as `/text` has them
 (`provenance.speaker_header`), and `typedByAgent` when another agent typed the turn, so `harness` is only the app that received it. **`GET /episodes/{id}/spans`** (ROR-16, `source_spans.for_source`, `storage.md`): every span pointing into one source,
 grouped by page, each page's spans in document order and the pages by where they first point. Offsets and ids, no words

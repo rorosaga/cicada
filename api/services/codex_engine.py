@@ -306,7 +306,8 @@ def response_shim(parsed: ExecResult, requested_model: str):
         "model": requested_model or "",
         "usage": {"prompt_tokens": prompt, "completion_tokens": int(usage.get("output_tokens") or 0),
                   "cache_read_input_tokens": cached, "cache_creation_input_tokens": 0,
-                  "prompt_tokens_details": {"cached_tokens": cached}},
+                  "prompt_tokens_details": {"cached_tokens": cached},
+                  "completion_tokens_details": {"reasoning_tokens": usage.get("reasoning_output_tokens")}},
     })
 
 
