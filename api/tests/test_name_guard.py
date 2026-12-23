@@ -480,7 +480,7 @@ def test_natural_queries_and_links_pass_on_a_real_sized_corpus_and_a_name_in_it_
     _page(m, "dana-rivers", "Dana Rivers", owner=True)
     root = P(__file__).resolve().parents[2]
     n = 0
-    for doc in [root / "CLAUDE.md", *sorted((root / "docs" / "architecture").glob("*.md"))]:
+    for doc in [root / "CLAUDE.md", *sorted((root / "docs" / "architecture").rglob("*.md"))]:
         text = doc.read_text(encoding="utf-8")
         for start in range(0, len(text), 2000):
             n += 1

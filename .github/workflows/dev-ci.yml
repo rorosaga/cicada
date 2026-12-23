@@ -132,6 +132,26 @@ jobs:
           path: web-ui-shots/
           retention-days: 14
 
+  # The graph's script tests (`app/CicadaApp/Tests/graph/`): the real graph.js under the bundled d3, headless, nothing to
+  # install. The Swift jobs never run them, so a failing one sat on dev for weeks (#718 to 2026-12-22). About 2 minutes.
+  graph-scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: The graph's script tests
+        run: |
+          failed=
+          for f in app/CicadaApp/Tests/graph/*.test.js; do
+            echo "::group::$f"
+            node "$f" || failed="$failed $f"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then echo "::error::failed:$failed"; exit 1; fi
+
   # Cicada's tailnet node (ruling 51g, `tailnet/`): its Go tests on Tailscale's in-memory control server, a scratch
   # tailnet. Built without cgo, as the release builds it.
   tailnet-node:

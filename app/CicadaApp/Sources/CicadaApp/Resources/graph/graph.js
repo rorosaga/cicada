@@ -2919,12 +2919,14 @@ class RectGrid {
         for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) if (fn(i * 73856093 ^ j * 19349663) === false) return false;
         return true;
     }
-    hits(x0, y0, x1, y1, skip) {
+    // `under`: rectangles narrower than this are no hit (a small dot under the biggest page's name).
+    hits(x0, y0, x1, y1, skip, under = 0) {
         return !this._each(x0, y0, x1, y1, (key) => {
             const list = this.cells.get(key);
             if (!list) return true;
             for (const r of list) {
                 if (r[4] !== undefined && r[4] === skip) continue;
+                if (r[2] - r[0] < under) continue;
                 if (x0 < r[2] && x1 > r[0] && y0 < r[3] && y1 > r[1]) return false;
             }
             return true;
@@ -3053,6 +3055,9 @@ function drawAmbientLabels() {
         dots.add(dx - dr, dy - dr, dx + dr, dy + dr, m);
     }
     const placed = new RectGrid(40);
+    // The biggest page in view (the owner's, at the fit zoom) may print its name over dots under half its own: in the
+    // middle of its leaves it was otherwise never named, and over those the name still reads as the big page's.
+    const biggest = (candidates.find(c => !nodeIsBubble(c[1])) || [])[1];
     let drawn = 0;
     for (const [r, n] of candidates) {
         if (drawn >= LABEL_BUDGET) break;
@@ -3061,7 +3066,7 @@ function drawAmbientLabels() {
         const sx = n.x * k + transform.x;
         const sy = (n.y + r) * k + transform.y + 3;
         const x0 = sx - w / 2 - 2, y0 = sy - 1, x1 = x0 + w + 4, y1 = y0 + 15;
-        if (dots.hits(x0, y0, x1, y1, n) || !placed.place(x0, y0, x1, y1)) continue;
+        if (dots.hits(x0, y0, x1, y1, n, n === biggest ? nodeRadius(n) * k : 0) || !placed.place(x0, y0, x1, y1)) continue;
         drawn++;
         ctx.globalAlpha = 0.85 * labelFade(baseRadius(n) * k) * Math.min(1, (STATUS_ALPHA[n.status] ?? 0.92) + 0.2);
         ctx.fillText(text, n.x, n.y + r + 3 / k);
