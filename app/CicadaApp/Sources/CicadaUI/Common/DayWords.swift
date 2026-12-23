@@ -133,7 +133,7 @@ public enum DayWords {
     ]).joined(separator: "|"))
 
     /// An answer a model wrote, with every day in it said one way: `inText`, and "Dec 10" reads "December 10th" as
-    /// "2026-12-10" already did. `keeping`: names in it (a page, a conversation) whose own "Dec 10" is not ours to spell.
+    /// "2026-12-10" already did, "14 March 2027" too. `keeping`: names in it (a page, a conversation) whose own "Dec 10" is not ours to spell.
     /// Only for the model's own words; a title or the person's text goes through `inText`. Mirrors `day_words.in_answer`.
     public static func inAnswer(_ text: String, keeping names: [String] = [], now: Date = DayWords.today,
                                 locale: Locale = .autoupdatingCurrent) -> String {
@@ -142,12 +142,13 @@ public enum DayWords {
         // English months are not a Spanish answer's words, so its short days stay.
         guard Self.locale(of: text, app: locale).language.languageCode?.identifier == "en" else { return text }
         let kept = Set(names).filter(holdsShortDay).sorted { $0.count > $1.count }.map(NSRegularExpression.escapedPattern(for:))
-        guard let find = try? NSRegularExpression(pattern: (notProse + kept + [shortDayPattern]).joined(separator: "|"))
+        guard let find = try? NSRegularExpression(pattern: (notProse + kept + [rangePattern, shortDayPattern, dayFirstPattern]).joined(separator: "|"))
         else { return text }
         let source = text as NSString
         let out = NSMutableString(string: text)
         for match in find.matches(in: text, range: NSRange(location: 0, length: source.length)).reversed() {
-            let parts = (1...3).map { match.range(at: $0).location == NSNotFound ? nil : source.substring(with: match.range(at: $0)) }
+            let found = (1...6).map { match.range(at: $0).location == NSNotFound ? nil : source.substring(with: match.range(at: $0)) }
+            let parts = [found[0] ?? found[4], found[1] ?? found[3], found[2] ?? found[5]]
             guard let name = parts[0], let month = months.firstIndex(where: { $0.hasPrefix(name.prefix(3)) }),
                   let number = parts[1].flatMap({ Int($0) }) else { continue }
             // A leap year with no year said: "Feb 29" is a day.
@@ -167,9 +168,14 @@ public enum DayWords {
     private static let months = ["January", "February", "March", "April", "May", "June", "July", "August", "September",
                                  "October", "November", "December"]
     /// "Dec 10", "Dec. 10, 2026", "December 10". Not a month and year, a range, a time or "Dec 10th".
-    private static let shortDayPattern = "(?<![\\w/.:=#-])(" + months.map { "\($0)|\($0.prefix(3))" }.joined(separator: "|")
-        + "|Sept)\\.?[ \u{A0}](\\d{1,2})(?:, (\\d{4}))?(?![\\w/=]|-\\w|:\\d|[ \u{A0}]?[\u{2013}\u{2014}-][ \u{A0}]?\\d|\\.\\d)"
-    private static let shortDay = try! NSRegularExpression(pattern: shortDayPattern)
+    private static let shortDayPattern = "(?<![\\w/.:=#-])(\(monthNames))\\.?[ \u{A0}](\\d{1,2})(?:, (\\d{4}))?\(afterDay)"
+    /// "14 March 2027", as the note a model copied it from had it. Only with its year: "10 March photos" is no day.
+    private static let dayFirstPattern = "(?<![\\w/.:=#\u{2013}\u{2014}-])(\\d{1,2})[ \u{A0}](\(monthNames))\\.?[ \u{A0}](\\d{4})(?!\\.\\w)\(afterDay)"
+    /// "14 to 16 March 2027": the first half has no month of its own, so both stay.
+    private static let rangePattern = "(?<![\\w/.:=#-])\\d{1,2}[ \u{A0}]?(?:[\u{2013}\u{2014},&/-]|to\\b|and\\b|or\\b)[ \u{A0}]?\\d{1,2}[ \u{A0}](?:\(monthNames))\\b"
+    private static let monthNames = months.map { "\($0)|\($0.prefix(3))" }.joined(separator: "|") + "|Sept"
+    private static let afterDay = "(?![\\w/=]|-\\w|:\\d|[ \u{A0}]?[\u{2013}\u{2014}-][ \u{A0}]?\\d|\\.\\d)"
+    private static let shortDay = try! NSRegularExpression(pattern: "\(shortDayPattern)|\(dayFirstPattern)")
 
     /// Two dashes with digits round them: the cheap check before the pattern, since every row drawn comes through here.
     private static func mayHoldDay(_ text: String) -> Bool {
