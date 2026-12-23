@@ -290,6 +290,28 @@ def transcript_job(req: "TranscriptCaptureRequest", settings: Settings):
     return target, memory_path, _capture, _after_write(memory_path, target, req, settings)
 
 
+def _turn_time(memory_root, harness: str, session_id: str, events: dict) -> None:
+    """Ruling 119 (2): keep when a session's turn ended, or when it was last seen going, so a project's page says it is at
+    work only while it is. A time only; a failure costs nothing (`continuity_sessions.apply` never raises)."""
+    target = bank_registry.capture_bank(memory_root)
+    if target is not None:
+        continuity_sessions.apply(target.path, bank_paths=continuity_sessions.bank_paths_for(memory_root), harness=harness,
+                                  session_id=session_id, events=events, deadline=None)
+
+
+def _ending(work, req, settings: Settings):
+    """``work`` with the turn's end kept first, when this capture is one: before the transcript is read, so a new
+    prompt sent meanwhile is newer than the end. A resend (``bank_id``) is of a turn long over and says nothing."""
+    if req.hook_event not in continuity_sessions.TURN_END_EVENTS or getattr(req, "bank_id", None):
+        return work
+    at = episode_ids.utc_now_iso()
+
+    def run():
+        _turn_time(settings.memory_root, req.harness, req.session_id, {"ended_at": at})
+        return work()
+    return run
+
+
 @router.post("/capture/transcript")
 async def capture_transcript_endpoint(
     req: TranscriptCaptureRequest,
@@ -316,7 +338,7 @@ async def capture_transcript_endpoint(
     whole session, so the first reply after switching back saves it in full.
     """
     target, memory_path, _capture, _landed = transcript_job(req, settings)
-    result = await answer_within(_capture, _landed)
+    result = await answer_within(_ending(_capture, req, settings), _landed)
     if result is None:
         return accepted(bank=target.name if target is not None else None,
                         redirected_from=target.redirected_from if target is not None else None)
@@ -410,7 +432,7 @@ async def capture_session_endpoint(req: SessionCaptureRequest, request: Request,
             host=req.host)
 
     _landed = _after_write(memory_path, target, req, settings)
-    result = await answer_within(_capture, _landed)
+    result = await answer_within(_ending(_capture, req, settings), _landed)
     if result is None:
         return accepted(bank=target.name if target is not None else None, bank_id=filed,
                         redirected_from=target.redirected_from if target is not None else None)
@@ -514,7 +536,9 @@ class HookContextRequest(BaseModel):
     ``source`` is the harness's SessionStart kind; it is ``Any`` so a value a
     newer harness invents still answers 200 (normalized in the handler)."""
 
-    event: Literal["session_start", "user_prompt_submit"]
+    #: Ruling 119 (2): ``turn_interrupted``, ``turn_failed`` and ``at_work`` carry the harness and the session id and
+    #: nothing else; the time is when they arrive.
+    event: Literal["session_start", "user_prompt_submit", "turn_interrupted", "turn_failed", "at_work"]
     harness: Literal[*continuity_sessions.HARNESSES]
     session_id: str = Field(..., min_length=1, max_length=200)
     cwd: str | None = Field(None, max_length=4096)
@@ -584,6 +608,12 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     it (the recall process, whose one job is this answer)."""
     started = time.perf_counter()
     arrived = episode_ids.utc_now_iso()   # G110: the event's own time, before any work
+    if req.event in ("turn_interrupted", "turn_failed", "at_work"):
+        going = req.event == "at_work"
+        await asyncio.to_thread(_turn_time, memory_root, req.harness, req.session_id,
+                                {"seen_at" if going else "ended_at": arrived})
+        return {"additionalContext": None, "injected": [], "reason": "at_work" if going else "turn_over", "shown": None,
+                "latencyMs": int((time.perf_counter() - started) * 1000)}
     source = req.source if isinstance(req.source, str) and req.source in hook_recall.SESSION_SOURCES else None
     budget = hook_recall.PRIMER_BUDGET_S if req.event == "session_start" else hook_recall.PROMPT_BUDGET_S
     # The note aims a little before the wait gives up: its answer still has to come back from the thread to this loop.

@@ -38,7 +38,6 @@ from datetime import date
 from pathlib import Path
 from typing import Callable, Iterable
 
-import yaml
 from loguru import logger
 
 from api.services import markdown_parser
@@ -644,7 +643,7 @@ def exclusive_holders(memory_path: Path, settings=None) -> dict[str, list[str]]:
     edges_file = memory_path / "graph_edges.yaml"
     if edges_file.is_file():
         try:
-            data = yaml.safe_load(edges_file.read_text(encoding="utf-8")) or {}
+            data = markdown_parser.load_yaml_file(edges_file) or {}
         except Exception:  # noqa: BLE001
             data = {}
         for e in data.get("edges", []) or []:
@@ -1272,7 +1271,7 @@ def evidence_holders(memory_path: Path, pages: dict[str, tuple[dict, str]], owne
     edges_file = Path(memory_path) / "graph_edges.yaml"
     if edges_file.is_file():
         try:
-            data = yaml.safe_load(edges_file.read_text(encoding="utf-8")) or {}
+            data = markdown_parser.load_yaml_file(edges_file) or {}
         except Exception:  # noqa: BLE001
             data = {}
         for e in data.get("edges", []) or []:

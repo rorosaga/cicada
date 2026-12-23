@@ -256,4 +256,31 @@ final class ProjectWorkTests: XCTestCase {
         }
         XCTAssertEqual(offenders, [], "Projects draws open sections capped with \"All N\" (decision 17), never a fold")
     }
+
+    // MARK: Working now
+
+    /// The card says what today's own line says and takes its place, so the list never shows it twice.
+    func testAWorkingSessionTakesTodaysLineOfItsConversation() throws {
+        let json = #"{"working":[{"app":"codex","since":"2026-09-27T13:12:00Z","conversation":{"id":"s","episodeId":"ep-1","title":"Named"}},{"app":"claude-code","since":"2026-09-27T13:00:00Z"}]}"#
+        let live = try JSONDecoder().decode(ProjectWork.self, from: Data(json.utf8)).working
+        XCTAssertEqual(live.count, 2)
+        let day = today.description
+        func line(_ id: String, day: String, episode: String = "ep-1", folding: Int = 1) -> ProjectWorkRow {
+            ProjectWorkRow(id: id, day: day, at: "\(day)T09:00:00Z", text: "Read the tray edge", app: "codex", conversations: folding,
+                           conversation: .init(id: "s", episodeId: episode, title: "Named"))
+        }
+        let mine = live[0].row(today: day, among: [line("other", day: day, episode: "ep-2"), line("a", day: day)])
+        XCTAssertEqual([mine.id, mine.text, mine.kind, mine.at], ["a", "Read the tray edge", "working", "2026-09-27T13:12:00Z"])
+        let yesterday = live[0].row(today: day, among: [line("a", day: today.adding(-1).description), line("b", day: day, folding: 4)])
+        XCTAssertEqual([yesterday.id, yesterday.text, yesterday.day], ["working:ep-1", "Named", day], "yesterday's line and a fold stay in the list")
+        let unheard = live[1].row(today: day, among: [ProjectWorkRow(id: "x", day: day, text: "No conversation")])
+        XCTAssertEqual(ProjectWorkWords.text(unheard, today: today), OriginIconography.label(for: "claude-code"),
+                       "before its first reply it has only its app's name")
+        XCTAssertNil(unheard.conversation)
+        XCTAssertEqual(Copy.ProjectPages.workingNow(nil), "Working now", "and does not say that name twice")
+    }
+
+    func testAnAnswerWithNoWorkingFieldHasNothingAtWork() throws {
+        XCTAssertTrue(try JSONDecoder().decode(ProjectWork.self, from: Data("{}".utf8)).working.isEmpty)
+    }
 }

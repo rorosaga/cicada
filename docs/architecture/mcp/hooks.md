@@ -14,7 +14,7 @@ wiring stay `install.sh`'s and the app's).
   of the app icon's 1024 px PNG, `app/CicadaApp/Art/AppIcon/Cicada-1024.png`; `claude plugin validate` warns
   `ICON_MISSING` without it), `skills/cicada/SKILL.md` (a
   byte-for-byte copy of the root `SKILL.md`, which stays the source; a test fails on drift), `.mcp.json` (the stdio
-  server `cicada`, which Claude Code lists as `plugin:cicada:cicada`), `hooks/hooks.json` and two POSIX scripts in
+  server `cicada`, which Claude Code lists as `plugin:cicada:cicada`), `hooks/hooks.json`, `hooks/turn.json` and two POSIX scripts in
   `scripts/` — never a top-level `bin/`, which makes claude.ai and Cowork refuse a plugin.
 - **Hooks.** The same five events and the same scripts install.sh registers: `Stop`, `PreCompact` and `SessionEnd`
   run `scripts/cicada-hook capture --harness claude-code` (G105, G110 gate A); `SessionStart` and `UserPromptSubmit`
@@ -29,6 +29,13 @@ wiring stay `install.sh`'s and the app's).
   the same capture script also starts the memory-notes sweep (ruling 43, `api/hooks/memory_notes.py`, detached, only
   when a note changed), so the plugin carries it with no new hook. The plugin's `recall` setting
   (*Remember automatically*, on by default) silences only the recall hooks.
+  **A turn's times (ruling 119):** `Interrupt` and `StopFailure` (it ended with no reply) and, in the background,
+  `PostToolBatch` (it is still going) run the recall command too, and it sends the time only (`conversation.md`, "At
+  work"). In the plugin they live in `hooks/turn.json`, a file of their own named by
+  `plugin.json`: a Claude Code that does not know an event drops the whole file naming it (2.1.120 then ran no hook of the
+  plugin). In a settings file an unknown event is a warning at every start, so `registry.py install` writes these only for
+  a version that knows them (`TURN_MIN`: Claude Code 2.1.335, Codex 0.179.0; Codex has `Interrupt` and `PostToolUse`) and says
+  `unsupported` otherwise. The wiring's on/off state never depends on them.
   **The source-edit hook (G244, ruling 76):** `PostToolUse` on `Edit|Write|MultiEdit|NotebookEdit` runs
   `cicada-hook source-edit --harness claude-code` (`api/hooks/source_edit.py`; the shim and the release launcher map the
   dashed name to the underscored script; timeout 5 s; `install.sh` registers it with a matcher when the plugin is off and

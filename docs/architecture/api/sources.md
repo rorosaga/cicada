@@ -296,11 +296,24 @@ note?} and `POST /projects/{id}/influences/withdraw` {claimId, page?} | {ref, pr
 /projects/{id}/conversations?offset&limit` (≤ 200) answers {project, total, counts: {repo, named, claims, added, provider,
 relay}, conversations: [TimelineConversation + {day, why, relayed, providerLabel, manual}], offset, partial} — the same
 ETag folding as the timeline, no ETag while the word index builds or a raw scan answered (`partial`).
+`GET /projects/{id}/calendars` (ruling 119) answers {project, synced, calendars: [{id, title, account, provider, ticked,
+missing}]}, the picker's list, from the last sync's own record (it asks macOS for nothing); `PUT` {ids} is the whole list of
+ticked ones, so sending the list before undoes it (400 for an id no sync named, at most 50; `project_ownership.set_calendars`,
+person only). The timeline (`g141-11`) carries `calendars`, the ticked ones, and `events: [{id, title, day, endDay, at,
+calendar, series}]` from yesterday on, soonest first, at most 600; its ETag folds `project_calendars.token`, so a calendar
+that goes with no event moving still reaches an open page.
 `GET /projects/{id}/work?day&before` (ruling 119) is what happened in a project, day by day: {project, total,
 conversations, days: [{day, n}], rows: [{id, kind: conversation | line | happening, day, at, kept, text, said, app,
-chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, resume, proposed, partial}. `days` counts
+chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, working: [{app, since, conversation?}], resume, proposed,
+partial}. `days` counts
 the same rows `rows` pages through (whole days, newest first; `before` a day for the next page, `day` for one day unfolded),
-so a counted day always has rows. The same ETag folding as the timeline, never today or a viewer zone in it.
+so a counted day always has rows. The same ETag folding as the timeline, never today or a viewer zone in it, and the
+`sessions` component. `working` (first page only) is the sessions at work now, newest prompt first
+(`continuity_sessions.working`, `mcp/conversation.md`): the app and when its last prompt came in, never the prompt;
+`conversation` once a first reply was kept. A session is the project's when its conversation is; before that, when it runs in
+a repository the project's own conversations ran in.
+**`sessions` in `GET /sync/version`** is a stamp of who is at work, not of the registry file: it moves when a session starts
+or ends its work and when one passes the 30-minute cap, and on no other write.
 
 **`POST /sources/site-change` (G221, owner 2026-11-25)** — the same body as the two routes below, for a click that
 changed a site's save control when nothing on the page said which way. The record decides (`site_saves.on_list`): a

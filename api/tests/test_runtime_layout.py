@@ -58,7 +58,7 @@ def test_release_steps_have_the_shapes_the_app_allows(release, tmp_path):
     assert hook["argv"][:3] == [str(release / "cicada-hook"), "registry", "install"]
     assert len(hook["argv"]) == 9 and hook["argv"][8] == f'"{release / "cicada-hook"}" capture --harness claude-code'
     recall = agent_wiring.autorecall_argv(h, home=tmp_path, repo=REPO, python=PY)
-    assert [s["argv"][6] for s in recall["on"]] == ["SessionStart", "UserPromptSubmit"]
+    assert [s["argv"][6] for s in recall["on"]] == ["SessionStart", "UserPromptSubmit", "Interrupt", "StopFailure", "PostToolBatch"]
     assert recall["off"][0]["argv"] == [str(release / "cicada-hook"), "registry", "uninstall", "--settings",
                                         str(tmp_path / h.settings), "--hook", "recall"]
     spec = agent_wiring.server_spec(memory_root=tmp_path / "m", repo=REPO, python=PY)

@@ -32,7 +32,7 @@ def _talk(bank, eid, *turns, origin="claude-code", sid=None, title="Working on i
     if origin in ("claude-code", "codex"):
         head["harness"] = origin
     if sid:
-        head |= {"session_id": sid, "project_dir": "/tmp/alpha"}
+        head = {"project_dir": "/tmp/alpha", **head, "session_id": sid}
     markdown_parser.write(bank / "episodes" / f"{eid}.md", {**head, "turns": stamps}, body)
     bank_index.invalidate()
     if tie:
@@ -227,3 +227,64 @@ def test_the_list_the_open_day_and_the_strip_agree_on_the_persons_own_clock(bank
         assert datetime.fromisoformat(r.at).astimezone(ZoneInfo(tz)).date().isoformat() == r.day
     for day in wanted:
         assert {(r.id, r.at) for r in _work(bank, tz=tz, day=day).rows} == {(r.id, r.at) for r in page.rows if r.day == day}
+
+
+# --- working now (slice 2) ----------------------------------------------------
+
+SID = "44444444-2222-4333-8444-555555555555"
+NOW = datetime.fromisoformat("2026-10-05T12:00:00+00:00")
+
+
+@pytest.fixture
+def sessions(bank, tmp_path, monkeypatch):
+    from api.services import continuity_sessions as cs
+
+    monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
+
+    def tell(sid=SID, harness="claude-code", **events):
+        assert cs.apply(bank, bank_paths=(bank,), harness=harness, session_id=sid, events=events, deadline=None,
+                        now=NOW) == "ok"
+    return tell
+
+
+def test_a_tied_conversation_shows_as_working_until_its_turn_ends(bank, sessions):
+    _talk(bank, "ep_2026-10-05_001", ("2026-10-05T11:00:00+00:00", "Fit the ribbed pads"), sid=SID, title="Fitting pads")
+    sessions(last_prompt_at="2026-10-05T11:50:00+00:00")
+    [w] = _work(bank, now=NOW).working
+    assert (w.app, w.since[:16], w.conversation.title) == ("claude-code", "2026-10-05T11:50", "Fitting pads")
+    assert _work(bank, now=NOW, day="2026-10-05").working == []
+    sessions(ended_at="2026-10-05T11:55:00+00:00")
+    assert _work(bank, now=NOW).working == []
+
+
+def test_a_session_about_something_else_or_taken_out_never_shows(bank, sessions):
+    ep = _talk(bank, "ep_2026-10-05_001", ("2026-10-05T11:00:00+00:00", "Something else"), sid=SID, tie=False)
+    sessions(last_prompt_at="2026-10-05T11:50:00+00:00")
+    assert _work(bank, now=NOW).working == []
+    project_ownership.tie(bank, ALPHA, ep)
+    assert len(_work(bank, now=NOW).working) == 1
+    project_ownership.tie(bank, ALPHA, ep, remove=True)
+    assert _work(bank, now=NOW).working == []
+
+
+def test_a_first_prompt_is_the_projects_by_its_repository_alone_and_says_no_words(bank, sessions):
+    from api.services import workspace_identity
+
+    seen = {"cwd_hash": workspace_identity.digest("/tmp/alpha-project"), "observed_at": "2026-10-05T10:00:00+00:00",
+            "family_hash": "a" * 16, "checkout_hash": "b" * 16}
+    _talk(bank, "ep_2026-10-05_001", ("2026-10-05T10:00:00+00:00", "Fit the pads"), sid="22222222-2222-4333-8444-555555555555",
+          tie=False, project_dir="/tmp/alpha-project", workspace_identity=seen)
+    new = {**seen, "observed_at": "2026-10-05T11:50:00+00:00"}
+    sessions(last_prompt_at="2026-10-05T11:50:00+00:00", workspace_identity=new)
+    [w] = _work(bank, now=NOW).working
+    assert w.app == "claude-code" and w.conversation is None
+    sessions(sid="33333333-2222-4333-8444-555555555555", last_prompt_at="2026-10-05T11:51:00+00:00",
+             workspace_identity={**new, "family_hash": "c" * 16})
+    assert len(_work(bank, now=NOW).working) == 1, "another repository is another project's"
+
+
+def test_hooks_that_never_told_an_end_are_ended_by_the_turn_kept_since(bank, sessions):
+    _talk(bank, "ep_2026-10-05_001", ("2026-10-05T11:00:00+00:00", "Fit the pads"), sid=SID,
+          last_turn_at="2026-10-05T11:55:00+00:00")
+    sessions(last_prompt_at="2026-10-05T11:50:00+00:00")
+    assert _work(bank, now=NOW).working == []

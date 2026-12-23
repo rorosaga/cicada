@@ -13,8 +13,9 @@ extension Copy {
         // MARK: Days
         static let days = "Days"
         static let keysHint = "Left and right go through the days, up and down through the work, Return opens"
-        static func spokenDay(_ day: String, n: Int, goals: [String]) -> String {
-            ([day] + goals + (n > 0 ? ["\(UsageFormat.count(n)) in Work"] : [])).joined(separator: ", ")
+        static func spokenDay(_ day: String, n: Int, goals: [String], events: [String] = []) -> String {
+            let named = events.count > 3 ? Array(events.prefix(2)) + ["\(UsageFormat.count(events.count - 2)) more events"] : events
+            return ([day] + goals + named + (n > 0 ? ["\(UsageFormat.count(n)) in Work"] : [])).joined(separator: ", ")
         }
         static func laterGoals(_ n: Int) -> String { "\(UsageFormat.count(n)) later" }
         static func laterGoalsHelp(_ n: Int) -> String {
@@ -43,6 +44,9 @@ extension Copy {
         static func goalReached(_ name: String) -> String { "Reached \(name)" }
         static func goalDropped(_ name: String) -> String { "Dropped \(name)" }
         static func leftOff(_ when: String, _ app: String) -> String { "You left off here \(when), in \(app)" }
+        /// `nil` when the line above is already the app's name.
+        static func workingNow(_ app: String?) -> String { app.map { "\($0), working now" } ?? "Working now" }
+        static func since(_ time: String) -> String { "since \(time)" }
         static func on(_ day: String) -> String { "on \(day)" }
         static let neverHappened = "That didn't happen"
         static func emptyHint(_ name: String) -> String { "Mention \(name) in any conversation and it shows up here." }
@@ -66,6 +70,27 @@ extension Copy {
             "Since \(day)" + (who.map { ", waiting for \($0)" } ?? "")
         }
         static func askSince(_ day: String) -> String { "Since \(day). How did it go?" }
+
+        // MARK: Calendars
+        static let calendars = "Calendars"
+        static func calendarsShown(in name: String) -> String { "Calendars shown in \(name)" }
+        static let calendarsReadOnly = "Cicada only reads them, up to 60 days ahead."
+        static let calendarsOff = "Your calendars are not connected yet."
+        static let calendarsNone = "No events in your calendars yet."
+        static let openSources = "Open Sources"
+        static let calendarsFailed = "Could not read your calendars."
+        static let goneFromMac = "No longer on this Mac"
+        static func calendarGone(_ name: String) -> String { "\(name) is no longer on this Mac." }
+        static let allDay = "all day"
+        static func at(_ day: String, _ clock: String) -> String { "\(day) at \(clock)" }
+        static func rest(_ rest: ProjectEvents.Rest) -> String {
+            switch rest {
+            case .daily: "then every day"
+            case .weekly: "then every week"
+            case .more(let n): n == 1 ? "then once more" : "then \(UsageFormat.count(n)) more times"
+            }
+        }
+        static func moreEvents(_ n: Int) -> String { n == 1 ? "1 more event" : "\(UsageFormat.count(n)) more events" }
 
         // MARK: Memories
         static let people = "People"

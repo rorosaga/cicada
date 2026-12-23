@@ -65,6 +65,7 @@ PRIVATE: dict[str, str] = {
     "alias_reads": "names two pages share",
     "full_name_reads": "full names joined to short ones",
     "typo_reads": "misspelt names",
+    "two_name_reads": "names that may be one, by page id",
     "which_one_reads": "which person a name meant",
     "described_landing_reads": "saves described in a conversation",
     "inbox_judged": "questions already judged",

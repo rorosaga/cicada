@@ -309,6 +309,7 @@ ROUTES: dict[str, str] = {
     "POST /projects/{project_id}/accept": FORWARD,
     "POST /projects/{project_id}/backlog": FORWARD,
     "POST /projects/{project_id}/backlog/import": FORWARD,
+    "PUT /projects/{project_id}/calendars": FORWARD,
     "POST /projects/{project_id}/conversations": FORWARD,
     "POST /projects/{project_id}/dismiss": FORWARD,
     "POST /projects/{project_id}/happenings": FORWARD,

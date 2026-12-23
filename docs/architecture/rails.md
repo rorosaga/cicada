@@ -124,7 +124,8 @@ work, update both.
 - **Messages are read only for conversations the person ticked (G179) or follows (G251)**: the app reads them, the backend refuses any
   other; a `user:` turn an agent typed is marked at capture or before Sleep reads it and is never the person's (`who_typed`; doubt leaves it theirs), and an older claim's label is judged by today's record (`evidence.whose_now`); a texted agent's words are its `assistant:` turns and its claims `external:<name>`, never the person's own —
   as are a harness session's or a chat export's assistant's (`external:<harness|app>`, 2026-10-27; relayed apps keep
-  their own rail); an explanation is never written as the person's act, and a claim carries its episode's session.
+  their own rail); **a project shows only the calendars the person ticked, read only (ruling 119):** never one guessed from
+  a title, nothing written to a calendar; an explanation is never written as the person's act, and a claim carries its episode's session.
   **Ruling 50 (2026-10-29):** so is a note an agent saved (`cicada_save_episode` by any door, `cicada save` from
   an agent's shell) — `assistant` throughout, never a promotion exchange, its claims `external:<harness>`
   (`authorship`, `storage.md`).
@@ -175,6 +176,9 @@ work, update both.
   **74a (2026-11-23):** a same-name pair Sleep holds in doubt it joins itself on a located link read twice, undoable; one that reads like two is not asked.
   **74b (2026-11-24):** a name held in full joins its short-name page on the person's own located words naming both as one, read twice; an undo keeps them apart.
   **74c (2026-11-24):** a plain misspelling is assumed, not asked: joined on one located same-fact line per side, read twice, else held quietly (`typo_join`); a question the record already answers is closed (`answered_questions`).
+  **121 (2026-12-22, off until its dry run is read, `CICADA_TWO_NAMES`):** two names for one person or thing join on words that present them as one, or on one rare fact of each side
+  plus names code sees as forms of one name that fit nobody else, read twice; never a person with a thing, a part with its whole;
+  else the doubt is on record (`names:`), read again when something new is said, asked once with what was said of each (`two_names`).
   **A person's name (2026-12-21):** words, or a page, that say a name is a company's, a product's or a place's never name a person (`name_or_thing`); the question stays open.
   **Ruling 82:** the main model re-reads open questions against the record (`question_revisit`): located, read twice, undoable.
   **Ruling 105 (2026-12-07):** silence settles what words cannot: a fading concept, tool, company or media page is archived
@@ -445,6 +449,8 @@ work, update both.
   only its normalised, per-install-salted hash — the URL is never stored, logged, sent or shown (`mcp.md`, "Identity").
   G228 permits the capture hook to observe its own launch chain to name a host app (T3 Code): parent pid and exec path
   only, bounded, in-process, never another process's arguments or environment (`capture-and-sleep.md`).
+  Ruling 119: the registry also keeps when a session's turn last ended, and a project's page may show that a session is at
+  work, by its app and its time only: never the prompt, nor why a turn stopped (`mcp/conversation.md`, "At work").
 
 ### The app
 

@@ -24,6 +24,7 @@ struct ProjectPageView: View {
     @Environment(BacklogCache.self) private var backlogCache
     @Environment(ProvenanceRouter.self) private var provenance
     @Environment(Store.self) private var store
+    @Environment(AppRouter.self) private var router
     @State var tab: ProjectPageTab = .now
     /// The day picked on the strip: Work shows it alone.
     @State var day: ISODay?
@@ -35,6 +36,8 @@ struct ProjectPageView: View {
     @State private var newName = ""
     @State private var logging = false
     @State private var goalRequest = 0
+    @State private var pickingCalendars = false
+    @State private var eventsShown = Self.eventsAtOnce
     @State private var addingInfluence = false
     @State private var addingPage = false
     @FocusState private var pageFocused: Bool
@@ -45,6 +48,7 @@ struct ProjectPageView: View {
     /// DR-81: Next and To do hold at most five; Work goes past it on purpose, it is the page (ruling 119).
     static let sideShown = ProjectOpen.cap
     static let memoriesShown = 3
+    static let eventsAtOnce = 30
     /// "You left off here" stops being a lead once it is this old.
     static let resumeDays = 30
 
@@ -154,6 +158,7 @@ struct ProjectPageView: View {
 
     /// DR-28 — Esc closes the rightmost open thing first; then the day, then the project.
     private func back() {
+        if pickingCalendars { pickingCalendars = false; return }
         if day != nil, !provenance.isPresented, openCard == nil, openItemId == nil { pick(nil) } else { onEscape() }
     }
 
@@ -275,8 +280,8 @@ struct ProjectPageView: View {
 
     private func isEmpty(_ t: ProjectTimeline, _ work: ProjectWork?) -> Bool {
         guard let work, !work.partial else { return false }
-        return work.total == 0 && work.proposed.isEmpty && t.milestones.isEmpty && t.now.threads.isEmpty
-            && t.pages.isEmpty && (backlogCache.list(projectId)?.items ?? []).isEmpty
+        return work.total == 0 && work.working.isEmpty && work.proposed.isEmpty && t.milestones.isEmpty && t.now.threads.isEmpty
+            && t.pages.isEmpty && t.calendars.isEmpty && (backlogCache.list(projectId)?.items ?? []).isEmpty
     }
 
     private func tabs(_ t: ProjectTimeline, _ work: ProjectWork?) -> [TextTab<ProjectPageTab>] {
@@ -322,7 +327,7 @@ struct ProjectPageView: View {
     private func strip(_ t: ProjectTimeline, _ work: ProjectWork?) -> ProjectDays.Layout {
         ProjectDays.layout(width: contentWidth, split: narrow ? nil : contentWidth - sideWidth - columnGap,
                            side: CicadaTheme.scaled(narrow ? 12 : 15), scale: CicadaTheme.scaled(1), today: today,
-                           days: work?.days ?? [], milestones: t.milestones)
+                           days: work?.days ?? [], milestones: t.milestones, events: t.events)
     }
 
     private func daysStrip(_ t: ProjectTimeline, _ work: ProjectWork?) -> some View {
@@ -338,7 +343,17 @@ struct ProjectPageView: View {
         guard let work = cache.displayWork(projectId) else { return [] }
         if let day { return cache.displayWork(projectId, day: day.description)?.rows ?? [] }
         let rows = listed(work)
-        return (resumeRow(work).map { [$0] } ?? []) + (tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)
+        return onTop(work) + (tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)
+    }
+
+    /// The card on top: what is at work now, else where he left off.
+    private func onTop(_ work: ProjectWork) -> [ProjectWorkRow] {
+        let live = working(work)
+        return live.isEmpty ? resumeRow(work).map { [$0] } ?? [] : live
+    }
+
+    private func working(_ work: ProjectWork) -> [ProjectWorkRow] {
+        work.working.map { $0.row(today: today.description, among: work.rows) }
     }
 
     private func resumeRow(_ work: ProjectWork) -> ProjectWorkRow? {
@@ -346,10 +361,10 @@ struct ProjectPageView: View {
         return row
     }
 
-    /// The list without the one conversation the card on top already shows.
+    /// The list without what the card on top already shows.
     private func listed(_ work: ProjectWork) -> [ProjectWorkRow] {
-        let top = resumeRow(work)?.id
-        return work.rows.filter { $0.id != top }
+        let top = Set(onTop(work).map(\.id))
+        return work.rows.filter { !top.contains($0.id) }
     }
 
     @ViewBuilder
@@ -384,7 +399,12 @@ struct ProjectPageView: View {
         if let day {
             dayRows(day, t, owner)
         } else if let work {
-            if let row = resumeRow(work) { leftOff(row, t, owner) }
+            let live = working(work)
+            if !live.isEmpty {
+                topCard { ForEach(live) { workingRow($0, t, owner) } }
+            } else if let row = resumeRow(work) {
+                topCard { leftOff(row, t, owner) }
+            }
             let rows = listed(work)
             ForEach(ProjectWorkDay.group(tab == .now ? ProjectWorkDay.first(Self.workShown, of: rows) : rows)) { group in
                 if let day = ISODay(group.day) {
@@ -394,7 +414,7 @@ struct ProjectPageView: View {
                 }
                 ForEach(group.rows) { workRow($0, t, owner) }
             }
-            if work.rows.isEmpty {
+            if work.rows.isEmpty, live.isEmpty {
                 if work.partial { ListSkeleton(message: Copy.Projects.reading) } else { hint(Copy.ProjectPages.emptyHint(t.project.name)) }
             }
             if tab == .work, let before = work.nextBefore {
@@ -417,9 +437,11 @@ struct ProjectPageView: View {
             $0.source != "expectedEnd" && $0.status != "dropped" && ProjectDays.goalDay($0) == day
         }, today: today)
         let rows = cache.displayWork(projectId, day: day.description)?.rows ?? []
+        let events = day < today ? [] : ProjectEvents.on(day, t.events)
         ForEach(goals) { goalRow($0, t) }
+        ForEach(events) { eventRow($0, t, dayTold: true) }
         ForEach(rows) { workRow($0, t, owner) }
-        if goals.isEmpty && rows.isEmpty { hint(Copy.ProjectPages.nothingThatDay) }
+        if goals.isEmpty && events.isEmpty && rows.isEmpty { hint(Copy.ProjectPages.nothingThatDay) }
     }
 
     private func workRow(_ row: ProjectWorkRow, _ t: ProjectTimeline, _ owner: GraphNode?) -> some View {
@@ -443,18 +465,33 @@ struct ProjectPageView: View {
                 NeutralButton(title: Copy.Projects.resume, size: .compact, help: Copy.Projects.resumeHelp(app)) { resume(id) }
             }
         }, menu: { workMenu(row, t) })
+            .id(row.id)
+    }
+
+    /// A session at work now: the app, a live dot, and when it was asked. No Resume, since it is running.
+    private func workingRow(_ row: ProjectWorkRow, _ t: ProjectTimeline, _ owner: GraphNode?) -> some View {
+        ProjectWorkRowView(row: row, text: ProjectWorkWords.text(row, today: today, links: store.links),
+                           meta: Copy.ProjectPages.workingNow(row.text.isEmpty ? nil : OriginIconography.label(for: row.app ?? "")),
+                           clock: ProjectWorkWords.clock(row).map(Copy.ProjectPages.since), isLive: true,
+                           selected: cursor == row.id, owner: owner,
+                           open: opener(row, t).map { open in { cursor = row.id; open() } },
+                           trailing: { EmptyView() }, menu: { workMenu(row, t) })
+            .id(row.id)
+    }
+
+    private func topCard(@ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: rows)
             .padding(.horizontal, CicadaTheme.scaled(14)).padding(.vertical, CicadaTheme.scaled(2))
             .softCardGroup()
             .padding(.horizontal, -CicadaTheme.scaled(14))
             .padding(.bottom, CicadaTheme.scaled(8))
-            .id(row.id)
     }
 
     @ViewBuilder
     private func workMenu(_ row: ProjectWorkRow, _ t: ProjectTimeline) -> some View {
         if !row.folds, let episode = row.conversation?.episodeId {
             Button(Copy.ProjectPages.openConversation) { opener(row, t)?() }
-            if row.conversation?.resumable == true, let id = row.conversation?.id { Button(Copy.Projects.resume) { resume(id) } }
+            if row.kind != "working", row.conversation?.resumable == true, let id = row.conversation?.id { Button(Copy.Projects.resume) { resume(id) } }
             Divider()
             Button(Copy.ProjectsMine.notAboutThis) { Task { await change(.tie(id: projectId, episode: episode, remove: true)) } }
                 .disabled(blocked)
@@ -547,16 +584,44 @@ struct ProjectPageView: View {
 
     @ViewBuilder
     private func goals(_ t: ProjectTimeline, limit: Int?) -> some View {
-        let rows = ProjectPlan.rows(t.milestones.filter { $0.status == "planned" && $0.source != "expectedEnd" }, today: today)
-        let shown = limit.map { Array(rows.prefix($0)) } ?? rows
+        let rows = ProjectNext.rows(ProjectPlan.rows(t.milestones.filter { $0.status == "planned" && $0.source != "expectedEnd" },
+                                                     today: today), t.events, today: today)
+        // In full, the events come a page at a time: a calendar can hold hundreds.
+        let events = rows.filter { if case .event = $0 { true } else { false } }
+        let held = limit == nil ? Set(events.dropFirst(eventsShown).map(\.id)) : []
+        let shown = ProjectNext.first(limit, of: rows).filter { !held.contains($0.id) }
         ProjectAddSection(title: Copy.ProjectPages.next,
                           prompt: t.milestones.isEmpty ? Copy.ProjectPages.firstGoalPrompt : Copy.ProjectPages.goalPrompt,
                           dated: true, alwaysOpen: rows.isEmpty, blocked: blocked,
-                          all: shown.count < rows.count ? (Copy.ProjectPages.allOf(rows.count), { show(.plan) }) : nil,
-                          request: goalRequest,
+                          all: limit != nil && shown.count < rows.count ? (Copy.ProjectPages.allOf(rows.count), { show(.plan) }) : nil,
+                          request: goalRequest, also: AnyView(calendarsButton(t)),
                           save: { name, day in Task { await write(.addMilestone(name: name, target: day)) } }) {
-            ForEach(shown) { goalRow($0, t) }
+            ForEach(t.calendars.filter(\.missing)) { hint(Copy.ProjectPages.calendarGone($0.title)) }
+            ForEach(shown) { row in
+                switch row {
+                case .goal(let goal): goalRow(goal, t)
+                case .event(let event, let rest): eventRow(event, t, rest: rest)
+                }
+            }
+            if !held.isEmpty { TextButton(title: Copy.ProjectPages.moreEvents(held.count), inline: true) { eventsShown += Self.eventsAtOnce } }
         }
+    }
+
+    private func eventRow(_ event: ProjectEvent, _ t: ProjectTimeline, dayTold: Bool = false, rest: ProjectEvents.Rest? = nil) -> some View {
+        ProjectEventRow(title: DayWords.inText(event.title), meta: ProjectEvents.meta(event, calendars: t.calendars, today: today, dayTold: dayTold, rest: rest)) {
+            Instant.run { provenance.open(ReaderTarget(episode: event.id, subjectId: projectId, knownTitle: event.title, fromProject: projectId)) }
+        }
+    }
+
+    private func calendarsButton(_ t: ProjectTimeline) -> some View {
+        TextButton(title: Copy.ProjectPages.calendars, inline: true) { pickingCalendars = true }
+            .popover(isPresented: $pickingCalendars, arrowEdge: .bottom) {
+                ProjectCalendarPicker(name: t.project.name, blocked: blocked, load: { await cache.calendars(projectId) },
+                                      save: { await change(.calendars(id: projectId, shown: $0)) != nil }) {
+                    pickingCalendars = false
+                    router.routeToSourceDetail("calendar-local")
+                }
+            }
     }
 
     private func goalRow(_ r: ProjectPlan.Row, _ t: ProjectTimeline) -> some View {

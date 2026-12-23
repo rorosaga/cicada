@@ -189,3 +189,22 @@ def test_a_moved_event_keeps_its_id_and_first_date(client):
     [(_, after)] = _episodes(memory).items()
     assert (after.frontmatter["id"], after.frontmatter["timestamp"]) == (
         before.frontmatter["id"], before.frontmatter["timestamp"])
+
+
+def test_an_unchanged_event_moves_with_its_calendar_s_new_id_and_is_not_read_again(client):
+    """macOS can renumber a calendar in a full sync (ruling 119). Left on the old id, the event could never be
+    tombstoned: no later sync names that calendar."""
+    c, memory = client
+    _post(c, [_event("E1")])
+    path = next(p for p in (memory / "episodes").glob("*.md")
+                if markdown_parser.parse(p).frontmatter.get("source_id") == "calendar-local:E1")
+    before = markdown_parser.parse(path)
+    markdown_parser.write(path, {**before.frontmatter, "processed": True}, before.body)
+    bank_index.invalidate()
+    renewed = {**WORK, "id": "cal-work-2"}
+    _post(c, [_event("E1", cal="cal-work-2")], calendars=(renewed, HOME))
+    after = _episodes(memory)["calendar-local:E1"]
+    assert after.frontmatter["calendar_id"] == "cal-work-2" and after.frontmatter["processed"] is True
+    assert after.body == before.body
+    _post(c, [], calendars=(renewed, HOME))
+    assert _episodes(memory)["calendar-local:E1"].frontmatter.get("source_deleted_at")

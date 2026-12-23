@@ -115,7 +115,7 @@ jobs:
         run: cd api && uv sync --frozen
 
       - name: The renderer's tests
-        run: node --test api/web/test/markdown.test.mjs
+        run: node --test api/web/test/markdown.test.mjs api/web/test/days.test.mjs
 
       - name: The web UI's routes and pairing
         run: api/.venv/Scripts/python -m pytest -q -p no:cacheprovider --timeout=180 api/tests/test_web_ui.py

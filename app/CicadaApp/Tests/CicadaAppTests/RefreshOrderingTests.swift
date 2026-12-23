@@ -22,6 +22,8 @@ final class ParkingProjectsAPI: ProjectsAPI {
         throw APIError.serverUnreachable
     }
 
+    func fetchProjectCalendars(id: String) async throws -> ProjectCalendars { throw APIError.serverUnreachable }
+
     func answerList(_ i: Int, _ reply: ListReply) { listWaiters[i].resume(returning: reply) }
     func answerTimeline(_ i: Int, _ reply: TimelineReply) { timelineWaiters[i].resume(returning: reply) }
 }

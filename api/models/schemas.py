@@ -2449,6 +2449,42 @@ class ProjectTimeline(CamelModel):
     pages: list["ProjectPageRow"] = []
     pages_total: int = 0
     page_counts: dict[str, int] = {}
+    # Ruling 119 (3): the calendars the person ticked for it and their events from yesterday on, soonest first.
+    calendars: list["ProjectCalendar"] = []
+    events: list["ProjectEvent"] = []
+
+
+class ProjectCalendar(CamelModel):
+    """A calendar of this Mac a project may show. ``missing``: ticked, and no longer there to follow."""
+    id: str
+    title: str = ""
+    account: Optional[str] = None
+    provider: Optional[str] = None
+    ticked: bool = False
+    missing: bool = False
+
+
+class ProjectEvent(CamelModel):
+    """An event of a ticked calendar: not work, not a mention. ``at`` is None for an all-day one."""
+    id: str                     # its episode
+    title: str = ""
+    day: str
+    end_day: str
+    at: Optional[str] = None
+    calendar: str               # the ticked calendar's id
+    series: Optional[str] = None     # one value for every time a repeating event comes round
+
+
+class ProjectCalendars(CamelModel):
+    """What the picker lists. ``synced``: Cicada has read this Mac's calendars at least once into this memory."""
+    project: str
+    synced: bool = False
+    calendars: list[ProjectCalendar] = []
+
+
+class CalendarsPut(CamelModel):
+    """The whole list as it should be: the ids of the ticked calendars."""
+    ids: list[str]
 
 
 class ProjectPageRow(CamelModel):
@@ -2555,6 +2591,13 @@ class ProjectWorkRow(CamelModel):
     reason: Optional[str] = None
 
 
+class ProjectWorking(CamelModel):
+    """A session at work now: a prompt came in and no end of its turn has. Its time and its app, never the prompt."""
+    app: str
+    since: str                       # when the last prompt came in
+    conversation: Optional[TimelineConversation] = None    # None until its first reply is kept
+
+
 class ProjectWork(CamelModel):
     project: str
     total: int = 0               # conversations and lines, each once
@@ -2562,6 +2605,7 @@ class ProjectWork(CamelModel):
     days: list[ActivityDay] = []     # every day with a row, counted from the same rows
     rows: list[ProjectWorkRow] = []
     next_before: Optional[str] = None    # pass as `before` for the next page; None at the end
+    working: list[ProjectWorking] = []     # newest prompt first; Claude Code and Codex only, first page only
     resume: Optional[ProjectWorkRow] = None      # the newest conversation that can be reopened on this computer
     proposed: list[ProjectConversationRow] = []
     partial: bool = False
