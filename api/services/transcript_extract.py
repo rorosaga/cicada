@@ -53,7 +53,7 @@ from typing import Iterable
 
 from api.services import recall_text
 from api.services.evidence import REPLY_GAP_LINE
-from api.services.episode_scrub import REDACTED, scrub as _scrub  # R-LS6: one rule set
+from api.services.episode_scrub import REDACTED, scrub as _scrub, typed_values, without  # R-LS6: one rule set
 from api.services.agent_turns import clean_effort, clean_model  # round 4 C1: one vocabulary
 
 HARNESSES = ("claude-code", "codex", "antigravity")
@@ -279,6 +279,22 @@ def scrub_secrets(text: str) -> tuple[str, int]:
     return _scrub(text)
 
 
+def drop_typed(turns: list[Turn], values: Iterable[str]) -> int:
+    """Each of ``values`` out of every turn, a clipped reply's gap offset moved with its text. Returns how many went."""
+    values = sorted(values, key=len, reverse=True)
+    total = 0
+    for t in turns if values else ():
+        at = t.reply_gap["offset"] if t.reply_gap else 0
+        head, n = without(t.text[:at], values)
+        tail, m = without(t.text[at:], values)
+        if n + m:
+            t.text = head + tail
+            if t.reply_gap:
+                t.reply_gap = {**t.reply_gap, "offset": len(head)}
+            total += n + m
+    return total
+
+
 def _first_tag(text: str) -> str | None:
     m = _LEADING_TAG_RE.match(text)
     return m.group(1).lower() if m else None
@@ -316,6 +332,8 @@ class _Builder:
         self.dropped_blocks: Counter = Counter()
         self.dropped_messages: Counter = Counter()
         self.truncated_turns = 0
+        #: Passwords this session handed over with a login: out of every turn, not only the one that said it (:meth:`finish`).
+        self.typed: set[str] = set()
         self.scrubbed = 0
         self.session_cap_hit = False
         # G110: turns dropped by the session cap, and the latest time seen.
@@ -434,6 +452,7 @@ class _Builder:
                 self.count_msg(envelope)
                 return
         cleaned = strip_code_fences(text)
+        self.typed.update(typed_values(cleaned))
         cleaned, n = scrub_secrets(cleaned)
         self.scrubbed += n
         cleaned = cleaned.strip()
@@ -495,6 +514,7 @@ class _Builder:
 
     def finish(self, session_id: str | None, cwd: str | None) -> Conversation:
         self.boundary()
+        self.scrubbed += drop_typed(self.turns, self.typed)
         self._window()
         started_at = ended_at = None
         for t in self.turns:

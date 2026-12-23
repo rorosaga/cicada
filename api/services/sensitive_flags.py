@@ -59,7 +59,7 @@ TRIGGER_REMOVED = "inbox/sensitive/removed"
 TRIGGER_KEPT = "inbox/sensitive/kept"
 TRIGGER_OLDER = "inbox/sensitive/older-version"
 #: Bump when the detector changes what it finds, so the already-read conversations are looked through once more.
-DETECTOR_VERSION = 2   # 2: recovery phrases (`seed`)
+DETECTOR_VERSION = 3   # 2: recovery phrases (`seed`); 3: a login typed to an agent (`typed_login`)
 #: On a retired locked note's empty record: its row was waiting when the words moved out, so the review and Remove still
 #: read them there (`_as_stored`). Nothing else does, and a note emptied with no row waiting never gets one.
 ROW_KEPT = "row_kept"

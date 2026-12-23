@@ -11,7 +11,10 @@ hash of them. Pure and engine-free. Kinds, the reading per speaker, and the meas
 (2026-12-08, `DETECTOR_VERSION` 2): twelve to thirty words in a row from one BIP-39 list (`api/data/bip39`, English and
 Spanish, sha256 checked by a test, matched without accents), across lines when numbered or bulleted, mostly different
 words, never the specification's one-byte test vectors; sure on an aligned window's checksum or a recovery word on its
-lines or the two before; an agent's reply or a code fence only on the checksum.
+lines or the two before; an agent's reply or a code fence only on the checksum. **A login typed to an agent**
+(2026-12-22, `DETECTOR_VERSION` 3, `typed_login`): the value after or before the word, beside an email or a username, on the
+line under one, or alone in answer to an agent that asked for a password, in a coding session too. A name with a number
+("iPhone17", "sha256", "PR1551") is never one. A word with no digit counts only beside an email, and is reported, not held.
 
 - **One door to every engine (`sensitive_hold`, inside `providers.resolve_llm_fn`).** Every callable the resolver returns
   masks the messages first, on every engine and for every job: Stage 1, a reply note, a question's evidence, a web lookup,
