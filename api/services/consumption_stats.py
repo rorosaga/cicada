@@ -9,10 +9,10 @@ from __future__ import annotations
 import asyncio
 import re
 from collections import Counter, defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from api.services import git_service, telemetry
+from api.services import episode_ids, git_service, telemetry
 from api.services.telemetry import UsageEvent
 
 _RANGE_RE = re.compile(r"^(\d+)d$")
@@ -30,11 +30,12 @@ def resolve_range(range_: str, today: date) -> date | None:
 
 async def _commit_days(memory_path: Path) -> list[tuple[str, list[str]]]:
     """Kept per git head (:func:`git_service.head_memo`): the walk is the whole history, and four reads shared it."""
-    return await git_service.head_memo("commit_days", memory_path, lambda: _walk_commit_days(memory_path))
+    return await git_service.head_memo("commit_days", memory_path, lambda: _walk_commit_days(memory_path),
+                                       extra=episode_ids.zone_tag())
 
 
 async def _walk_commit_days(memory_path: Path) -> list[tuple[str, list[str]]]:
-    """``(utc_day, authors)`` for every commit in the memory repo.
+    """``(day, authors)`` for every commit in the memory repo.
 
     ``authors`` is the parsed ``Cicada-Author`` trailer list — EMPTY for a
     legacy untrailered commit, so callers decide what counts: the repo-wide
@@ -43,12 +44,10 @@ async def _walk_commit_days(memory_path: Path) -> list[tuple[str, list[str]]]:
     ``"unknown"`` bucket selects exactly the empty lists. One walk, one rule,
     so the three can never disagree on what a "write" is.
 
-    Buckets by **UTC** calendar day: ``git log --date=short`` (or any
-    ``%ad``-based format) buckets by the author's recorded UTC *offset*, so a
-    commit authored at ``2026-08-27T23:30:00-07:00`` (= ``2026-08-28T06:30Z``)
-    would land on ``08-27`` there, one day off from the ledger's explicit-UTC
-    ``ts[:10]``. Taking ``%aI`` and converting in Python makes both sources
-    agree on one day definition.
+    Buckets by the person's own calendar day (ruling 34's zone), like every
+    ledger row (``telemetry.own_moment``): never by the commit's recorded
+    offset (``git log --date=short``), which would put one evening's commits
+    from two machines on two days.
     """
     if not (memory_path / ".git").exists():
         return []
@@ -71,7 +70,7 @@ def _parse_commit_days(out: str, sep: str, rec: str) -> list[tuple[str, list[str
         if not iso_date:
             continue
         try:
-            day = datetime.fromisoformat(iso_date).astimezone(timezone.utc).date().isoformat()
+            day = datetime.fromisoformat(iso_date).astimezone().date().isoformat()
         except ValueError:
             continue
         commits.append((day, git_service._parse_authors(body)))
@@ -80,7 +79,7 @@ def _parse_commit_days(out: str, sep: str, rec: str) -> list[tuple[str, list[str
 
 async def memory_write_days(memory_path: Path) -> dict[str, int]:
     """ISO-day -> attributed-commit count (every author). See ``_commit_days``
-    for the UTC rule; an untrailered commit is not a memory write."""
+    for the day rule; an untrailered commit is not a memory write."""
     days: Counter[str] = Counter(
         day for day, authors in await _commit_days(memory_path) if authors)
     return dict(days)
@@ -118,7 +117,7 @@ def streaks(active_days: set[str], today: date) -> tuple[int, int]:
 
 def _events_in(range_: str, today: date) -> list[UsageEvent]:
     start = resolve_range(range_, today)
-    return telemetry.read_events(start=start, end=today)
+    return [e for _, e in telemetry.read_own_days(start, today)]
 
 
 def _sum_cost(events: list[UsageEvent], attr: str) -> float | None:
@@ -147,7 +146,7 @@ def _summary(write_days: dict[str, int], range_: str, today: date) -> dict:
     events = _events_in(range_, today)
     start = resolve_range(range_, today)
     writes = {d: n for d, n in write_days.items() if start is None or d >= start.isoformat()}
-    active = set(writes) | {e.ts[:10] for e in events}
+    active = set(writes) | {telemetry.own_moment(e.ts)[0] for e in events}
     cur, best = streaks(active, today)
     return {
         "cost_usd": _sum_cost(events, "cost_usd"),
@@ -196,14 +195,14 @@ async def calendar(memory_path: Path, *, weeks: int, today: date) -> list[dict]:
 
 def _calendar(writes: dict[str, int], weeks: int, today: date) -> list[dict]:
     start = today - timedelta(days=weeks * 7 - 1)
-    events = _activity(telemetry.read_events(start=start, end=today))
+    events = _activity([e for _, e in telemetry.read_own_days(start, today)])
     per_day: dict[str, dict] = {}
     for i in range(weeks * 7):
         d = (start + timedelta(days=i)).isoformat()
         per_day[d] = {"date": d, "memory_writes": writes.get(d, 0), "events": 0, "tokens": 0,
                       "cost_usd": None, "equiv_cost_usd": None}
     for e in events:
-        row = per_day.get(e.ts[:10])
+        row = per_day.get(telemetry.own_moment(e.ts)[0])
         if row is None:
             continue
         row["events"] += 1
@@ -226,7 +225,7 @@ def _calendar(writes: dict[str, int], weeks: int, today: date) -> list[dict]:
 
 async def contributor_calendar(memory_path: Path, *, author: str, weeks: int, today: date) -> list[dict]:
     """The ``/consumption/calendar`` shape for ONE contributor (G124 R14):
-    memory writes per UTC day, level from writes alone, every other counter
+    memory writes per day (the person's own), level from writes alone, every other counter
     zero (cost unknown, ``None``) so ``HeatmapView`` renders it with no new cell type."""
     start = today - timedelta(days=weeks * 7 - 1)
     writes = await memory_write_days_by_author(memory_path, author)
@@ -309,13 +308,12 @@ def _stats(range_: str, today: date) -> dict:
     calls = [e for e in events if e.kind in ("llm_call", "ask")]
     hours = [0] * 24
     for e in events:
-        try:
-            hours[int(e.ts[11:13])] += 1
-        except ValueError:
-            pass
+        hour = telemetry.own_moment(e.ts)[1]
+        if hour is not None:
+            hours[hour] += 1
     by_day: dict[str, dict] = defaultdict(lambda: {"tokens": 0, "cost_usd": None, "equiv_cost_usd": None, "events": 0})
     for e in events:
-        d = by_day[e.ts[:10]]
+        d = by_day[telemetry.own_moment(e.ts)[0]]
         d["tokens"] += e.tokens
         _add_cost(d, "cost_usd", e.cost_usd)
         _add_cost(d, "equiv_cost_usd", e.equiv_cost_usd)
@@ -343,12 +341,12 @@ def _stats(range_: str, today: date) -> dict:
         "peak_day": {"date": peak["date"], "tokens": peak["tokens"]} if peak else None,
         "longest_sleep_run": (
             {"cycle_id": longest.refs.get("cycle_id"), "duration_ms": longest.duration_ms,
-             "episodes_processed": longest.refs.get("episodes_processed"), "date": longest.ts[:10]}
+             "episodes_processed": longest.refs.get("episodes_processed"), "date": telemetry.own_moment(longest.ts)[0]}
             if longest else None
         ),
         "favorite_model": by_model[0]["model"] if by_model else None,
         "lifetime_tokens": sum(e.tokens for e in all_events),
-        "first_event": min((e.ts[:10] for e in all_events), default=None),
+        "first_event": telemetry.own_moment(min(e.ts for e in all_events))[0] if all_events else None,
         "series": series,
         "range": range_,
     }

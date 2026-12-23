@@ -396,3 +396,18 @@ def test_a_capture_between_two_notes_never_costs_the_next_one_a_scan(bank, monke
         assert held and all(Path(p).resolve() == bank.resolve() for p in held)
         reader.unread_episodes()   # outside a note: the index as it is now
         assert any("instr(meta" in q for q in scans)
+
+
+def test_the_recall_process_hands_the_interpreter_over_quickly(tmp_path, monkeypatch):
+    import uvicorn
+
+    before, seen = sys.getswitchinterval(), []
+    monkeypatch.setattr(hook_server, "create_app", lambda parent: None)
+    monkeypatch.setattr(hook_server, "logger", type("L", (), {"remove": staticmethod(lambda: None),
+                                                              "add": staticmethod(lambda *a, **k: None)}))
+    monkeypatch.setattr(uvicorn, "run", lambda *a, **k: seen.append(sys.getswitchinterval()))
+    try:
+        assert hook_server.main(["--uds", str(tmp_path / "s.sock")]) == 0
+    finally:
+        sys.setswitchinterval(before)
+    assert seen == [pytest.approx(hook_server.SWITCH_S)] and hook_server.SWITCH_S < before

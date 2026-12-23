@@ -1070,13 +1070,12 @@ struct CicadaApp: App {
             }
         }
         // The menu redesign (owner 2026-11-30): the mood line opens the Sleep page, Find in Memory… the palette,
-        // Questions waiting… Home — each bringing the window forward, opening it when it was closed.
+        // each bringing the window forward, opening it when it was closed.
         menuBarManager.onOpenSleepPage = { [appRouter] in appRouter.showPage(.sleep) }
         menuBarManager.onSearch = { [appRouter] in
             appRouter.showMainWindow()
             appRouter.requestPalette()
         }
-        menuBarManager.onOpenQuestions = { [appRouter] in appRouter.showPage(.home) }
         // Owner 2026-12-04 (Rex's menu): Settings… ⌘, and, in a release build, Check for Updates…, which looks as the
         // app menu's item does (the person's own click) and opens Settings → General so the answer shows beside Version.
         menuBarManager.onOpenSettings = { [appRouter] in appRouter.showSettings() }

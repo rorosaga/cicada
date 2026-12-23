@@ -9,11 +9,6 @@ extension Copy {
     public static let homeOpenInbox = "Open Inbox"
     public static let homeMostly = "mostly"
 
-    /// The label carries the count; an empty queue reads as the plain label (R-HO12).
-    public static func homeNeedsYouCount(_ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
-        n > 0 ? "\(homeNeedsYou) · \(UsageFormat.count(n, locale: locale))" : homeNeedsYou
-    }
-
     public static func homeOriginCount(_ label: String, _ n: Int, locale: Locale = .autoupdatingCurrent) -> String {
         "\(label) \(UsageFormat.count(n, locale: locale))"
     }
@@ -41,7 +36,7 @@ extension Copy {
     /// R-HO16 — never F-10's "no window, just the bookworm": Cicada opens its window at login today (R-FA7).
     public static let showInMenuBarDetail = "Sleep and your questions at a glance. Closing the window never stops Cicada."
 
-    public static let sceneLabels: [String] = [homeOpenInbox, homeMostly, homeNeedsYouCount(3), homeOriginCount("Chrome", 2_104),
+    public static let sceneLabels: [String] = [homeOpenInbox, homeMostly, homeOriginCount("Chrome", 2_104),
                                         tipTitle, tipFindIt, tipDismiss,
                                         lookGroup, startupGroup, whenClosedGroup, appearanceDetail, showInMenuBar]
     // `showInMenuBarDetail` is 71 characters — a sentence, not a label, so it is held to the sentence rules only.

@@ -132,7 +132,7 @@ def _shown(title: str, harness: bool, override: str | None, kept: tuple[tuple[st
 def title_shown(title, fm: dict | None = None):
     """``title`` with any value it holds dotted out, and a value its length cut short too. ``fm``: the record it is the
     title of, which says whose words it is (a save's title is a page's own words, never read) and what the person left
-    (``Leave it``), which shows. Anything that is not a non-empty string comes back as it was. Never raises."""
+    (``Keep it``), which shows. Anything that is not a non-empty string comes back as it was. Never raises."""
     if not isinstance(title, str) or not title.strip():
         return title
     fm = fm if isinstance(fm, dict) else {}

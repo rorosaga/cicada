@@ -3,7 +3,7 @@ import CicadaUI
 
 /// G235 — the one review of what may be sensitive: a row per conversation, never a question per hit. Its title opens the
 /// conversation in the Reader; the row says what kind and which engine read it, never the words. One group, ringed
-/// (DR-37, DR-9); Remove is the quiet neutral button and Leave it the quieter text one (DR-40); a date, never an id
+/// (DR-37, DR-9); Remove is the quiet neutral button and Keep it the quieter text one (DR-40); a date, never an id
 /// (DR-54). Answered row by row, optimistically, like *Confirm N links*.
 struct SensitiveReviewCard: View {
     let item: InboxItem
@@ -66,7 +66,7 @@ struct SensitiveReviewCard: View {
             }
             Spacer(minLength: CicadaTheme.spacingSM)
             NeutralButton(title: Copy.Sensitive.remove, size: .compact) { confirming = row.id }
-            TextButton(title: Copy.Sensitive.leave) { answer(row, "keep") }
+            TextButton(title: Copy.Sensitive.keep) { answer(row, "keep") }
         }
         // It deletes words: one line, asked once (owner 2026-11-04).
         .confirmationDialog(Copy.Sensitive.confirm, isPresented: Binding(

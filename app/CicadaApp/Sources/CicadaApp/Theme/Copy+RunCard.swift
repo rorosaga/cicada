@@ -128,16 +128,10 @@ extension Copy {
         }
         static let openPageAction = "Open page"
         static func nothingFrom(_ machine: String) -> String { "Nothing from \(machine) was read in these sleeps." }
-        /// "3 questions raised · 2 settled" — the one quiet line for the questions; nothing when there are none.
-        static func questionsLine(raised: Int, settled: Int, _ locale: Locale = .autoupdatingCurrent) -> String? {
-            switch (raised > 0, settled > 0) {
-            case (true, true): "\(noun(raised, "question raised", "questions raised", locale)) · \(count(settled, locale)) settled"
-            case (true, false): noun(raised, "question raised", "questions raised", locale)
-            case (false, true): noun(settled, "question settled", "questions settled", locale)
-            case (false, false): nil
-            }
+        /// "2 questions settled": the one quiet line for the questions, never how many a sleep raised (ruling 120).
+        static func questionsLine(settled: Int, _ locale: Locale = .autoupdatingCurrent) -> String? {
+            settled > 0 ? noun(settled, "question settled", "questions settled", locale) : nil
         }
-        static let questionRaisedWord = "Raised"
         static let questionSettledWord = "Settled"
         static let showQuestions = "Show"
         static let hideQuestions = "Hide"

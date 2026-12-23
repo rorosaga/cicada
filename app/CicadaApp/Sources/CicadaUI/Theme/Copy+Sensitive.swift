@@ -5,7 +5,7 @@ import Foundation
 extension Copy {
     public enum Sensitive {
         public static let remove = "Remove"
-        public static let leave = "Leave it"
+        public static let keep = "Keep it"
         public static let review = "Review"
         public static let confirm = "Remove this from memory?"
         public static let failed = "That didn't go through. Try again."

@@ -94,10 +94,6 @@ final class ReadingSurfacesTests: XCTestCase {
         // Owner 2026-10-14 — HomeView places the blocks in `HomeArrangement`'s order.
         XCTAssertTrue(try source("Views/Home/HomeView.swift").contains("ReadingSitesSection()"))
         XCTAssertTrue(sections.contains("router.open(.readingInBrowser)"), "the Sources page's reading sheet")
-        let needsYou = try XCTUnwrap(sections.range(of: "struct NeedsYouSection").map { sections[$0.lowerBound...] })
-        let end = try XCTUnwrap(needsYou.range(of: "// MARK: - Needs your browser"))
-        XCTAssertFalse(needsYou[..<end.lowerBound].contains("ReadingSitesCache"),
-                       "Needs you keeps the Inbox's count alone (each number once)")
     }
 
     func testTheSitesCacheKeepsItsValueOnA304AndForgetsItOnABankSwitch() async {
