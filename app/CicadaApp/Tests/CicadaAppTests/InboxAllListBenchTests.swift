@@ -152,7 +152,7 @@ final class InboxAllListBenchTests: XCTestCase {
         // A refresh brings new questions.
         store.inbox.value = Self.items(40)
         XCTAssertEqual(vm.visible.count, 40)
-        XCTAssertEqual(vm.tabs.first?.count, 40)
+        XCTAssertTrue(vm.tabs.contains { $0.id == .conflict })
 
         // A question's words change in place, same ids.
         var edited = Self.items(40)
@@ -170,7 +170,7 @@ final class InboxAllListBenchTests: XCTestCase {
         // The tab.
         vm.setFilter(.conflict)
         XCTAssertTrue(vm.visible.allSatisfy { $0.kind == .conflict })
-        XCTAssertEqual(vm.visible.count, vm.tabs.first { $0.id == .conflict }?.count)
+        XCTAssertEqual(vm.visible.count, Self.items(40).filter { $0.kind == .conflict }.count)
         vm.setFilter(nil)
         XCTAssertEqual(vm.visible.count, 40)
 
@@ -242,7 +242,7 @@ final class InboxAllListBenchTests: XCTestCase {
 
     // MARK: - The lazy list draws every line, once
 
-    func testTheLazyListDrawsEachLineAsItsOwnChildWithTheExplainerUnderItsHeader() throws {
+    func testTheLazyListDrawsEachLineAsItsOwnChildAndTheExplainerOnlyWithoutAHeader() throws {
         let items = Self.items(24)
         let vm = InboxViewModel(store: store(items))
         let draw = InboxListDraw.items(vm.lines)
@@ -250,12 +250,15 @@ final class InboxAllListBenchTests: XCTestCase {
         XCTAssertEqual(lineIds, vm.lines.map(\.id), "every line, in order, one child each")
         XCTAssertEqual(Set(draw.map(\.id)).count, draw.count, "no two children share an id")
         let kinds = vm.lines.filter { if case .kind = $0 { true } else { false } }.count
-        XCTAssertEqual(draw.filter { if case .explainer = $0 { true } else { false } }.count, kinds,
-                       "one explainer per group")
+        XCTAssertFalse(draw.contains { if case .explainer = $0 { true } else { false } },
+                       "owner 2026-12-21: a group's sentence is its header's hover and hint")
         guard case .line(.kind, let leads)? = draw.first else { return XCTFail("\(String(describing: draw.first))") }
         XCTAssertFalse(leads, "the first group has no gap above it")
-        guard case .explainer? = draw.dropFirst().first else { return XCTFail("the explainer sits under its header") }
         XCTAssertEqual(draw.filter { if case .line(.kind, true) = $0 { true } else { false } }.count, kinds - 1)
+        vm.setFilter(.conflict)
+        guard case .explainer(.conflict)? = InboxListDraw.items(vm.lines).first else {
+            return XCTFail("a kind's tab has no header: its sentence leads")
+        }
     }
 
     /// R-DI4 — the lazy list's Undo row never owns ⌘Z (scrolled away, it is not built); the list's keeper does.
@@ -286,7 +289,6 @@ final class InboxAllListBenchTests: XCTestCase {
             ms("[\(n)] page derivations, kept") { pageDerivations(vm) }
             ms("[\(n)] one G115 sort") { _ = InboxColumns.visible(items, filter: nil) }
             ms("[\(n)] row words, every row") { rowWords(items) }
-            ms("[\(n)] HomeQuestions.figures") { _ = HomeQuestions.figures(items, now: .now) }
             ms("[\(n)] lay out the full list", runs: 2) { layOut(list(vm)) }
         }
     }

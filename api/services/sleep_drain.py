@@ -122,6 +122,8 @@ class DrainState:
     #: Whether the once-per-drain work (decay, page reads) has run.
     decay_ran: bool = False
     links_ran: bool = False
+    #: `run_finish`: the once-a-run look at the small open questions, after the run's words were read.
+    policy_ran: bool = False
     #: Cost lever 1 (`prose_owed`): pages committed batches left owed their prose since the last batch that wrote them
     #: all; the finishing pass writes them once when the drain ends with any left.
     prose_owed: int = 0

@@ -116,11 +116,7 @@ func scheduledEngineLine(preview: SleepEnginePreviews?) -> String? {
 func nextRunWhen(_ schedule: ScheduleConfig, nextSleepAt: String?,
                  locale: Locale = .current, timeZone: TimeZone = .current) -> String? {
     guard schedule.mode != "manual", let date = StatusSnapshot.parseDate(nextSleepAt) else { return nil }
-    let day = DateFormatter()
-    day.locale = locale
-    day.timeZone = timeZone
-    day.setLocalizedDateFormatFromTemplate("MMMd")
-    return "\(day.string(from: date)), \(clockTime(date, locale: locale, timeZone: timeZone))"
+    return "\(DayWords.day(date, locale: locale, timeZone: timeZone)), \(clockTime(date, locale: locale, timeZone: timeZone))"
 }
 
 /// A time of day in the locale's own clock — its short time style, so a 24-hour locale (or the viewer's 24-hour

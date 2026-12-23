@@ -7,7 +7,7 @@ offset or by caller**: a line built from a conversation can be a reply note, a q
 prose, and a mask at one caller would miss the next one.
 
 What is held: every confident hit (``Hit.sure``) in every conversation of the bank, minus what the person left
-(`Leave it`), wherever the same value stands in a prompt. A value that could be an ordinary word or short number
+(`Keep it`), wherever the same value stands in a prompt. A value that could be an ordinary word or short number
 (`sensitive_text.distinctive`) goes only on a line that speaks of a secret. A value cut in two by a line's length limit
 is covered too. And the prompt is read once by itself, the way a coding session is read (a statement of one's own, or of
 a named system), for words no conversation holds yet: a saved reason, a page's prose.
@@ -417,10 +417,11 @@ def warm_for_agent(memory_path) -> None:
 def _keep_across_restarts() -> None:
     """Speed 2026-12-04: a restart read every conversation again before the first engine call. Kept in
     `header_snapshot`, only while this module and the finders it uses are the code that made it."""
-    from api.services import header_snapshot, sensitive_flags, sensitive_text
+    from api.services import header_snapshot, sensitive_flags, sensitive_text, typed_login
 
     header_snapshot.keep("sensitive_hold.entries", _entries_of, _seed_entries,
-                         header_snapshot.code_mark(sys.modules[__name__], sensitive_flags, sensitive_text, authorship))
+                         header_snapshot.code_mark(sys.modules[__name__], sensitive_flags, sensitive_text, typed_login,
+                                                   authorship))
 
 
 _keep_across_restarts()

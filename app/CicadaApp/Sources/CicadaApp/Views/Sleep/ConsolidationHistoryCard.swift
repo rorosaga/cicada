@@ -127,24 +127,17 @@ enum SleepHistoryPresentation {
     /// behind a blank field. A date-only value carries no zone of its own, so
     /// it keeps the UTC anchor it was parsed with — re-projecting a bare day
     /// into the reader's zone is what would slide it to the previous day.
-    static func dateText(_ iso: String, timeZone: TimeZone = .current) -> String {
+    static func dateText(_ iso: String, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
+                         timeZone: TimeZone = .current) -> String {
         guard let date = parsed(iso) else { return iso }
-        let f = DateFormatter()
-        f.dateFormat = "MMM d"
-        f.timeZone = iso.contains("T") ? timeZone : TimeZone(identifier: "UTC")
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: date)
+        return DayWords.day(date, now: now, locale: locale, timeZone: iso.contains("T") ? timeZone : .gmt)
     }
 
     /// Empty, never a fabricated midnight, for a value that carries no time
     /// (R-A14): a legacy `--date=short` row genuinely does not know the hour.
-    static func timeText(_ iso: String, timeZone: TimeZone = .current) -> String {
+    static func timeText(_ iso: String, locale: Locale = .autoupdatingCurrent, timeZone: TimeZone = .current) -> String {
         guard iso.contains("T"), let date = parsed(iso) else { return "" }
-        let f = DateFormatter()
-        f.dateFormat = "h:mm a"
-        f.timeZone = timeZone
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return f.string(from: date)
+        return DayWords.time(date, locale: locale, timeZone: timeZone)
     }
 
     /// `authors` are model ids ("gpt-5.4-mini") except the literal `user` —

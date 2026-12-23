@@ -210,7 +210,7 @@ final class SourceEdgeInPersonMapTests: XCTestCase {
 
 /// G61 S3-b — a proposed official site says whether it was confirmed, in words; "Use this site" is one tap; a source row
 /// asks for its mark by the site, never the URL.
-final class SiteSourceWordsTests: XCTestCase {
+final class SiteSourceWordsTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
 
     private func site(by who: String, verified: EntitySource.Verified? = nil, checked: EntitySource.Verified? = nil,
@@ -222,7 +222,7 @@ final class SiteSourceWordsTests: XCTestCase {
     func testAVerifiedSiteSaysWhenItWasConfirmed() {
         let line = FactSourceWords.line(site(by: "cicada", verified: .init(at: "2026-10-02", how: "name+content"), trusted: true), locale: us)
         XCTAssertEqual(line.forFact, "Official site")
-        XCTAssertEqual(line.note, "Confirmed Oct 2")
+        XCTAssertEqual(line.note, "Confirmed Oct 2nd")
     }
 
     func testAnUnreachableSiteIsStillJustProposed() {

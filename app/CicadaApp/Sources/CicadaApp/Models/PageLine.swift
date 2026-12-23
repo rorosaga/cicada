@@ -1,3 +1,4 @@
+import CicadaUI
 import Foundation
 
 /// The one door for **page text shown as a plain line** (owner 2026-11-23: *"fix when the text in search and appwide
@@ -13,7 +14,9 @@ import Foundation
 /// * an unknown or ambiguous one reads as its written words — the `|` words if it has some, else the ref, a slug
 ///   spelled as words ("alpha-project-notes" → "Alpha Project Notes");
 /// * a link a snippet cut in half (`…favourite of [[Rodri`, `odrigo Sagastegui]] is`) reads as the words it still has;
-/// * emphasis markers and code ticks are dropped, a `[text](url)` link reads as its text.
+/// * emphasis markers and code ticks are dropped, a `[text](url)` link reads as its text;
+/// * a `2026-11-07` in the page's own words reads as "November 7" (`DayWords.inText`); an excerpt is a conversation's
+///   words, so its days stay as they were written.
 ///
 /// What it is not: the MCP tools, the CLI and `/v1` return page text as stored (an agent reads the brackets on purpose),
 /// and the article keeps its own renderer. Display only — nothing that is sent changes.
@@ -63,12 +66,13 @@ enum PageLine {
     /// `excerpt: true` is a conversation passage's (a search snippet): a turn's role label, a heading's hashes and a
     /// list marker at a line start go too (`ExcerptText.stripMarkup`). A page's own sentence never gets that.
     static func cleaned(_ raw: String, links: PageLinkIndex = .empty, excerpt: Bool = false) -> Cleaned {
-        let plain = !excerpt && !raw.contains(where: { "[]*_`\n".contains($0) })
+        let days = excerpt ? [] : dayRuns(raw)
+        let plain = !excerpt && days.isEmpty && !raw.contains(where: { "[]*_`\n".contains($0) })
         if plain {
             let count = raw.unicodeScalars.count
             return Cleaned(text: raw, runs: [Run(raw: 0..<count, out: 0..<count, identity: true)], stripped: nil)
         }
-        let (middle, runs) = resolveLinks(raw, links: links)
+        let (middle, runs) = resolveLinks(raw, links: links, days: days)
         let stripped = ExcerptText.stripMarkup(middle, keepLines: false, lines: excerpt, underscores: true)
         return Cleaned(text: stripped.text, runs: runs, stripped: stripped)
     }
@@ -113,11 +117,23 @@ enum PageLine {
     /// Whether a string still carries a link's brackets — the check `PageLineTests` and the source lint stand on.
     static func hasBrackets(_ text: String) -> Bool { text.contains("[[") || text.contains("]]") }
 
+    // MARK: - Days
+
+    /// The days of `raw` in words, by scalar offset.
+    private static func dayRuns(_ raw: String) -> [(range: Range<Int>, words: String)] {
+        DayWords.inTextRuns(raw).compactMap { run in
+            guard let range = Range(run.range, in: raw) else { return nil }
+            let start = raw.unicodeScalars.distance(from: raw.startIndex, to: range.lowerBound)
+            return (start..<(start + run.range.length), run.words)   // an ISO day is ten ASCII scalars
+        }
+    }
+
     // MARK: - Links
 
     /// Pass one: every `[[…]]`, `![[…]]` and `[text](url)` becomes its words, newlines become spaces (one scalar for
     /// one), and a half link at an edge loses its brackets. Returns the new text and the run map.
-    private static func resolveLinks(_ raw: String, links: PageLinkIndex) -> (String, [Run]) {
+    private static func resolveLinks(_ raw: String, links: PageLinkIndex,
+                                     days: [(range: Range<Int>, words: String)] = []) -> (String, [Run]) {
         let s = Array(raw.unicodeScalars)
         var out = String.UnicodeScalarView()
         var outCount = 0
@@ -152,10 +168,19 @@ enum PageLine {
         }
         var plainStart = i
         func flushPlain(to end: Int) {
-            guard plainStart < end else { return }
             // Newlines read as spaces: one scalar for one, so a range into the raw text is unmoved.
-            let text = scalarString(plainStart..<end).replacingOccurrences(of: "\n", with: " ")
-            emit(text, raw: plainStart..<end, identity: true)
+            func plain(_ range: Range<Int>) {
+                guard !range.isEmpty else { return }
+                emit(scalarString(range).replacingOccurrences(of: "\n", with: " "), raw: range, identity: true)
+            }
+            guard plainStart < end else { return }
+            var from = plainStart
+            for day in days where day.range.lowerBound >= from && day.range.upperBound <= end {
+                plain(from..<day.range.lowerBound)
+                emit(day.words, raw: day.range, identity: false)
+                from = day.range.upperBound
+            }
+            plain(from..<end)
         }
         while i < s.count {
             // `![[x]]` and `[[x]]`

@@ -178,6 +178,10 @@ Apple silicon (M1 or later), macOS 14 or later. In Terminal:
 curl -fsSL https://raw.githubusercontent.com/rorosaga/cicada/main/scripts/install-release.sh | bash
 ```
 
+The script uses only what every Mac has (`plutil` reads the JSON; no `python3` or `git`, which open Apple's install window
+on a Mac without the developer tools), refuses an app Apple has not notarized unless `CICADA_RELEASE_API` names a test
+server, and returns once `~/.cicada/bin/cicada` and the backend answer, so an agent can go on at once.
+
 It finds the latest release, downloads the zip with `curl`, checks its sha256 against `latest.json` and its signature
 with `codesign --verify`, puts Cicada.app in `~/Applications` (or `/Applications`), moves an older copy to the Trash,
 and opens it.

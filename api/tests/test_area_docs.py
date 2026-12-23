@@ -12,7 +12,7 @@ from pathlib import Path
 ARCH = Path(__file__).resolve().parents[2] / "docs" / "architecture"
 ROOT = ARCH.parents[1]
 LIMIT = 60 * 1024
-NOT_YET_SPLIT = {"api.md", "app.md", "capture-and-sleep.md"}
+NOT_YET_SPLIT = {"app.md"}
 # rails.md is not an area doc (test_claude_md_size.py holds it); history.md files are dated records, not read whole.
 EXEMPT = NOT_YET_SPLIT | {"rails.md", "history.md"}
 

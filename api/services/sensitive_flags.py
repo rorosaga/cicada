@@ -27,7 +27,7 @@ closes what only those words said (`episode_revision`). The source may send the 
 :func:`reapply_conversation` take them out on the way in, and :func:`reapply_waiting` catches any other writer before a
 read. **Git history keeps the older version; history is never rewritten.** What an engine already read cannot be unread.
 
-**Leave it** records how many of each kind the person saw (``kept``), so only a new one asks again."""
+**Keep it** records how many of each kind the person saw (``kept``), so only a new one asks again."""
 from __future__ import annotations
 
 import difflib
@@ -59,7 +59,7 @@ TRIGGER_REMOVED = "inbox/sensitive/removed"
 TRIGGER_KEPT = "inbox/sensitive/kept"
 TRIGGER_OLDER = "inbox/sensitive/older-version"
 #: Bump when the detector changes what it finds, so the already-read conversations are looked through once more.
-DETECTOR_VERSION = 2   # 2: recovery phrases (`seed`)
+DETECTOR_VERSION = 3   # 2: recovery phrases (`seed`); 3: a login typed to an agent (`typed_login`)
 #: On a retired locked note's empty record: its row was waiting when the words moved out, so the review and Remove still
 #: read them there (`_as_stored`). Nothing else does, and a note emptied with no row waiting never gets one.
 ROW_KEPT = "row_kept"
@@ -131,7 +131,7 @@ def not_left(fm: dict, hits: list[Hit]) -> list[Hit]:
 
 def _still_flagged(episode: dict) -> list[Hit]:
     """A Sleep episode's hits, without what the person left: a wrong alarm costs its word on the pages only until they
-    say so (`Leave it`)."""
+    say so (`Keep it`)."""
     return not_left(episode, sensitive_text.find_in_episode(episode))
 
 
@@ -618,7 +618,7 @@ def _review_words(rows: list[dict]) -> tuple[str, list[dict]]:
         title = f"1 conversation may hold {KIND_WORDS[next(iter(kinds))]}"
     else:
         title = f"{n} conversation{'' if n == 1 else 's'} may hold something sensitive"
-    return title, [{"key": REMOVE, "label": "Remove"}, {"key": KEEP, "label": "Leave it"}]
+    return title, [{"key": REMOVE, "label": "Remove"}, {"key": KEEP, "label": "Keep it"}]
 
 
 KIND_WORDS = {sensitive_text.PASSWORD: "a password", sensitive_text.KEY: "a key", sensitive_text.CARD: "a card number",

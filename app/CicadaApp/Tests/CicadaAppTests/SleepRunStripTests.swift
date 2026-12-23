@@ -553,10 +553,10 @@ final class SleepRunStripTests: XCTestCase {
         status["drain"] = NSNull(); status["paused"] = NSNull(); status["error"] = NSNull()
         status["notice"] = gaveUp
             ? ["kind": "scheduled_run_refused", "text": "Last night's 03:00 run didn't start. It runs again at 03:00.",
-               "detail": "The scheduled run for Nov 24 at 03:00 did not start: something was still writing to your memory, so Sleep read nothing and used nothing. It tried 4 times and stopped; it will run at its next scheduled time, or you can start it yourself.",
+               "detail": "The scheduled run for Nov 24th at 03:00 did not start: something was still writing to your memory, so Sleep read nothing and used nothing. It tried 4 times and stopped; it will run at its next scheduled time, or you can start it yourself.",
                "retryAt": NSNull(), "tries": 4, "maxTries": 4, "gaveUp": true] as [String: Any]
             : ["kind": "scheduled_run_refused", "text": "Last night's 03:00 run hasn't started yet. Next try after 03:12.",
-               "detail": "The scheduled run for Nov 24 at 03:00 did not start: something was still writing to your memory, so Sleep read nothing and used nothing. It will try again after 03:12 (try 2 of 4).",
+               "detail": "The scheduled run for Nov 24th at 03:00 did not start: something was still writing to your memory, so Sleep read nothing and used nothing. It will try again after 03:12 (try 2 of 4).",
                "retryAt": "2026-11-24T03:12:00+00:00", "tries": 1, "maxTries": 4, "gaveUp": false] as [String: Any]
         return try decode(status)
     }

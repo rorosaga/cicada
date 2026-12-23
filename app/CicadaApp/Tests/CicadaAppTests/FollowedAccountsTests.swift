@@ -65,7 +65,7 @@ final class FollowedAccountsTests: XCTestCase {
         let row = FollowedAccount(id: "a", name: "A", day: "2026-11-14")
         let today = ISODay("2026-11-24")!
         let since = FollowedAccountsText.since(row, today: today, locale: Locale(identifier: "en_US"))
-        XCTAssertEqual(since?.text, "since Nov 14")
+        XCTAssertEqual(since?.text, "since Nov 14th")
         XCTAssertNil(FollowedAccountsText.since(FollowedAccount(id: "b", name: "B"), today: today))
         XCTAssertEqual(FollowedAccountsText.empty(streamOn: false, searching: false), .off)
         XCTAssertEqual(FollowedAccountsText.empty(streamOn: true, searching: false), .waiting)

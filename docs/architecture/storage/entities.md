@@ -275,7 +275,7 @@ an edit through Sleep, in the frontmatter:
 
 **How a link is drawn: the link-title grammar (owner rulings 2026-10-14).** A link on a page may name its *view* in its
 standard markdown title, so the line stays a working link in git, GitHub, Obsidian and every other reader (research-hub's
-grammar, extended): `[T](../url)` is a link that names no view, drawn by context (below); `[T](url "mention")` draws site
+grammar, extended): `[T](url)` is a link that names no view, drawn by context (below); `[T](url "mention")` draws site
 icon · site · title inline; `"url"` the plain link, chosen (owner 2026-10-26); `"bookmark"` a card; `"embed"` a video's
 own player or a PDF's card (owner 2026-10-26; on anything else research-hub's reading, a screenshot);
 `"screenshot"` a picture of the page, `"screenshot 2026-10-14"` the one from that day (else the nearest earlier, said in
@@ -290,7 +290,7 @@ it draws as a mention. A bare URL or `<URL>` reads as its address (`example.com/
 written): inside a sentence a mention, alone on its line (a paragraph or any bullet, before an optional note) a bookmark,
 a bare URL its address, never an embed — and a view word is written only on purpose: by an agent through
 `cicada_edit_page`, or by the person's choice from a link's view menu (Mention, Bookmark, Embed only for a video or a
-PDF, URL, then the capture views; `POST /entities/{id}/edits`, `api.md`), which is a pinned `corrections` row (`[T](../url)`
+PDF, URL, then the capture views; `POST /entities/{id}/edits`, `api.md`), which is a pinned `corrections` row (`[T](url)`
 → `[T](url "bookmark")`; always the word, even where it matches today's default), so Sleep's next rewrite writes the view
 back. The three backend link readers
 (`entity_body`'s `## Links` dedup, `page_sources`, `site_sources`) read a titled link by its URL
@@ -349,7 +349,9 @@ The owner: two things with one name that one page had absorbed "can be merged an
 be separated if they were joined". One module, three moves, each **one commit** the person can take back:
 
 - **Merge** (`page_join.merge`): the one merge primitive (`entity_merge.merge_entities` — claims with their ids,
-  evidence spans and history, sources, aliases, pictures, looks, every backlink and edge), committed alone; any
+  evidence spans and history, sources, aliases, pictures, looks, every backlink and edge; every frontmatter list on the
+  absorbed page is combined with the survivor's, such as `repos:` or `collections:`, unless a step of its own carries
+  it, `entity_merge._carry_lists`), committed alone; any
   "different" pair (`_merge_rejected.yaml`) or split between the two, and a held mention's "Another one" under either
   name (`pending_store.clear_apart`, #546), is lifted — the person has now said they are one.
 - **Redirects** (`page_redirects`, `<bank>/_redirects.yaml`, `{redirects: {old_id: new_id}}`): **every** merge and

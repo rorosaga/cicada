@@ -1,3 +1,4 @@
+import CicadaUI
 import Foundation
 
 /// Everything the Sleep page draws, resolved ONCE per body evaluation (Track Z
@@ -117,7 +118,7 @@ struct SleepPageModel: Equatable {
         paused: SleepPausedRun? = nil,
         batchSize: Int? = nil,
         pausing: Bool = false,
-        now: Date = .now,
+        now: Date = DayWords.today,
         locale: Locale = .current,
         timeZone: TimeZone = .current
     ) -> SleepPageModel {
@@ -217,15 +218,9 @@ struct SleepPageModel: Equatable {
 func sleepClockWords(_ date: Date, now: Date, locale: Locale, timeZone: TimeZone, afterToday: Bool) -> String {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = timeZone
-    let f = DateFormatter()
-    f.locale = locale
-    f.timeZone = timeZone
-    if calendar.isDate(date, inSameDayAs: now) {
-        f.setLocalizedDateFormatFromTemplate("jmm")
-        return afterToday ? "after \(f.string(from: date))" : f.string(from: date)
-    }
-    f.setLocalizedDateFormatFromTemplate("EEEjmm")
-    return f.string(from: date)
+    let today = calendar.isDate(date, inSameDayAs: now)
+    let words = DayWords.string(date, template: today ? "jmm" : "EEEjmm", locale: locale, timeZone: timeZone)
+    return today && afterToday ? "after \(words)" : words
 }
 
 /// The newest real consolidation in `history` (Z-P3). `/sleep/history` also

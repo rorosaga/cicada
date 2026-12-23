@@ -3,8 +3,7 @@ import XCTest
 
 /// Ruling 70, requirement 2 — one order everywhere. The server's score orders the list (`orderIndex`); every queue in the
 /// app reads that order and never the stored `priority`. These tests give each queue a list whose priorities OPPOSE the
-/// served order and assert the served order wins: a page's own queue ("A question · 1 of N"), Home's lead and rows, the
-/// catch-up's list, the Inbox columns, the palette's tie-break and `Store.visibleInbox`. Synthetic items, placeholder names.
+/// served order and assert the served order wins: a page's own queue, the Inbox columns, the palette's tie-break and `Store.visibleInbox`. Synthetic items, placeholder names.
 @MainActor
 final class QuestionOrderEverywhereTests: XCTestCase {
     /// `priority` is what an older client would sort by; `index` is the server's place for the question.
@@ -33,20 +32,12 @@ final class QuestionOrderEverywhereTests: XCTestCase {
         XCTAssertEqual(EntityOpenQuestion.first(in: try served(), entityId: "alpha-project")?.id, "first")
     }
 
-    func testHomesLeadAndRowsFollowTheServedOrderWhenPrioritiesOpposeIt() throws {
-        let figures = HomeQuestions.figures(try served(), now: .now)
-        XCTAssertEqual(figures.rows.map(\.id), ["first", "other"], "one row per page, the page's lead is its first served question")
-        XCTAssertEqual(figures.rows[0].onPage, 3)
-        XCTAssertEqual(figures.catchUp, ["first", "second", "other", "third"], "the catch-up's list is the served list")
-    }
-
     func testTheStoresVisibleListKeepsTheServedOrderAndSoDoEveryQueueBuiltOnIt() throws {
         let store = Store(cache: SnapshotCache(
             root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)), api: FakeSyncAPI())
         store.inbox.value = try served()
         XCTAssertEqual(store.visibleInbox.map(\.id), ["first", "second", "other", "third"])
         XCTAssertEqual(HomeQuestions.onPage(store.visibleInbox, entityId: "alpha-project").first?.id, "first")
-        XCTAssertEqual(HomeQuestions.figures(store.visibleInbox, now: .now).rows.first?.id, "first")
     }
 
     func testTheInboxColumnsAndGroupsFollowTheServedOrderToo() throws {

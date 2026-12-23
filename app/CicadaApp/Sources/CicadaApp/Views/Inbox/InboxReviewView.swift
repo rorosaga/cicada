@@ -295,12 +295,12 @@ enum ReviewContext {
     }
 
     /// Decay: when it was last said and in how many conversations. Fold: what it covers.
-    static func lines(_ item: InboxItem, now: Date = .now, locale: Locale = .autoupdatingCurrent,
+    static func lines(_ item: InboxItem, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                       timeZone: TimeZone = .autoupdatingCurrent) -> [String] {
         switch item.kind {
         case .decay:
             let said = item.subject?.lastSaid ?? item.options.first { $0.key == ReviewCard.keepKey }?.lastReferenced
-            let day = ReviewCard.day(said, locale: locale, timeZone: timeZone)
+            let day = ReviewCard.day(said, now: now, locale: locale, timeZone: timeZone)
             let days = InboxAge.days(since: said, now: now)
             // Say it once (owner 2026-10-19) — the day or its age, never both: this week reads "today" / "3 days
             // ago", anything older its date ("Oct 19, 2026 · today" was one fact twice).

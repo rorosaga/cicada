@@ -51,7 +51,7 @@ struct ContributorDrillDown: View {
             if let calendar {
                 HeatmapView(days: calendar.days, selected: $selectedDay)
                 if let day = selectedDay {
-                    Text("\(day.date) · \(UsageFormat.count(day.memoryWrites)) memory write\(day.memoryWrites == 1 ? "" : "s")")
+                    Text("\(DayWords.day(iso: day.date) ?? day.date) · \(UsageFormat.count(day.memoryWrites)) memory write\(day.memoryWrites == 1 ? "" : "s")")
                         .font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
                 }
             } else if calendarFailed {
@@ -152,7 +152,7 @@ struct ContributorDrillDown: View {
     private func commitRow(_ commit: ContributorCommit) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
             HStack(spacing: CicadaTheme.spacingXS) {
-                Text(commit.date)
+                Text(DayWords.day(iso: commit.date) ?? commit.date)
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
                 Text(commit.subject)

@@ -143,7 +143,7 @@ def _bare(text: str) -> str:
 
 
 def schedule_words(item, tz: str | None) -> str:
-    """``, then every 8 h until Tue 15 Dec 21:40`` (empty for a one-time reminder)."""
+    """``, then every 8 h until Tue, Dec 15th, 21:40`` (empty for a one-time reminder)."""
     from api.services import reminders as store
 
     lead = lead_words(item, tz)
@@ -155,20 +155,21 @@ def schedule_words(item, tz: str | None) -> str:
     if item.ends_on_done:
         end = " until they say it's done"
     elif (until := store.parse_when(item.until)) is not None:
-        end = " until " + until.astimezone(store.zone(item.tz or tz)).strftime("%a %d %b %H:%M").replace(" 0", " ")
+        last = until.astimezone(store.zone(item.tz or tz))
+        end = f" until {store.day_and_time(last)}"
     elif item.count:
         end = f", {item.count} times"
     return f"{lead}, then {how}{end}"
 
 
 def lead_words(item, tz: str | None) -> str:
-    """`` (a month and a week before Wed 3 Mar 2027)`` for a dated item; empty otherwise."""
+    """`` (a month and a week before Wed, Mar 3rd, 2027, 9:00)`` for a dated item; empty otherwise."""
     from api.services import reminders as store
 
     on = store.parse_when(item.on)
     if on is None or not store.dated(item):
         return ""
-    day = on.astimezone(store.zone(item.tz or tz)).strftime("%a %d %b %Y, %H:%M").replace(" 0", " ")
+    day = store.day_and_time(on.astimezone(store.zone(item.tz or tz)))
     spans = [lead_span(n) for n in item.lead_minutes if n]
     if not spans:
         return f" (on {day})"

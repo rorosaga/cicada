@@ -68,8 +68,8 @@ final class InboxAskedByTests: XCTestCase {
         let asked = try item(#","askedBy":{"how":"rule","by":"Sleep's duplicate check"},"updatedDate":"2026-11-20""#)
         let help = try XCTUnwrap(InboxAskedLine.help(asked, locale: Locale(identifier: "en_US")))
         XCTAssertTrue(help.contains("No model read anything for it."), help)
-        XCTAssertTrue(help.contains("Asked on Wednesday, November 11, 2026"), help)
-        XCTAssertTrue(help.contains("Seen again on Friday, November 20, 2026"), help)
+        XCTAssertTrue(help.contains("Asked on Wednesday, November 11th, 2026"), help)
+        XCTAssertTrue(help.contains("Seen again on Friday, November 20th, 2026"), help)
         // Seen again the same day it was first asked adds nothing.
         let same = try item(#","askedBy":{"how":"model","by":"Sleep's read of a conversation"},"updatedDate":"2026-11-11""#)
         let sameHelp = try XCTUnwrap(InboxAskedLine.help(same, locale: Locale(identifier: "en_US")))
@@ -89,17 +89,6 @@ final class InboxAskedByTests: XCTestCase {
         }
         XCTAssertNil(Copy.Inbox.AskedBy.how(nil))
         XCTAssertNil(Copy.Inbox.AskedBy.how("a-step-from-a-newer-server"))
-    }
-
-    func testHomesLeadQuestionCarriesTheLineAndItsHover() throws {
-        let asked = try item(#","askedBy":{"how":"rule","by":"Sleep's duplicate check"},"entityId":"alpha","entityName":"Alpha","mergeTargetHint":"beta""#)
-        let now = Date(timeIntervalSince1970: 1_795_000_000)   // 2026-11-18 in every zone
-        let figures = HomeQuestions.figures([asked], now: now)
-        XCTAssertEqual(figures.rows.first?.asked, InboxAskedLine.text(asked, today: .today(now: now)))
-        XCTAssertEqual(figures.rows.first?.askedHelp, InboxAskedLine.help(asked))
-        // No day, no line: the row carries nothing for the card to draw.
-        let undated = try item(#","askedBy":{"how":"rule","by":"Sleep's duplicate check"},"entityId":"alpha","entityName":"Alpha","mergeTargetHint":"beta""#, created: "")
-        XCTAssertNil(HomeQuestions.figures([undated], now: now).rows.first?.asked)
     }
 
     /// Owner 2026-11-25: the line a bubble or a lead card draws on its own wraps, never truncates, and never wants more

@@ -26,6 +26,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 
+from api.services import day_words
+
 SAID_CHARS = 200
 NOTE_SAID_CHARS = 120
 
@@ -62,7 +64,7 @@ def _day(stamp) -> date | None:
 
 
 def when_words(stamp, today: str) -> str | None:
-    """"today", "yesterday", "on Monday" (this week), "on 3 Nov" (this year), "in February 2025" (before)."""
+    """"today", "yesterday", "on Monday" (this week), "on Nov 3rd" (this year), "in February 2025" (before)."""
     day, now = _day(stamp), _day(today)
     if day is None or now is None:
         return None
@@ -74,7 +76,7 @@ def when_words(stamp, today: str) -> str | None:
     if delta < 7:
         return f"on {day.strftime('%A')}"
     if day.year == now.year:
-        return f"on {day.day} {day.strftime('%b')}" if delta < 60 else f"in {day.strftime('%B')}"
+        return f"on {day_words.say(day, today=now, short=True)}" if delta < 60 else f"in {day.strftime('%B')}"
     return f"in {day.strftime('%B')} {day.year}"
 
 
@@ -120,9 +122,10 @@ def build(memory_path: Path, item_id: str, fm: dict, cause: dict | None, recomme
     return Card(
         item_id=item_id, kind=str(fm.get("kind") or "question"),
         subject=str(fm.get("entity_name") or fm.get("entity_id") or ""), entity_id=str(fm.get("entity_id") or ""),
-        ask=(spoken.question if spoken is not None and spoken.question else
-             str(fm.get("question") or fm.get("title") or "").strip()),
-        reason=(spoken.reason if spoken is not None else None) or None,
+        # What the agent says out loud, so its days are in words; the stored question (`stored_question`) keeps its own.
+        ask=day_words.in_words(spoken.question if spoken is not None and spoken.question else
+                               str(fm.get("question") or fm.get("title") or "").strip()),
+        reason=day_words.in_words((spoken.reason if spoken is not None else None) or "") or None,
         said=said, said_where=where, when=when_words(stamp, today),
         ago=(inbox_questions.humanize_age(stamp, today) if stamp else None),
         answers=answers, guess=guess,

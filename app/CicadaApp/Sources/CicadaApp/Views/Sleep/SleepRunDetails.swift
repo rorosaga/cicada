@@ -75,9 +75,6 @@ extension LastCycleRow {
                 rows.append(LastCycleRow(kind: .pages, title: Copy.SleepV5.newPages(created, locale),
                                          text: detail.pages?.ownerTouched == true ? Copy.SleepV5.ownerPageToo : ""))
             }
-            if let asked = detail.questionsRaised, asked > 0 {
-                rows.append(LastCycleRow(kind: .questions, title: Copy.SleepV5.questionsForYou(asked, locale), text: ""))
-            }
         }
         if parkedCount > 0 {
             rows.append(LastCycleRow(kind: .parked, title: Copy.SleepV5.parkedTitle,
@@ -135,7 +132,7 @@ struct QueueItemRow: View {
             .font(CicadaTheme.icon(.inline))
             .frame(width: CicadaTheme.scaled(14))
             .accessibilityHidden(true)
-            Text(item.title ?? Copy.SleepDetailsWords.untitled)
+            Text(DayWords.inText(item.title ?? Copy.SleepDetailsWords.untitled))
                 .font(CicadaTheme.bodyFont)
                 .foregroundStyle(CicadaTheme.textSecondary)
                 .lineLimit(1)

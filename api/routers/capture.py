@@ -591,7 +591,7 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     bank = None
     deferred: list = []
     ready = hook_recall.Ready()
-    sent = False
+    sent, late = False, False
     try:
         with (search_index.deferring_catch_up() if defer_catch_up else contextlib.nullcontext([])) as deferred:
             result, bank = await asyncio.wait_for(asyncio.to_thread(
@@ -601,6 +601,7 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
         sent = True
     except TimeoutError:
         # The budget ran out: the part of the note already whole goes out (its pages, or a session's primer), else nothing.
+        late = True
         held = ready.note
         result, bank = (held, ready.bank) if held is not None else (hook_recall.Injection.none("timeout"), bank)
         if ready.registry is not None:
@@ -616,8 +617,8 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
         if result.rule:
             hook_recall.RULES_TOLD.remember(req.session_id, result.rule)
     latency_ms = int((time.perf_counter() - started) * 1000)
-    hook_recall.record(req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank,
-                       ready=ready)
+    (hook_recall.record_late if late else hook_recall.record)(
+        req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank, ready=ready)
     if bank and result.injected:
         # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
         from api.services import lazy_articles

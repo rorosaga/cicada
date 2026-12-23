@@ -520,6 +520,15 @@ async def verdict(memory_path: Path, page: Page, facts: web_settle.BankFacts, me
                   today: date, budget: list[int] | None = None) -> Verdict:
     """The full test, Wikidata's answer cached outside every bank for :data:`WIKIDATA_RETRY_DAYS`. ``get=None`` (no
     network) or a spent ``budget`` leaves a page that still needs Wikidata private for now (``wikidata_pending``)."""
+    v = _verdict_unasked(memory_path, page, facts, memo, today=today,
+                         may_ask=get is not None and (budget is None or budget[0] > 0))
+    return v if v is not None else await _ask_wikidata(page, memo, get=get, today=today, budget=budget)
+
+
+def _verdict_unasked(memory_path: Path, page: Page, facts: web_settle.BankFacts, memo: dict, *, today: date,
+                     may_ask: bool) -> Verdict | None:
+    """:func:`verdict` as far as it goes with nothing sent: files and the memo only, so :func:`plan` runs it in a
+    worker thread. ``None``: only Wikidata can say, and it may be asked."""
     v = local_verdict(memory_path, page, facts)
     if v.public is not None:
         if v.public is False:
@@ -532,8 +541,10 @@ async def verdict(memory_path: Path, page: Page, facts: web_settle.BankFacts, me
     if cached.get("at", "") >= (today - timedelta(days=WIKIDATA_RETRY_DAYS)).isoformat() and cached.get("v") \
             and (cached["v"] != "encyclopedia_match" or cached.get("item") or page.type != "person"):
         return Verdict(cached["v"] == "encyclopedia_match", str(cached["v"]), cached.get("item"))
-    if get is None or (budget is not None and budget[0] <= 0):
-        return Verdict(False, "wikidata_pending")
+    return None if may_ask else Verdict(False, "wikidata_pending")
+
+
+async def _ask_wikidata(page: Page, memo: dict, *, get: JsonGet, today: date, budget: list[int] | None) -> Verdict:
     if budget is not None:
         budget[0] -= 1
     w = await wikidata_verdict(page, get)
@@ -612,7 +623,8 @@ def _recheck_public_saved(memory_path: Path, today: date) -> None:
         memo = load_memo(memory_path)
         if not any(isinstance(e, dict) and e.get("v") == "encyclopedia_match" for e in memo["wd"].values()):
             return
-        recheck_public(memory_path, memo, web_settle.bank_facts(memory_path), today=today)
+        with bank_index.shared_scans():   # the folder listed once, not once a page held
+            recheck_public(memory_path, memo, web_settle.bank_facts(memory_path), today=today)
         save_memo(memory_path, memo)
     except Exception as exc:  # noqa: BLE001
         logger.warning(f"public re-check skipped: {type(exc).__name__}")
@@ -656,18 +668,32 @@ def candidates(memory_path: Path, *, today: date, skip: frozenset[str] = frozens
     from api.services import quiet_pages
 
     out: list[Page] = []
-    for f in bank_index.files(Path(memory_path), "entities"):
-        fm = f.frontmatter or {}
-        if str(fm.get("type") or "").lower() not in SCOPE_TYPES or fm.get("owner") is True:
-            continue
-        if str(fm.get("status") or "active") in ("archived", "dropped") or f"entities/{f.stem}.md" in skip:
-            continue
-        if f.stem.endswith(".claims") or quiet_pages.page_is_quiet(Path(memory_path), f.stem):
-            continue
-        page = load_page(memory_path, f.stem, today=today)
-        if page is not None and page.relevance.conversations > 0:
-            out.append(page)
+    # One listing of the folder for the whole pass: `load_page` asks for the owner, the names and the projects of the
+    # bank, and each asked whether the folder had moved, once or more a page (100 s and more on 15,000 pages).
+    with bank_index.shared_scans():
+        for f in bank_index.files(Path(memory_path), "entities"):
+            fm = f.frontmatter or {}
+            if str(fm.get("type") or "").lower() not in SCOPE_TYPES or fm.get("owner") is True:
+                continue
+            if str(fm.get("status") or "active") in ("archived", "dropped") or f"entities/{f.stem}.md" in skip:
+                continue
+            if f.stem.endswith(".claims") or quiet_pages.page_is_quiet(Path(memory_path), f.stem):
+                continue
+            page = load_page(memory_path, f.stem, today=today)
+            if page is not None and page.relevance.conversations > 0:
+                out.append(page)
     return out
+
+
+def _ranked(pool: list[Page], memo: dict, today: date) -> list[tuple[float, Page, str]]:
+    """The due pages as ``(priority, page, why)``, highest priority first."""
+    ranked = []
+    for page in pool:
+        ok, why, prio = due(page, memo, today)
+        if ok:
+            ranked.append((prio, page, why))
+    ranked.sort(key=lambda r: (-r[0], r[1].entity_id))
+    return ranked
 
 
 @dataclass
@@ -682,23 +708,38 @@ async def plan(memory_path: Path, *, cap: int, today: date, memo: dict, get: Jso
                facts: web_settle.BankFacts | None = None, skip: frozenset[str] = frozenset(),
                wikidata_budget: int = WIKIDATA_BUDGET, pages: list[Page] | None = None) -> list[Planned]:
     """The next ``cap`` lookups: due pages, highest priority first, each passing the public test. Writes only the
-    memo's Wikidata cache (outside every bank)."""
-    facts = facts or web_settle.bank_facts(memory_path)
-    pool = pages if pages is not None else candidates(memory_path, today=today, skip=skip)
-    ranked = []
-    for page in pool:
-        ok, why, prio = due(page, memo, today)
-        if ok:
-            ranked.append((prio, page, why))
-    ranked.sort(key=lambda r: (-r[0], r[1].entity_id))
+    memo's Wikidata cache (outside every bank).
+
+    Every read of the bank runs in a worker thread and lists the folder once for the whole plan; only a request to
+    Wikidata is awaited here (2026-12-23: read on the event loop, a listing a page, it held a 15,000-page memory's
+    backend past the watchdog's 100 s, and every tail step after it was lost)."""
     budget = [wikidata_budget]
     out: list[Planned] = []
-    for prio, page, why in ranked:
-        if len(out) >= cap:
-            break
-        v = await verdict(memory_path, page, facts, memo, get=get, today=today, budget=budget)
-        if v.public:
-            out.append(Planned(page, why, prio, v))
+    with bank_index.shared_scans():   # `to_thread` copies the context, so its workers share the listing
+        facts = facts or await asyncio.to_thread(web_settle.bank_facts, memory_path)
+        pool = pages if pages is not None else await asyncio.to_thread(candidates, memory_path, today=today, skip=skip)
+        ranked = await asyncio.to_thread(_ranked, pool, memo, today)
+
+        def until_asked(at: int) -> int:
+            """Decide pages from ``at`` on with nothing sent; stop at the first only Wikidata can decide."""
+            while at < len(ranked) and len(out) < cap:
+                prio, page, why = ranked[at]
+                v = _verdict_unasked(memory_path, page, facts, memo, today=today,
+                                     may_ask=get is not None and budget[0] > 0)
+                if v is None:
+                    break
+                if v.public:
+                    out.append(Planned(page, why, prio, v))
+                at += 1
+            return at
+
+        at = await asyncio.to_thread(until_asked, 0)
+        while at < len(ranked) and len(out) < cap:
+            prio, page, why = ranked[at]
+            v = await _ask_wikidata(page, memo, get=get, today=today, budget=budget)
+            if v.public:
+                out.append(Planned(page, why, prio, v))
+            at = await asyncio.to_thread(until_asked, at + 1)
     return out
 
 
@@ -848,9 +889,11 @@ async def look_up(fn: Callable[..., Any], page: Page, depth: str, facts: web_set
     """One engine call; an answer counts only when every search was a pinned query. Writes nothing."""
     from api.services import web_lookup
 
+    def ask():   # the message too: its context line is checked against every name in the bank
+        return fn(messages=build_messages(page, depth, facts), web_search=True, timeout=TIMEOUT_S)
+
     try:
-        resp = await asyncio.to_thread(fn, messages=build_messages(page, depth, facts), web_search=True,
-                                       timeout=TIMEOUT_S)
+        resp = await asyncio.to_thread(ask)
     except Exception as exc:  # noqa: BLE001
         from api.services import engine_errors
 
@@ -1254,7 +1297,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn:
         report.reason = why
         return report
     memo = load_memo(memory_path)
-    facts = web_settle.bank_facts(memory_path)
+    facts = await asyncio.to_thread(web_settle.bank_facts, memory_path)
     counted: list[int] = [0]
 
     async def _get(params: dict) -> dict | None:

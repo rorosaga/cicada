@@ -69,7 +69,7 @@ extension Copy {
             default: break
             }
             if let date = verifiedAt.flatMap(ISODate.parse) {
-                parts.append("checked \(date.formatted(.dateTime.month(.abbreviated).day()))")
+                parts.append("checked \(DayWords.day(date))")
             } else {
                 parts.append("not checked")
             }

@@ -20,6 +20,8 @@ struct EvidenceDocMeta: Hashable, Sendable {
     var source: String?
     /// G179: a message conversation's other side, named — its words are theirs ("Instinct replied").
     var correspondent: String? = nil
+    /// The day the quoted words were said (`EpisodeSpan.day`), when known; else the day in the episode's id is shown.
+    var day: String? = nil
 }
 
 struct EvidenceDocIndex: Hashable, Sendable {
@@ -191,31 +193,29 @@ enum EvidenceLabel {
             ?? speaker(kind: chip.kind, agent: agent(meta), source: meta?.source, origin: meta?.origin)
     }
 
-    /// "You said · Sep 3" — the date from the episode id (`ep_YYYY-MM-DD_nnn`);
+    /// "You said · Sep 3" — the day the words were said, else the date in the episode id (`ep_YYYY-MM-DD_nnn`);
     /// a page has no date to give.
     static func chipText(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, said: String? = nil,
                          locale: Locale = .autoupdatingCurrent,
                          timeZone: TimeZone = .autoupdatingCurrent) -> String {
         let label = said ?? Self.label(chip, meta: meta)
-        guard let day = ReaderTime.day(timestamp: nil, episode: chip.episode, locale: locale,
-                                       timeZone: timeZone, withYear: false) else { return label }
+        guard let day = ReaderTime.day(timestamp: meta?.day, episode: chip.episode, locale: locale,
+                                       timeZone: timeZone) else { return label }
         return "\(label) · \(day)"
     }
 
     /// The VoiceOver label (§4.3): "You said, September 3, in Index choice.
     /// Opens the conversation."
-    static func accessibility(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, said: String? = nil, opens: Bool,
+    static func accessibility(_ chip: EvidenceChipModel, meta: EvidenceDocMeta?, day: String? = nil, said: String? = nil, opens: Bool,
                               locale: Locale = .autoupdatingCurrent,
                               timeZone: TimeZone = .autoupdatingCurrent) -> String {
         var parts = [said ?? label(chip, meta: meta)]
-        if let date = ReaderTime.episodeDate(chip.episode, timeZone: timeZone) {
-            var style = Date.FormatStyle().day().month(.wide)
-            style.locale = locale
-            style.timeZone = timeZone
-            parts.append(date.formatted(style))
+        if let date = (day ?? meta?.day).flatMap({ ReaderTime.instant($0, timeZone: timeZone) })
+            ?? ReaderTime.episodeDate(chip.episode, timeZone: timeZone) {
+            parts.append(DayWords.day(date, .long, locale: locale, timeZone: timeZone))
         }
         var sentence = parts.joined(separator: ", ")
-        if let title = meta?.title, !title.isEmpty { sentence += ", in \(title)" }
+        if let title = meta?.title, !title.isEmpty { sentence += ", in \(DayWords.inText(title))" }
         sentence += "."
         if opens { sentence += " \(Copy.Provenance.opensTheConversation)" }
         return sentence

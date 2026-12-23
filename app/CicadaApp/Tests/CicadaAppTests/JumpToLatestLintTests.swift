@@ -30,7 +30,7 @@ final class JumpToLatestLintTests: XCTestCase {
     func testEveryChatScrollViewCarriesTheJumpToLatestButton() throws {
         let chats = try Self.chatScrollFiles()
         // The lint must see the chats it is about, or a renamed marker would let it pass on nothing.
-        for known in ["ReaderThread.swift", "SourceSpansView.swift", "ChatSourceList.swift", "CatchupView.swift"] {
+        for known in ["ReaderThread.swift", "SourceSpansView.swift", "ChatSourceList.swift"] {
             XCTAssertTrue(chats.contains { $0.file.lastPathComponent == known }, "\(known) is a chat scroll view and must be seen")
         }
         var missing: [String] = []

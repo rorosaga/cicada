@@ -38,9 +38,9 @@ final class EntityCardPolishTests: XCTestCase {
 
     /// "Known since Oct 16 · 0 days" — a page first heard of today is its day alone.
     func test_knownSinceNeverSaysZeroDays() {
-        XCTAssertEqual(Copy.People.knownSinceValue("Oct 16", days: 0), "Oct 16")
-        XCTAssertEqual(Copy.People.knownSinceValue("Oct 15", days: 1), "Oct 15", "say it once: a recent day alone")
-        XCTAssertEqual(Copy.People.knownSinceValue("Oct 1", days: 20), "Oct 1 · 2 weeks")
+        XCTAssertEqual(Copy.People.knownSinceValue("Oct 16th", days: 0), "Oct 16th")
+        XCTAssertEqual(Copy.People.knownSinceValue("Oct 15th", days: 1), "Oct 15th", "say it once: a recent day alone")
+        XCTAssertEqual(Copy.People.knownSinceValue("Oct 1st", days: 20), "Oct 1st · 2 weeks")
     }
 
     /// "You said · Oct 16" beside a "today" tag said the day twice: the age is drawn only when no chip names its day.
@@ -150,7 +150,7 @@ final class EntityCardPolishTests: XCTestCase {
 
 /// DR-57 — the Reader called an RSS item's and a calendar entry's text "You". Nobody said it: it is labelled by its
 /// source, with the source's mark, in the Reader's turns and on every evidence chip and Noted row.
-final class ArrivedSpeakerTests: XCTestCase {
+final class ArrivedSpeakerTests: DatedTestCase {
     private let us = Locale(identifier: "en_US")
     private let utc = TimeZone(identifier: "UTC")!
 
@@ -184,11 +184,11 @@ final class ArrivedSpeakerTests: XCTestCase {
         let chip = EvidenceChipModel(source: .stored(Evidence(episode: "ep_2026-10-16_001", start: 0, end: 4,
                                                               kind: .user)))
         XCTAssertEqual(EvidenceLabel.chipText(chip, meta: EvidenceDocMeta(title: nil, harness: nil, origin: "rss"),
-                                              locale: us, timeZone: utc), "From the feed · Oct 16")
+                                              locale: us, timeZone: utc), "From the feed · Oct 16th")
         XCTAssertEqual(EvidenceLabel.chipText(chip, meta: EvidenceDocMeta(title: nil, harness: nil, origin: "calendar"),
-                                              locale: us, timeZone: utc), "On your calendar · Oct 16")
+                                              locale: us, timeZone: utc), "On your calendar · Oct 16th")
         XCTAssertEqual(EvidenceLabel.chipText(chip, meta: EvidenceDocMeta(title: nil, harness: "claude-code", origin: nil),
-                                              locale: us, timeZone: utc), "You said · Oct 16")
+                                              locale: us, timeZone: utc), "You said · Oct 16th")
         XCTAssertEqual(EvidenceLabel.speaker(kind: .user, agent: nil, origin: "rss"), "From the feed")
         XCTAssertEqual(EvidenceLabel.speaker(kind: .assistant, agent: "Claude Code", origin: "rss"), "Claude Code replied",
                        "only the person's side moves")

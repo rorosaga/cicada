@@ -77,7 +77,7 @@ struct ChatSourceRow: View {
                 face
                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(3)) {
                     HStack(spacing: CicadaTheme.spacingSM) {
-                        Text(item.title)
+                        Text(DayWords.inText(item.title))
                             .font(CicadaTheme.bodyFont)
                             .foregroundStyle(CicadaTheme.textPrimary)
                             .lineLimit(1)
@@ -209,7 +209,7 @@ struct ChatConversationColumn: View {
                 ChatFace(chat: chat, side: CicadaTheme.scaled(28))
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
+                Text(DayWords.inText(item.title))
                     .font(CicadaTheme.displayFont(size: 20))
                     .tracking(CicadaTheme.displayTracking(size: 20))
                     .foregroundStyle(CicadaTheme.textPrimary)

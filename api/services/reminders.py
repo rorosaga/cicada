@@ -45,7 +45,7 @@ from zoneinfo import ZoneInfo
 import yaml
 from loguru import logger
 
-from api.services import markdown_parser, oslock, private_store
+from api.services import day_words, markdown_parser, oslock, private_store
 
 REMINDERS_DIR = "reminders"
 STATES = ("open", "done", "dropped")
@@ -1065,12 +1065,23 @@ def commit(memory_path: Path, paths: list[str], *, action: str, author: str, tri
 
 
 def local_when(item: Reminder, tz: str | None) -> str:
-    """The due time as the person reads it: ``Fri 11 Dec, 15:00``; ``no time yet`` when none was said."""
+    """The due time as the person reads it: ``Fri, Dec 11th, 15:00``, with the year when it is not this one; ``no time
+    yet`` when none was said."""
     due = parse_when(item.due)
     if due is None:
         return "no time yet"
     local = due.astimezone(_zone(item, tz))
-    return local.strftime("%a %d %b, %H:%M").replace(" 0", " ")
+    return day_and_time(local)
+
+
+def day_said(local: datetime) -> str:
+    """A local time's day in a reminder's lines: ``Fri, Dec 11th``."""
+    return day_words.say(local.date(), today=_now(None).astimezone(local.tzinfo).date(), short=True, weekday=True)
+
+
+def day_and_time(local: datetime) -> str:
+    """``Fri, Dec 11th, 9:00``."""
+    return f"{day_said(local)}, {local.hour}:{local:%M}"
 
 
 def day_of(item: Reminder, tz: str | None) -> date | None:

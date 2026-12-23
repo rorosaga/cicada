@@ -42,7 +42,7 @@ final class SleepStagesTests: XCTestCase {
         XCTAssertEqual(SleepStages.all.map(\.detail), [
             "Each episode is read once for people, projects, tools and ideas.",
             "New mentions are matched against what you already have.",
-            "Contradictions become questions on Home; old beliefs fade.",
+            "Contradictions become questions; old beliefs fade.",
             "Habits that recur become skills.",
             "Everything is written to the graph and committed with its provenance.",
         ])

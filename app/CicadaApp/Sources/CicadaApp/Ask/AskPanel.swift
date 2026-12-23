@@ -14,6 +14,8 @@ struct AskPanel: View {
     /// Called when a citation chip (or a history row with a cached answer)
     /// is tapped — the host switches to the Graph tab and closes itself.
     var onSelectEntity: (String) -> Void
+    /// Opens an open question that has to be read, or answered in words, before it is settled.
+    var onOpenQuestion: (String) -> Void = { _ in }
     /// G136 (round-3 design §3.5, A11) — the ⌘K palette hosts this body in Ask
     /// mode. When set, the palette owns the question field and the view model,
     /// so this view draws the answer only: no header, no sheet size. `nil`
@@ -145,7 +147,7 @@ struct AskPanel: View {
                 // What the search found stays useful when the engine could not write the answer.
                 if let answer = turn.answer { sources(answer) }
             } else if let answer = turn.answer {
-                answerView(answer)
+                answerView(answer, turn, vm)
             } else {
                 // DR-43: asking is said in words over a still skeleton, never a spinner.
                 ListSkeleton(message: Copy.AskWords.asking, rows: 3)
@@ -153,22 +155,31 @@ struct AskPanel: View {
         }
     }
 
-    /// The answer, then what it could not find, then once, in one list, everything it rests on.
-    private func answerView(_ answer: AskResponse) -> some View {
-        VStack(alignment: .leading, spacing: CicadaTheme.scaled(18)) {
+    /// The answer, then what it could not find, then the open question about the same subject when there is one (ruling
+    /// 120), then once, in one list, everything it rests on.
+    private func answerView(_ answer: AskResponse, _ turn: AskTurn, _ vm: AskViewModel) -> some View {
+        let noted = turn.noted(in: store.visibleInbox)
+        let question = noted?.item ?? turn.openQuestion(in: store.visibleInbox)
+        return VStack(alignment: .leading, spacing: CicadaTheme.scaled(18)) {
             VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
-                MarkdownBody(text: AskDays.inWords(answer.answer))
-                ForEach(answer.gapRows, id: \.id) { row in
+                MarkdownBody(text: answer.spokenAnswer)
+                ForEach(answer.gapRows(asking: question != nil), id: \.id) { row in
                     HStack(alignment: .firstTextBaseline, spacing: CicadaTheme.spacingSM) {
                         Image(systemName: "questionmark.circle")
                             .font(CicadaTheme.icon(.inline))
                             .accessibilityLabel(Copy.AskWords.notInMemory)
-                        PageLineText(AskDays.inWords(row.text)).font(CicadaTheme.bodyFont)
+                        PageLineText(answer.spoken(row.text)).font(CicadaTheme.bodyFont)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .foregroundStyle(CicadaTheme.textSecondary)
                     .help(Copy.AskWords.notInMemory)
                 }
+            }
+            if let question {
+                QuestionInAnswer(item: question, noted: noted,
+                                 note: { vm.note(question, as: $0, on: turn) },
+                                 pass: { vm.passOver(turn) },
+                                 open: { onOpenQuestion(question.id) })
             }
             sources(answer)
         }
@@ -265,7 +276,7 @@ struct AskChipFlowLayout: Layout {
     }
 }
 
-/// What the person asked, on their side of the page, as the catch-up chat draws it (`CatchupView`).
+/// What the person asked, on their side of the page.
 struct AskQuestionBubble: View {
     let text: String
 

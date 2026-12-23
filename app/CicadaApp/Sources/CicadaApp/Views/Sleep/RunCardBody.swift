@@ -299,13 +299,12 @@ struct RunItemsView: View {
             .padding(.top, CicadaTheme.scaled(2))
     }
 
-    /// One quiet line for the questions the read raised and settled; a click shows them, each opens in the Inbox. They
-    /// are the Inbox's own, so no more than a line is spent on them here.
+    /// One quiet line for the questions the read settled; a click shows them. What it raised is not said (ruling 120):
+    /// an open question comes up under an answer about its subject.
     @ViewBuilder
     private func questions(_ items: SleepConsolidated) -> some View {
-        let counts = RunItemsModel.questionCounts(items)
-        if let line = Copy.RunCard.questionsLine(raised: counts.raised, settled: counts.settled) {
-            let rows = RunItemsModel.questions(items)
+        if let line = Copy.RunCard.questionsLine(settled: RunItemsModel.settledCount(items)) {
+            let rows = items.questionsSettled
             VStack(alignment: .leading, spacing: 0) {
                 QuestionsLine(line: line, isOpen: questionsOpen) {
                     let animation = RunCardMotion.current(reduceMotion: reduceMotion)
@@ -315,7 +314,7 @@ struct RunItemsView: View {
                     let all = showingAll.contains("questions")
                     let shown = all ? rows : Array(rows.prefix(RunBodyLimits.questions))
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(shown, id: \.question.id) { ConsolidatedQuestionRow(question: $0.question, settled: $0.settled) }
+                        ForEach(shown, id: \.id) { ConsolidatedQuestionRow(question: $0) }
                         if rows.count > RunBodyLimits.questions {
                             TextButton(title: all ? Copy.RunCard.showFewer : Copy.RunCard.showAll(rows.count)) {
                                 showingAll.formSymmetricDifference(["questions"])
@@ -696,7 +695,6 @@ struct RunPageChips: View {
 /// One question the read raised or settled; a click opens it in the Inbox.
 private struct ConsolidatedQuestionRow: View {
     let question: SleepConsolidated.Question
-    let settled: Bool
     @Environment(AppRouter.self) private var router: AppRouter?
     @State private var hovering = false
 
@@ -710,7 +708,7 @@ private struct ConsolidatedQuestionRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: CicadaTheme.spacingSM)
-                Text(settled ? Copy.RunCard.questionSettledWord : Copy.RunCard.questionRaisedWord)
+                Text(Copy.RunCard.questionSettledWord)
                     .font(CicadaTheme.metaFont)
                     .foregroundStyle(CicadaTheme.textTertiary)
             }

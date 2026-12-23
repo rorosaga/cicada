@@ -32,7 +32,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/home-dark.png" />
-    <img src="docs/screenshots/home-light.png" alt="Cicada's Home page with made-up memories: one box to search or ask, and one question waiting for an answer" width="880" />
+    <img src="docs/screenshots/home-light.png" alt="Cicada's Home page with made-up memories: one box to search or ask, and below it what came in today and what Cicada last read" width="880" />
   </picture>
 </p>
 
@@ -92,7 +92,7 @@ longer. Nothing is deleted: a page that fades is put away, and comes back when y
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/answer-dark.png" />
-    <img src="docs/screenshots/answer-light.png" alt="A question asked in Cicada, on made-up memories: a short answer, and below it the pages and the quoted words it rests on" width="880" />
+    <img src="docs/screenshots/answer-light.png" alt="A question asked in Cicada, on made-up memories: a short answer, one question back with its answers as buttons, and the conversations and quoted words it rests on" width="880" />
   </picture>
 </p>
 

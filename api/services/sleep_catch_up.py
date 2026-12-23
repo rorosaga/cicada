@@ -62,7 +62,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import sleep_local, sleep_paused
+from api.services import day_words, sleep_local, sleep_paused
 
 FILE = "schedule.json"
 JOB_ID = "sleep_catch_up"
@@ -263,7 +263,7 @@ def _run_label(due: datetime, now: datetime) -> str:
         return f"Today's {hhmm} run"
     if days == 1:
         return f"Yesterday's {hhmm} run"
-    return f"The {due.strftime('%b')} {due.day} {hhmm} run"
+    return f"The {day_words.say(due.date(), today=now.date(), short=True)} {hhmm} run"
 
 
 def _next_scheduled_words(memory_path, now: datetime) -> str:
@@ -296,7 +296,7 @@ def refusal(memory_path, *, now: datetime | None = None) -> dict | None:
             return None
         now = (now or _now()).astimezone()
         due = _parse(rec["for"]).astimezone()
-        when = f"{due.strftime('%b')} {due.day} at {_local_hhmm(due)}"
+        when = f"{day_words.say(due.date(), today=now.date(), short=True)} at {_local_hhmm(due)}"
         tries = rec["tries"]
         base = (f"The scheduled run for {when} did not start: something was still writing to your memory, so Sleep "
                 "read nothing and used nothing.")

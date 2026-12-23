@@ -21,8 +21,9 @@ something a sentence about passwords does not have:
 
 **Who said it matters** (:class:`Context`). A person's line, or a chat member's, is read for every kind. An agent's reply
 (the bulk of every coding session) is read only for validated numbers and vendor shapes, plus "your password is <strong
-value>"; a harness session's person turns need "my"/"mi" or a named system ("the wifi password is"); a line inside a code
-fence is read only for the shapes. A saved page, a feed item and a media line are someone else's public words: never read; the person's own section of one
+value>"; a harness session's person turns need "my"/"mi", a named system ("the wifi password is"), a login beside it ("log in
+as <name>, password <value>", `typed_login`) or a value that looks random by itself; a line inside a code fence is read only
+for the shapes. What a person answers an agent that asked for a password, alone on its line, is one. A saved page, a feed item and a media line are someone else's public words: never read; the person's own section of one
 (``evidence.PERSON_SECTIONS``) is theirs and is.
 
 **Not detected, on purpose:** medical and legal details. They have no shape, they are what a life is made of, and a
@@ -42,7 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterable
 
-from api.services import authorship, episode_scrub, evidence
+from api.services import authorship, episode_scrub, evidence, typed_login
 
 PASSWORD, KEY, CARD, BANK, ID, SEED = "password", "key", "card", "bank", "id", "seed"
 #: The order a row names them in. Telemetry and the wire carry these enums, never a value.
@@ -179,7 +180,7 @@ _PASS_MAY_FOLLOW = rf"(?:{_MINE}|{_YOURS}|{_SYSTEM}|the|la|el|a|o|le|das|die|new
 _CODE_CHARS_RE = re.compile(r"[(){}<>\[\]$%\\|;,^]|=>|->|::|\.\.|^[.\-/~@]|/.*/|\.(?:py|js|ts|md|env|json|ya?ml|txt|sh|swift|html?|com|org|net)$",
                             re.IGNORECASE)
 _IDENTIFIER_RE = re.compile(r"^[a-z]+(?:[A-Z][a-z]+)+$|^[A-Z][a-z]+(?:[A-Z][a-z]+)+$|^[A-Za-z]+_[A-Za-z_]+$|^[A-Z_]+$|^[a-z]+\.[a-z_.]+$")
-_CODE_LINE_RE = re.compile(r"""^\s{4,}\S|[{}();]\s*$|\bdef\s|\bfunction\b|\bclass\s|\bconst\s|\blet\s|\bvar\s|\breturn\b|\bimport\b|\bself\.|=>|^\s*["'][\w-]+["']\s*:|^\s*[-*]?\s*`""")
+_CODE_LINE_RE = typed_login.CODE_LINE_RE
 
 
 def _placeholder_password(value: str) -> bool:
@@ -300,8 +301,6 @@ def _passwords(line: str, base: int, ctx: Context) -> Iterable[Hit]:
             continue  # "passwords: …" heads a list, "passwords is" is not a sentence
         if agent and not (yours and link in ("is", ":", "es")):
             continue
-        if ctx.harness and not agent and not (mine or system or _SHELL_RE.search(line)):
-            continue
         if not agent and not ctx.harness and link in ("=", ":", "->") and not (mine or system) and _CODE_LINE_RE.search(line):
             continue
         got = _value_after(m.group("rest"))
@@ -311,9 +310,14 @@ def _passwords(line: str, base: int, ctx: Context) -> Iterable[Hit]:
         if quoted and link == "=":
             continue  # password = "x" is how code writes it
         value = m.group("rest")[start:end]
+        if ctx.harness and not agent and not (mine or system or _SHELL_RE.search(line)) and (
+                link in ("=", "->") or not typed_login.random_like(value)):
+            continue
         ends = _ends_sentence(m.group("rest"), end)
         if not _password_value(value, quoted=quoted, mine=mine or yours, weak=weak, ends=ends, agent=agent):
             continue
+        if not (mine or yours or system) and typed_login.software(value):
+            continue                    # "the password column is varchar255"
         at = m.start("rest") + start
         yield Hit(PASSWORD, base + at, base + at + len(value), _sure_password(value, claimed=system if weak else mine or yours or system, weak=weak))
     if agent or _CODE_LINE_RE.search(line):
@@ -327,7 +331,8 @@ def _passwords(line: str, base: int, ctx: Context) -> Iterable[Hit]:
             value = m.group("rest")[start:end]
             # A value with no "is" in front of it has to read as a password on its own: letters and digits together.
             if (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)
-                    and _password_value(value, quoted=quoted, mine=True, weak=False, ends=False, agent=False)):
+                    and _password_value(value, quoted=quoted, mine=True, weak=False, ends=False, agent=False)
+                    and not typed_login.software(value)):
                 at = m.start("rest") + start
                 yield Hit(PASSWORD, base + at, base + at + len(value))
     if ctx.harness:
@@ -347,8 +352,50 @@ def _passwords(line: str, base: int, ctx: Context) -> Iterable[Hit]:
             continue
         if not _password_value(value, quoted=False, mine=False, weak=word in _WEAK, ends=False, agent=False):
             continue
+        if typed_login.software(value):
+            continue
         at = m.start("rest") + start
         yield Hit(PASSWORD, base + at, base + at + len(value), _sure_password(value, claimed=False, weak=word in _WEAK))
+
+
+#: After "password", beside a login, still not one: "log in with <email> and password reset".
+_NOT_TYPED = frozenset("""
+    reset resets page field fields form rule rules manager managers policy prompt again please later first login twice instead
+    there lost auth authentication protected hashing below above next flow button link email screen change recovery login today
+    tomorrow otra vez luego después despues mañana correo página pagina campo formulario juntos
+""".split())
+#: An agent asking for one. What the person answers, alone on its line, is it.
+_ASKS_RE = re.compile(rf"\b(?:{_STRONG_WORD}|clave)\b[^\n]*\?|\b(?:what|enter|provide|send|share|need|give|type|paste|tell|cu[aá]l|dame|"
+                      rf"p[aá]same|necesito|escribe|env[ií]ame|ingresa)\b[^\n]*\b(?:{_STRONG_WORD}|clave)\b", re.IGNORECASE)
+_ANSWER_RE = re.compile(r"^\s*(?:(?:it'?s|sure|ok|yes|es|s[ií]|claro)[,:]?\s+){0,2}(?P<value>\S{6,64})\s*$", re.IGNORECASE)
+
+
+def _typed(line: str, base: int, ctx: Context, above: Iterable[str]) -> Iterable[Hit]:
+    """A login handed over ("log in as <name>, password <value>"), by the grammar capture also reads (`typed_login`). In a
+    coding session too: what stands beside the value is the claim a bare "the password is" does not have there."""
+    if ctx.speaker == "agent":
+        return
+    for t in typed_login.on_line(line, base, above):
+        value = line[t.start - base:t.end - base]
+        ends = _ends_sentence(line, t.end - base)
+        if not _password_value(value, quoted=False, mine=t.who, weak=False, ends=ends, agent=False) or typed_login.technical(value):
+            continue
+        random = typed_login.random_like(value)
+        if typed_login.mixed(value):
+            if not (random or t.rule in ("after", "before") and (t.who or t.act and not t.weak)):
+                continue
+            sure = not t.weak or t.who or t.act       # "la clave es <value>" alone: as :func:`_sure_password` has it
+        elif t.rule != "after" or not t.act or value.casefold() in _NOT_TYPED:
+            continue
+        elif value.isdigit():
+            if t.weak or not ends or not t.who and len(value) < 6:
+                continue
+            sure = True
+        elif "@" in line:
+            sure = False                # "log in with <email> and password <word>": may be the word it is
+        else:
+            continue
+        yield Hit(PASSWORD, t.start, t.end, sure)
 
 
 # ---- key -----------------------------------------------------------------------------------------------------------
@@ -766,12 +813,12 @@ _FENCE_RE = re.compile(r"^\s*(?:(?:user|human|assistant|ai|chatgpt|claude|system
 #: Quick refusal: a line none of the families could match costs one search.
 _ANY_RE = re.compile(
     rf"\d{{3,}}|{_WORD}|(?<![A-Za-z0-9])(?:sk|ghp|gho|ghu|ghs|ghr|github_pat|glpat|npm|hf|SG|xai|gsk|pplx|rk)[-_.]|(?<![A-Za-z0-9])(?:xox|AKIA|AIza|eyJ)|://|"
-    r"PASSWORD|PASSWD|SECRET|_KEY|_TOKEN|\bapi\s+(?:key|token)|\b(?:access|auth)\s+token|\bbearer\b|\bssn\b|\bcvc|\bcvv", re.IGNORECASE)
+    r"@|\s/\s|\bp\s*[:=]|PASSWORD|PASSWD|SECRET|_KEY|_TOKEN|\bapi\s+(?:key|token)|\b(?:access|auth)\s+token|\bbearer\b|\bssn\b|\bcvc|\bcvv", re.IGNORECASE)
 
 
-def find_in_line(line: str, base: int, ctx: Context) -> list[Hit]:
-    """Every likely value on one line; ``base`` is the line's offset in its text."""
-    if ctx.speaker == "skip" or not _ANY_RE.search(line):
+def find_in_line(line: str, base: int, ctx: Context, above: Iterable[str] = ()) -> list[Hit]:
+    """Every likely value on one line; ``base`` is the line's offset in its text, ``above`` the turn's lines before it."""
+    if ctx.speaker == "skip" or not (_ANY_RE.search(line) or (above and typed_login.after_who(line, above))):
         return []
     hits: list[Hit] = list(_keys(line, base, ctx))
     if ctx.fenced:
@@ -780,6 +827,7 @@ def find_in_line(line: str, base: int, ctx: Context) -> list[Hit]:
     hits.extend(_banks(line, base, ctx))
     hits.extend(_ids(line, base, ctx))
     hits.extend(_passwords(line, base, ctx))
+    hits.extend(_typed(line, base, ctx, above))
     return hits
 
 
@@ -805,6 +853,8 @@ def find(text: str, *, harness: bool = False, override: str | None = None, gaps=
     speaker = "skip" if saved else ("agent" if override in ("assistant", evidence.AGENT_KIND) else "person")
     rows: list[tuple[int, str, Context, int] | None] = []     # every line as read, for what runs across lines
     turn = 0
+    above: list[str] = []            # the last two lines of this turn, for a login written one line each
+    asked = False                    # the agent's last turn asked for a password
     for raw in text.splitlines(keepends=True):
         line = raw.rstrip("\r\n")
         if saved and line.startswith("## "):
@@ -817,6 +867,7 @@ def find(text: str, *, harness: bool = False, override: str | None = None, gaps=
             turn += 1
             kind = marker[0]
             content_at = marker[2]
+            above = []
             if not saved:
                 # Rulings 57, 58: a relayed person's turn is the model's account for provenance, but it carries what the
                 # person typed, so it is read as theirs here: their password stays out of an engine's read.
@@ -829,8 +880,18 @@ def find(text: str, *, harness: bool = False, override: str | None = None, gaps=
             rows.append(None)
         elif speaker != "skip" and not evidence.touches_gap(offset, offset + len(line), gaps):
             ctx = Context(speaker=speaker, harness=harness, fenced=fenced)
-            hits.extend(find_in_line(line[content_at:], offset + content_at, ctx))
-            rows.append((offset + content_at, line[content_at:], ctx, turn))
+            words = line[content_at:]
+            hits.extend(find_in_line(words, offset + content_at, ctx, above))
+            if speaker == "agent":
+                asked = (asked and marker is None) or _ASKS_RE.search(words) is not None
+            elif asked and words.strip():
+                asked = False
+                m = _ANSWER_RE.match(words)
+                if m and typed_login.mixed(m.group("value")) and _password_value(
+                        m.group("value"), quoted=False, mine=True, weak=False, ends=True, agent=False) and not typed_login.technical(m.group("value")):
+                    hits.append(Hit(PASSWORD, offset + content_at + m.start("value"), offset + content_at + m.end("value")))
+            above = [*above[-1:], words]
+            rows.append((offset + content_at, words, ctx, turn))
         else:
             rows.append(None)
         offset += len(raw)

@@ -6,7 +6,9 @@ work before or after the subcommand. Unknown and abbreviated flags are rejected,
 ignored. An internal error names the exception class only."""
 from __future__ import annotations
 
+import io
 import json
+import sys
 
 import pytest
 
@@ -126,3 +128,22 @@ def test_internal_error_names_the_class_only(tmp_path, monkeypatch, capsys, inpr
     env_ = json.loads(out.out)
     assert env_["code"] == "internal" and env_["ok"] is False
     assert "RuntimeError" in env_["text"] and "private" not in out.out
+
+
+@pytest.mark.parametrize("command,terminal,said", [
+    ("sleep history", True, "May 17th, 2020  sleep\n"),
+    ("sleep history", False, "2020-05-17  sleep\n"),   # a pipe: what a script parses never moves
+    ("get", True, "2020-05-17  sleep\n"),              # a stored page is printed as it is
+])
+def test_only_a_terminal_reads_dates_in_words(monkeypatch, command, terminal, said):
+    from api import cli
+
+    class Out(io.StringIO):
+        def isatty(self):
+            return terminal
+
+    out = Out()
+    monkeypatch.setattr(sys, "stdout", out)
+    monkeypatch.setenv("LC_ALL", "en_GB.UTF-8")
+    cli._emit(False, command=command, ok=True, code=None, bank=None, data=None, text="2020-05-17  sleep", warnings=[])
+    assert out.getvalue() == said

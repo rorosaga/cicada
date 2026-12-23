@@ -13,7 +13,7 @@ from loguru import logger
 from api.config import Settings
 from api.services import authorship, bank_index, episode_ids, episode_revision, episode_scrub, evidence, git_service, machine_state, markdown_parser
 from api.services import corrections_record, grouped_save_read, question_steps, sleep_drain, sleep_reserve, sleep_spend, source_edits
-from api.services import claim_reads, facts_owed, private_store, save_dates, tail_reads
+from api.services import claim_reads, facts_owed, private_store, run_finish, save_dates, tail_reads
 
 
 @dataclass
@@ -37,6 +37,9 @@ class SleepState:
     # not. Makes "completed but indexes stale" visible instead of reporting it
     # as a clean success.
     index_warning: str | None = None
+    #: What the run's full pass found that its batches had taken as unchanged (`_audit_touched_safely`): 0, or a miss.
+    #: ``None`` when the pass had nothing to check.
+    touched_differences: int | None = None
     # Structured progress metrics for the Sleep dashboard. ``stage`` is the
     # index of the *completed* stage (0 = not started, 5 = all done). Counters
     # are populated at each stage boundary and ticked live into ``/sleep/status``
@@ -655,8 +658,9 @@ async def _backfill_links_safely(memory_path: Path, settings: Settings, *, user_
         per_cycle = int(getattr(settings, "link_enrich_backfill_per_cycle", 20) or 0)
         if per_cycle <= 0:
             return
-        scan = link_enrichment.scan_backfill(memory_path, settings)
-        recon_cards = scan_recon(memory_path, settings)
+        # Both read every saved page (9,700 on the owner's memory): off the event loop.
+        scan = await asyncio.to_thread(link_enrichment.scan_backfill, memory_path, settings)
+        recon_cards = await asyncio.to_thread(scan_recon, memory_path, settings)
         reason = getattr(scan, "reason", [])   # described pages the person has since given a reason for
         if not (scan.junk or scan.reuse or scan.fetch or reason or recon_cards):
             # Nothing owed: no write, no commit, and — deliberately — no
@@ -818,7 +822,8 @@ async def _refresh_questions_safely(memory_path: Path, settings: Settings) -> No
         today = str(datetime.now().date())
         from api.services import inbox_service
 
-        refresh = inbox_questions.refresh_open_questions(
+        refresh = await asyncio.to_thread(
+            inbox_questions.refresh_open_questions,
             memory_path,
             claims_on_demand(memory_path),
             today,
@@ -934,6 +939,8 @@ class BatchPlan:
     #: person's model (merged now, written once when the run finishes), ``own`` on the lighter model (its own pages
     #: only), ``all`` for the last batch and the finishing pass (every page still owed too).
     prose: str = "all"
+    #: One slice of the finishing pass (`run_finish`, behind ``sleep_finish_once``): the pages it may take, and took.
+    finish: "run_finish.Slice | None" = None
 
 
 def _words_taken(rev) -> frozenset[str]:
@@ -2161,17 +2168,20 @@ async def _group_sort_safely(memory_path: Path, settings: Settings, *, user_trig
 
 
 async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: list[dict], *, run_policy: bool,
-                             engine: str | None, corrected: dict[str, str] | None = None) -> None:
+                             engine: str | None, corrected: dict[str, str] | None = None,
+                             batches: list[list[str]] | None = None):
     """Ruling 29 — Sleep tends the inbox (`inbox_tend`): what this batch's conversations answered in the person's own
-    words, and (``run_policy``) the small stuff assumed. Counts only in the log. Never raises."""
+    words, and (``run_policy``) the small stuff assumed. ``batches``: a whole run's conversations read at once
+    (`run_finish`). Counts only in the log. The report, or ``None`` when it could not run. Never raises."""
     try:
         from api.services import inbox_tend
 
         report = await inbox_tend.tend(memory_path, settings, episodes=episodes, run_policy=run_policy,
-                                       engine=engine, **({"corrected": corrected} if corrected else {}))
+                                       engine=engine, **({"corrected": corrected} if corrected else {}),
+                                       **({"batches": batches} if batches else {}))
     except Exception as exc:  # noqa: BLE001 — tending never fails a batch that already committed
         logger.warning(f"Inbox tending skipped: {type(exc).__name__}: {exc}")
-        return
+        return None
     _state.inbox_settled = report.settled
     if report.settled or report.read or report.judged:
         # Which rules settled, counts only (G98: the night `prose_compare` retires the old prose conflicts reads here).
@@ -2184,6 +2194,7 @@ async def _tend_inbox_safely(memory_path: Path, settings: Settings, episodes: li
                     f"{report.judged} duplicate pair(s) judged"
                     + (f", by rule {dict(sorted(rules.items()))}" if rules else "")
                     + (f", stopped ({report.stopped})" if report.stopped else ""))
+    return report
 
 
 async def _sensitive_review_safely(memory_path: Path) -> None:
@@ -2936,6 +2947,8 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
                     **({"engine_free": True} if engine_free else {}),
                     **({"questions": True} if outcome.questions else {}),
                 )
+                _state.writing = False   # the pages are written; what follows only rebuilds what is derived
+            await _audit_touched_safely(memory_path)
         finally:
             keep_awake.release(cycle_id)  # G243: after the tail, on every exit path; it also dies with this process
             _state.status = "idle"
@@ -3272,7 +3285,11 @@ async def _drain(
         # A fresh run replaces any paused one (no-body trigger); the replaced run is ended in
         # Past nights too, its open pause closed, never left 'paused' forever.
         _drop_paused_record(memory_path)
-    if not remaining:
+    # `run_finish`: a run cut after its last conversation was read left pages marked; the next one finishes them, with
+    # nothing to read too.
+    owed_only = bool(not remaining and only_ids is None and run_finish.on(settings)
+                     and await asyncio.to_thread(run_finish.due, memory_path, settings))
+    if not remaining and not owed_only:
         if continue_from:
             _drop_paused_record(memory_path)   # a Continue with nothing left ends the run
         logger.info("No unprocessed episodes found, skipping")
@@ -3397,6 +3414,7 @@ async def _drain(
 
     last = _StageOutcome()
     stop: "sleep_drain.DrainStop | None" = None
+    once = run_finish.on(resolved[0])
     offline_streak = 0          # network waits in a row; a committed batch starts it over
 
     def _park(i: str, reason: str) -> None:
@@ -3440,7 +3458,61 @@ async def _drain(
                 ds.unread[i] = reason
         ds.batch_counted = True
 
-    while True:
+    async def _finish(*, first: bool = False) -> tuple[_StageOutcome, "sleep_drain.DrainStop | None"]:
+        """`run_finish`: what the batches left for the end, over all the run touched, one committed slice at a time. A line
+        the person set, a pause or a limit ends it between two slices, and the pages still marked wait for the next run.
+        ``first``: what an earlier run left, before this one reads anything; the once-per-run work stays for its end."""
+        out, seen, n = last, set(), 0
+        pages = await asyncio.to_thread(run_finish.waiting, memory_path, settings)
+        while True:
+            line = ds.guard or ds.spend
+            reached = line is not None and line.is_reached()
+            decays, links = not first and not ds.decay_ran, not first and not ds.links_ran
+            policy = False
+            if pages and (decays or not reached):
+                part = run_finish.Slice(seen=seen, limit=0 if reached else run_finish.SLICE)
+            else:
+                # After the pages: the run's habits and open questions, read once, then the small stuff assumed. A line
+                # reached leaves the reading to the next run and still settles what needs none.
+                pages, policy = False, not first and not ds.policy_ran
+                owes = not reached and await asyncio.to_thread(run_finish.reads_waiting, memory_path)
+                if not (decays or policy or owes):
+                    return out, None
+                part = run_finish.Slice(seen=seen, limit=0, reads=not reached, policy=policy)
+            before_read, before_total = dict(_state.read_by_origin), _state.episodes_total
+            _reset_batch_counters()
+            ds.batch_counted = False
+            ds.live = sleep_drain.BatchLive(index=ds.batch, total=0)
+            n += 1
+            out = await _run_batch(
+                settings, f"{cycle_id}_finish{n:02d}", memory_path, user_triggered=user_triggered, batch=BatchPlan(
+                    only_ids=[], resolved=resolved, decay=decays, links=links, keep_cancel=True, label="Finishing · ",
+                    index=ds.batch, of=ds.batches, drain_id=ds.drain_id, decay_only=True, ds=ds, prose="all", finish=part))
+            if not out.committed:
+                _state.read_by_origin, _state.episodes_total = before_read, before_total
+            batches = ds.committed_batches
+            _fold(out, [], decays=decays, links=links)
+            ds.committed_batches = batches   # a slice reads nothing: it is no batch of the run's count
+            ds.policy_ran = ds.policy_ran or (policy and out.committed)
+            if out.stop is not None or not out.committed:
+                return out, out.stop
+            if out.breaker:
+                return out, sleep_drain.DrainStop("plan_limit", out.breaker, out.breaker_resets_at,
+                                                  out.breaker_kind or "unknown")
+            if not pages:
+                return out, None
+            pages = part.full and not reached
+            if _state.cancel_requested:
+                return out, sleep_drain.DrainStop("cancelled")
+
+    if owed_only:
+        ds.decay_ran = ds.links_ran = ds.policy_ran = True   # a run that reads nothing decays and assumes nothing
+    elif once and not continue_from and (ds.guard or ds.spend) and await asyncio.to_thread(
+            run_finish.due, memory_path, settings):
+        # With a line set, reading may end at it night after night and the end of the run never come.
+        last, stop = await _finish(first=True)
+
+    while stop is None:
         # Between batches, and while the next one only reads episodes and calls the
         # engine, no page is held (`is_writing`); Stage 2 of the batch opens the window.
         _state.writing = False
@@ -3524,7 +3596,8 @@ async def _drain(
             index=ds.batch, of=ds.batches, drain_id=ds.drain_id, ds=ds,
             # Cost lever 1: a page's prose once per run. The batches before the last merge and leave it owed; the last
             # (on the person's model) writes every page owed, and a batch on the lighter model writes only its own.
-            prose="own" if on_lighter else ("all" if is_last else "defer"),
+            # `run_finish`: with ``sleep_finish_once`` the last one leaves it too, to the finishing pass below.
+            prose="own" if on_lighter else ("all" if is_last and not once else "defer"),
         )
         last = await _run_batch(
             settings, f"{cycle_id}_b{ds.batch:03d}", memory_path, user_triggered=user_triggered, batch=plan)
@@ -3598,9 +3671,12 @@ async def _drain(
 
     # Cost lever 1: pages the batches left owed their prose are written in the finishing pass, unless a line the person
     # set is reached (they stay owed, merged and complete, for the next run).
+    if once and stop is None and (ds.committed_batches or owed_only):
+        last, stop = await _finish()
+        ds.prose_owed = 0
     line = ds.guard or ds.spend
     prose_left = bool(ds.prose_owed) and not (line is not None and line.is_reached())
-    if stop is None and ds.committed_batches and (not ds.decay_ran or prose_left):
+    if stop is None and not once and ds.committed_batches and (not ds.decay_ran or prose_left):
         # The batch planned as last read nothing (its ids were read elsewhere
         # mid-run), so decay and the page reads have not run: one pass without
         # episodes gives them their once. It also writes the pages owed their prose.
@@ -3746,6 +3822,26 @@ def _settle_run_record(ds: "sleep_drain.DrainState", memory_path: Path,
         sleep_paused.save(memory_path, rec)
     except Exception as e:  # noqa: BLE001 - bookkeeping must not fail a run
         logger.warning(f"paused record not written: {type(e).__name__}: {e}")
+
+
+async def _audit_touched_safely(memory_path: Path) -> None:
+    """The run's one full pass over what its batches took as unchanged (`index_reads`), on every way out of a run: each
+    document answered from memory is read again, a difference is counted and its rows repaired. The count is 0 unless a
+    batch missed a change; it is logged either way and never fails a run. Nothing to do for a run that wrote nothing, or
+    whose only batch read everything."""
+    from api.services import index_reads
+
+    _state.touched_differences = None
+    if not index_reads.owed(memory_path):
+        return
+    try:
+        with index_reads.audit() as found:
+            await asyncio.to_thread(_sync_vector_indexes, memory_path)
+        _state.touched_differences = found.differences
+        said = f"Full pass: {found.differences} difference(s) in {found.checked} document rows taken as unchanged"
+        (logger.warning if found.differences else logger.info)(said)
+    except Exception as e:  # noqa: BLE001 - derived rows: the next run's pass checks them
+        logger.warning(f"Full pass skipped: {type(e).__name__}")
 
 
 def _sync_vector_indexes(memory_path: Path) -> list[str]:
@@ -4499,7 +4595,8 @@ async def _run_stages(
         # A pause must be able to land between pages (each is a paid call), and the strip counts them.
         **(_accepting(resolve_and_prune, cancel_check=_cancel_requested,
                       progress_callback=_decide_progress(live)) if live is not None else {}),
-        **(_accepting(resolve_and_prune, prose=batch.prose) if batch is not None else {}))
+        **(_accepting(resolve_and_prune, prose=batch.prose) if batch is not None else {}),
+        **(_accepting(resolve_and_prune, finish=batch.finish) if batch is not None and batch.finish is not None else {}))
     from api.services import prose_owed
     # A page whose article waits for a read (`lazy_articles`, ruling 70 amended 2026-12-09) is not owed to this run's finishing pass.
     _state.prose_deferred = sum(1 for c in changes if c.get(prose_owed.KEY) and not c[prose_owed.KEY].get("waits"))
@@ -4515,7 +4612,17 @@ async def _run_stages(
     _say("Stage 4/5: Extracting skills...")
     logger.info("Stage 4: Pattern detection & skill extraction")
     from api.services.skill_extractor import detect_patterns
-    if decay_only or grouped_save_read.saves_only_batch(batch):
+    # `run_finish`: with ``sleep_finish_once`` a batch leaves its habits and open questions to the run's finishing pass.
+    later = batch is not None and not decay_only and run_finish.on(settings)
+    habits = None
+    if batch is not None and batch.finish is not None and batch.finish.reads:
+        from api.services import run_habits
+
+        ids = [i for ids in await asyncio.to_thread(run_finish.reads, memory_path, run_finish.HABITS) for i in ids]
+        habits = await run_habits.find(memory_path, ids, existing, settings) if ids else run_habits.Found()
+        skills = habits.skills
+        logger.info(f"Stage 4: habits looked for over {len(ids)} conversation(s) of the run, {habits.calls} call(s)")
+    elif decay_only or later or grouped_save_read.saves_only_batch(batch):
         skills = []   # a batch of background saves alone has no two conversations for a skill (G246 Track 3)
     else:
         skills = await detect_patterns(
@@ -4531,7 +4638,7 @@ async def _run_stages(
     # name index), so it runs off the event loop like the rest (#250).
     from api.services import skill_grounding
     skill_plan = await asyncio.to_thread(
-        skill_grounding.ground, skills, changes, extracted, memory_path,
+        skill_grounding.ground, skills, changes, extracted if habits is None else habits.extracted, memory_path,
         name_to_id=resolved_result.get("name_to_id"),
     ) if skills else skill_grounding.SkillPlan()
     skill_changes = skill_plan.changes
@@ -4563,6 +4670,10 @@ async def _run_stages(
         trailers={"engine": _state.last_engine, "sessions": _collect_session_ids(episodes),
                   "authors": agent_engine.models_used() or (
                       [settings.litellm_model] if _state.last_engine == "litellm" and settings.litellm_model else [])})
+    if later:
+        await asyncio.to_thread(
+            run_finish.owe_reads, memory_path, [e.get("id") for e in episodes],
+            (run_finish.QUESTIONS,) if grouped_save_read.saves_only_batch(batch) else (run_finish.HABITS, run_finish.QUESTIONS))
     reread: set[str] = set()   # edited conversations a failed step leaves unread (`facts_owed`: never replayed)
     # Fix round 1, M3: the FIRST real disk write in the pipeline — everything
     # before this point (Stages 1-4) only computed `changes` in memory. Flip
@@ -5043,10 +5154,23 @@ async def _run_stages(
     # window, so no person's answer can land between its read and its settle. Questions this batch's conversations
     # touched are answered only by the person's own located words; the small stuff is assumed once per drain (the
     # batch that runs decay). Each settle commits alone, as Sleep's, undoable under "Settled by Sleep".
+    if habits is not None:
+        await asyncio.to_thread(run_finish.reads_paid, memory_path, run_finish.HABITS, left=habits.unread)
     if not _state.cancel_requested:
-        await _tend_inbox_safely(memory_path, settings, processed_episodes,
-                                 run_policy=batch is None or bool(batch.decay), engine=engine,
-                                 corrected=corrected_questions)
+        if batch is None or not run_finish.on(settings):
+            await _tend_inbox_safely(memory_path, settings, processed_episodes,
+                                     run_policy=batch is None or bool(batch.decay), engine=engine,
+                                     corrected=corrected_questions)
+        elif batch.finish is not None and (batch.finish.reads or batch.finish.policy):
+            batches = (await asyncio.to_thread(run_finish.reads, memory_path, run_finish.QUESTIONS)
+                       if batch.finish.reads else [])
+            report = await _tend_inbox_safely(memory_path, settings, [], run_policy=batch.finish.policy, engine=engine,
+                                              batches=batches)
+            if batches and report is not None and report.run_read:
+                await asyncio.to_thread(run_finish.reads_paid, memory_path, run_finish.QUESTIONS)
+        elif corrected_questions:
+            await _tend_inbox_safely(memory_path, settings, [], run_policy=False, engine=engine,
+                                     corrected=corrected_questions)
 
     # Logo warm-up and the connector poll (final-review H1: the poll must
     # run AFTER `_finalize`'s commit so its own `git add -A` finds a clean

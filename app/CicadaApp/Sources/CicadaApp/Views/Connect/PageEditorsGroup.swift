@@ -88,7 +88,7 @@ enum PageEditorsWords {
         guard let trusted = editors.trusted.first(where: { $0.harness == harness }) else {
             return Copy.PageEdits.asksFirst
         }
-        guard let day = EntityDates.shortDay(trusted.since, locale: locale) else {
+        guard let day = EntityDates.day(trusted.since, locale: locale) else {
             // A default the person never set has no day it was granted on.
             return editors.isDefault(harness) ? Copy.PageEdits.onByDefault : Copy.PageEdits.allowed
         }

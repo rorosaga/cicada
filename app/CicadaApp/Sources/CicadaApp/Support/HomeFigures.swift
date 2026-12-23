@@ -50,11 +50,11 @@ enum HomeFigures {
     static let needsYouLimit = 3
     static let chipLimit = 3
 
-    /// Today's UTC bucket (the key `source_overview` writes) summed over every
+    /// Today's captures, by the person's own day, summed over every
     /// row; the three busiest origins become marks. Noun: captured (Sources v2).
-    static func today(_ rows: [SourceOverview]?, today: Date) -> HomeToday {
+    static func today(_ rows: [SourceOverview]?, today: Date, timeZone: TimeZone = .autoupdatingCurrent) -> HomeToday {
         guard let rows else { return HomeToday(captured: nil, origins: []) }
-        let counted = rows.map { (row: $0, n: sparklinePoints(activity: $0.activity, days: 1, today: today).last ?? 0) }
+        let counted = rows.map { (row: $0, n: $0.captured(on: today, timeZone: timeZone)) }
         let top = counted.filter { $0.n > 0 }
             .sorted { $0.n != $1.n ? $0.n > $1.n
                                    : $0.row.label.localizedCaseInsensitiveCompare($1.row.label) == .orderedAscending }
@@ -93,7 +93,7 @@ enum HomeFigures {
     }
 
     /// "Today 07:27 · 33 updated" — when the read was, then only the counts that happened.
-    static func lastReadLine(_ e: SleepHistoryEntry, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func lastReadLine(_ e: SleepHistoryEntry, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                              calendar: Calendar = .autoupdatingCurrent) -> String {
         var parts = [when(e.date, now: now, locale: locale, calendar: calendar) ?? String(e.date.prefix(10))]
         if e.entitiesCreated > 0 { parts.append("\(UsageFormat.count(e.entitiesCreated, locale: locale)) new") }
@@ -121,7 +121,7 @@ enum HomeFigures {
     /// `raw` is the history row's `date` or the status's `lastSleepAt` — git's ISO-8601 instant with its offset
     /// (`--date=iso-strict`, R-A11), shown in the viewer's zone. A bare `yyyy-MM-dd` (an older backend) is the day
     /// alone; anything else is nil. The day word is `RelativeDay`'s, the one place it is spelled.
-    static func when(_ raw: String, now: Date = Date(), locale: Locale = .autoupdatingCurrent,
+    static func when(_ raw: String, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                      calendar: Calendar = .autoupdatingCurrent) -> String? {
         let today = ISODay.today(now: now, calendar: calendar)
         guard let instant = instant(raw) else {
@@ -130,12 +130,8 @@ enum HomeFigures {
         }
         let c = calendar.dateComponents([.year, .month, .day], from: instant)
         let day = ISODay(year: c.year ?? 1970, month: c.month ?? 1, day: c.day ?? 1)
-        let time = DateFormatter()
-        time.locale = locale
-        time.calendar = calendar
-        time.timeZone = calendar.timeZone
-        time.setLocalizedDateFormatFromTemplate("jmm")
-        return "\(RelativeDay.phrase(day, today: today, locale: locale)) \(time.string(from: instant))"
+        let time = DayWords.string(instant, template: "jmm", locale: locale, timeZone: calendar.timeZone)
+        return "\(RelativeDay.phrase(day, today: today, locale: locale)) \(time)"
     }
 
     /// Round 5 — `when` without its leading day word when that word is today's, for a line that already says "today"

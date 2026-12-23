@@ -414,6 +414,9 @@ class SourceOverview(CamelModel):
     # renders a day short instead of a day shifted. Rides the existing
     # `episodes` ETag component; no `VersionVector` change is owed.
     activity: dict[str, int] = Field(default_factory=dict)
+    # The same captures by the person's own day (ruling 34's zone): what Home's "captured today" reads. ``activity`` keeps
+    # its UTC days for an app from before this field.
+    activity_days: dict[str, int] = Field(default_factory=dict)
     # Sources v3 (2026-10-19) — ``saved`` (the person saved each item on purpose) or ``captured`` (Cicada captures it
     # on its own); ``source_overview.intent_of``. The page's two groups.
     intent: str = "captured"
@@ -1500,6 +1503,9 @@ class EpisodeSpan(CamelModel):
     turn_count: Optional[int] = None
     turn_ts: Optional[str] = None
     turn_speaker: Optional[str] = None
+    # The day these words were said, as the person counts days (ruling 34): the turn's own time, else the conversation's.
+    # Never the day in the id: a capture from before the ruling, or from another zone, carries another. Null for a page.
+    day: Optional[str] = None
     held: bool = False   # ROR-16 (G235): the words are held back; `text`, `before` and `after` are empty
     # 2026-12-21: what names the speaker beside a quote, as `EpisodeText` has it, so a feed item is never "You said" and
     # nobody fetches the whole document to learn it. ``typed_by_agent``: the turn stands on the person's side but another
@@ -2970,6 +2976,10 @@ class AskRequest(CamelModel):
     # The conversations' own words behind the claims shown (`ask_sources`); False for a caller that may not see the
     # person's verbatim words — a remote connector without `sources` (G135 R-R22).
     source_words: bool = True
+    # 2026-12-22 (ruling 120) — the caller shows an open question under the answer (`AskResponse.question`); off, so an
+    # agent's reply is what it was. `skip_questions`: the ids this conversation has shown already.
+    with_question: bool = False
+    skip_questions: list[str] = Field(default_factory=list, max_length=200)
 
 
 class AskCitation(CamelModel):
@@ -2992,6 +3002,9 @@ class AskCitation(CamelModel):
     # 2026-12-21 (ruling 116) — the spans whose own words support THIS answer, best first (`ask_support`); empty when
     # none does. `evidence` is the claim nearest the question, so only these may be quoted under an answer. Additive.
     support: list[EvidenceModel] = []
+    # The day each conversation above was said, by its id (ruling 34, `ask_sources.said_day`), for the days a client shows
+    # beside the page: the id carries another day for a capture from before the ruling or another zone. Additive.
+    episode_days: dict[str, str] = Field(default_factory=dict)
 
 
 class AskConversation(CamelModel):
@@ -3002,6 +3015,14 @@ class AskConversation(CamelModel):
     day: str = ""
     # 2026-12-21 (ruling 116) — its own sentences that support this answer, best first; as `AskCitation.support`. Additive.
     support: list[EvidenceModel] = []
+
+
+class AskQuestion(CamelModel):
+    """The open question that belongs under an answer (ruling 120, `ask_question`): its inbox id and the `gaps` lines
+    that say the same thing, left out while it shows."""
+
+    id: str
+    gaps: list[str] = []
 
 
 class AskResponse(CamelModel):
@@ -3017,6 +3038,8 @@ class AskResponse(CamelModel):
     # is in ``answer``), and the vendor's own reset time when it gave one (unix seconds). Both absent on an answer.
     failure: Optional[str] = None
     resets_at: Optional[int] = None
+    # Additive (2026-12-22, ruling 120): only for a request `with_question`; None when no open question is about this.
+    question: Optional[AskQuestion] = None
 
 
 # --- Entity context (progressive disclosure) ---
@@ -5422,7 +5445,9 @@ class AgentWiringStep(CamelModel):
     ``display == shlex.join(argv)`` so the disclosure can never show one thing
     and run another; ``touches`` are ``~/``-relative (R-IA15)."""
 
-    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md"]
+    #: ``plugin`` / ``plugin-off``: Antigravity, whose one plugin carries the server and the hooks. A step missing here
+    #: fails the whole answer, not its row, so ``test_agent_wiring`` runs every adapter's steps through this model.
+    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md", "plugin", "plugin-off"]
     display: str
     argv: list[str]
     touches: list[str] = []

@@ -349,7 +349,7 @@ struct LastCycleSection: View {
                         .padding(.top, CicadaTheme.scaled(2))
                         .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                        Text(row.title)
+                        Text(DayWords.inText(row.title))
                             .font(CicadaTheme.rowFont)
                             .foregroundStyle(CicadaTheme.textPrimary)
                         Text(row.text)

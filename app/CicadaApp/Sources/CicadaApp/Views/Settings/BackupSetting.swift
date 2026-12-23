@@ -70,7 +70,7 @@ struct BackupSetting: View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             let versions = current(state)?.1 ?? []
             if let problem = state.problem {
-                danger(problem).accessibilityIdentifier("devices.backup.problem")
+                danger(DayWords.inText(problem)).accessibilityIdentifier("devices.backup.problem")
             }
             if let last = state.lastGood {
                 caption(Copy.Backup.last(BackupModel.when(iso: last), versions: versions.count))

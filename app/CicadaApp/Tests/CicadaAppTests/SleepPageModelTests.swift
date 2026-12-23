@@ -6,7 +6,7 @@ import XCTest
 /// resolved once from fixtures. The SSE-over-REST precedence the Store has
 /// always had is asserted here for the page as a whole, so a later task
 /// cannot quietly read one half from SSE and the other from REST.
-final class SleepPageModelTests: XCTestCase {
+final class SleepPageModelTests: DatedTestCase {
 
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let utc = TimeZone(identifier: "UTC")!
@@ -94,8 +94,8 @@ final class SleepPageModelTests: XCTestCase {
                            storeStatus: snapshot(nextSleepAt: "2026-09-24T03:00:00Z"))
         XCTAssertTrue(page.lampLit)
         XCTAssertEqual(page.scheduleText, scheduleSentence(daily, locale: posix))
-        XCTAssertEqual(page.nextRunAt, "Sep 24, 3:00 AM")
-        XCTAssertEqual(page.nextRunText, "Next run Sep 24, 3:00 AM")
+        XCTAssertEqual(page.nextRunAt, "Sep 24th, 3:00 AM")
+        XCTAssertEqual(page.nextRunText, "Next run Sep 24th, 3:00 AM")
         let manual = resolve(status: try status(idleJSON))
         XCTAssertFalse(manual.lampLit)
         XCTAssertEqual(manual.nextRunText, Copy.nextRunManual)

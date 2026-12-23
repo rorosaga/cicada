@@ -119,7 +119,7 @@ enum HomeReminders {
         if let about = r.about, !about.isEmpty {
             return Copy.HomeReminders.named(about, by: r.aboutBy ?? r.askedIn)
         }
-        return r.conversationTitle.flatMap { $0.isEmpty ? nil : Copy.HomeReminders.inConversation($0) }
+        return r.conversationTitle.flatMap { $0.isEmpty ? nil : Copy.HomeReminders.inConversation(DayWords.inText($0)) }
     }
 
     static func rows(_ list: CicadaReminderList?, now: Date, hidden: Set<String> = []) -> [Row] {

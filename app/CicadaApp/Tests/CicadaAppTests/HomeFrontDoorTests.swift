@@ -268,8 +268,6 @@ final class HomeFrontDoorTests: XCTestCase {
         XCTAssertEqual(Copy.homeSetupLine(left: 2, locale: us), "Setup · 2 things left")
         XCTAssertEqual(Copy.homeWaitLine("Claude", requested: "2 hours ago"),
                        "Check your email for the Claude link · requested 2 hours ago")
-        XCTAssertEqual(Copy.homeEmptyLabel(Copy.homeNeedsYou, note: Copy.homeNeedsYouNothing),
-                       "Needs you · nothing right now")
         XCTAssertEqual(Copy.homeLastRead, "Last time Cicada read")
         XCTAssertEqual(Copy.gsScheduleQuestion, "Read new conversations automatically?")
         XCTAssertEqual(Copy.gsAfterImports, "After each import")

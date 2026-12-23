@@ -10,7 +10,7 @@ struct InShortBlock: View {
 
     private var day: String? {
         guard let raw = summary.writtenAt, !raw.isEmpty else { return nil }
-        return EntityDates.shortDay(String(raw.prefix(10))) ?? raw
+        return EntityDates.day(String(raw.prefix(10))) ?? raw
     }
 
     var body: some View {
@@ -19,7 +19,7 @@ struct InShortBlock: View {
                 SectionLabel(Copy.Graph.inShort)
                 Tag(text: Copy.Graph.inShortTag(day))
             }
-            Text(summary.text)
+            Text(DayWords.inText(summary.text))
                 .font(CicadaTheme.detailBodyFont)
                 .foregroundStyle(CicadaTheme.textPrimary)
                 .lineSpacing(CicadaTheme.scaled(3))

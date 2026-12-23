@@ -51,9 +51,9 @@ final class SourceViewsTests: XCTestCase {
 
     func testADayIsSaidWithAroundWhenOnlyAWeekOrAMonthIsKnown() throws {
         let exact = try XCTUnwrap(LinkedInConnectionsText.day(connection("1", day: "2026-11-14"), today: today, locale: en))
-        XCTAssertEqual(exact.text, "Nov 14")
+        XCTAssertEqual(exact.text, "Nov 14th")
         let week = try XCTUnwrap(LinkedInConnectionsText.day(connection("2", day: "2026-11-12", precision: .week), today: today, locale: en))
-        XCTAssertEqual(week.text, "around Nov 12")
+        XCTAssertEqual(week.text, "around Nov 12th")
         let month = try XCTUnwrap(LinkedInConnectionsText.day(connection("3", day: "2026-10-01", precision: .month), today: today, locale: en))
         XCTAssertEqual(month.text, "around Oct", "a month's precision never names the first of it")
         let older = try XCTUnwrap(LinkedInConnectionsText.day(connection("4", day: "2025-03-01", precision: .month), today: today, locale: en))
@@ -192,7 +192,7 @@ final class SourceViewsTests: XCTestCase {
         XCTAssertEqual(time(note("a", hoursAgo: 2)), "10:00 AM")
         XCTAssertEqual(time(note("b", hoursAgo: 26)), "10:00 AM", "yesterday's group already says Yesterday")
         XCTAssertEqual(time(note("c", hoursAgo: 100)), "Friday")
-        XCTAssertEqual(time(note("d", hoursAgo: 400)), "Nov 7")
+        XCTAssertEqual(time(note("d", hoursAgo: 400)), "Nov 7th")
         XCTAssertEqual(time(note("e", day: "2026-11-24")), "Today", "a day with no instant says only the day")
         XCTAssertNil(time(note("f")))
     }

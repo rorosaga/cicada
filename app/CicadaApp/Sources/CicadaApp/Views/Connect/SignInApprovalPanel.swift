@@ -423,7 +423,7 @@ enum SignInApprovalText {
         let name = shownApp(named: named, found: found).name
         guard let first = old.first else { return nil }
         if old.count > 1 { return "Replace the \(old.count) earlier \(name) connections" }
-        let day = RemoteConnectorText.date(first.createdAt).map { $0.formatted(.dateTime.month(.abbreviated).day()) }
+        let day = RemoteConnectorText.date(first.createdAt).map { DayWords.day($0) }
         return day.map { "Replace the \(name) connection from \($0)" } ?? "Replace the earlier \(name) connection"
     }
 

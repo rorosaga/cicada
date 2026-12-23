@@ -98,4 +98,19 @@ final class InboxGroupsTests: XCTestCase {
         XCTAssertEqual(lines.map(\.id), ["kind:conflict", "kind:decay", grace.id],
                        "the decay group is open while it holds the Undo row; the closed conflict group shows only its header")
     }
+
+    /// Found in the app 2026-12-21: answering a group's only question sent the group, and its Undo, to the list's foot.
+    func testAnAnsweredGroupKeepsItsPlaceSoItsUndoIsWhereTheTapWas() throws {
+        let items = try ["merge_suggestion", "conflict", "decay"].enumerated().map { try item("q\($0.offset)", kind: $0.element, index: $0.offset) }
+        let before = InboxGroups.sections(items, byKind: true).compactMap(\.kind)
+        for held in items {
+            let grace = ResolveGrace(resolve: InboxResolve(id: held.id, action: "resolve", optionKey: "keep"),
+                                     label: "Kept", shortLabel: "Kept", question: held.id, kind: held.kind, channel: nil,
+                                     bank: "demo", token: 1)
+            let rest = InboxGroups.sections(items.filter { $0.id != held.id }, byKind: true)
+            let lines = InboxListLine.lines(rest, byKind: true, held: grace, heldItem: held, reviews: []) { _ in true }
+            let kinds = lines.compactMap { if case .kind(let kind, _, _, _) = $0 { kind } else { nil } }
+            XCTAssertEqual(kinds, before, "\(held.id) held")
+        }
+    }
 }

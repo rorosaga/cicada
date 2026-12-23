@@ -114,7 +114,7 @@ def _conversations(memory_path: Path, result: dict) -> tuple[list[dict], int]:
         if not fm or fm.get("deleted"):
             continue
         rows.append({"title": sensitive_titles.title_shown(fm.get("title"), fm) or "A conversation",
-                     "day": days.get(eid) or str(fm.get("timestamp") or "")[:10] or None})
+                     "day": days.get(eid) or str(episode_ids.local_day(fm.get("timestamp")) or "") or None})
     rows.sort(key=lambda r: r["day"] or "", reverse=True)
     return rows[:CONVERSATIONS_MAX], len(rows)
 
@@ -134,17 +134,26 @@ def _without_ids(text: str) -> str:
     return _NAMED.sub(day, _CITED.sub("", text))
 
 
+def _said(text, names=()) -> str:
+    return day_words.in_answer(_without_ids(str(text)), keeping=names)
+
+
+def _names(result: dict) -> list[str]:
+    """The pages and conversations an answer rests on, by name: a day inside one stays as it is written."""
+    return [str(n) for n in (*(c.get(k) for c in result.get("citations") or [] for k in ("display_name", "entity_name")),
+                             *(c.get("title") for c in result.get("conversations") or [])) if n]
+
+
 def shown(memory_path: Path, result: dict) -> dict:
     """Ask's answer, cut to what a phone shows: the words, how sure, what is not known, the pages by name and the
-    conversations by title. Never a snippet, a span, a file path or an id that opens someone else's words."""
+    conversations by title; days in words. Never a snippet, a span, a file path or an id that opens someone else's
+    words."""
     pages = {c["entity_id"]: c.get("display_name") or c.get("entity_name") or c["entity_id"]
              for c in result.get("citations") or [] if c.get("entity_id")}
     conversations, total = _conversations(memory_path, result)
-    def said(text) -> str:
-        return day_words.in_words(_without_ids(str(text)))
-
-    return {"text": said(result.get("answer") or ""), "confidence": float(result.get("confidence") or 0),
-            "gaps": [said(g) for g in result.get("gaps") or []],
+    names = _names(result)
+    return {"text": _said(result.get("answer") or "", names), "confidence": float(result.get("confidence") or 0),
+            "gaps": [_said(g, names) for g in result.get("gaps") or []],
             "pages": [{"id": i, "name": n} for i, n in list(pages.items())[:PAGES_MAX]],
             "conversations": conversations, "conversationCount": total,
             "failure": result.get("failure"), "resetsAt": result.get("resets_at")}
@@ -246,13 +255,34 @@ def failed() -> dict:
             "failure": "error", "resetsAt": None}
 
 
-def answer(memory_path: Path, query: str, *, resolved) -> dict:
-    """The Mac's own Ask, the same loop and rules, cut to :func:`shown`. Never raises: a fault is said in words."""
+def _question(memory_path: Path, query: str, result: dict, skip: list[str]) -> dict | None:
+    """The open question that belongs under this answer (ruling 120), whole, as the phone's list has it: chosen by
+    `ask_question`, as for the Mac. ``gaps``: the "not in memory" lines it says already, in the words the phone shows."""
+    from api.services import ask_question, catchup_queue, inbox_service
+
+    found = ask_question.for_answer(memory_path, query, result, skip=skip)
+    if found is None:
+        return None
+    try:
+        items = catchup_queue.build(inbox_service.load_inbox(memory_path))["items"]
+    except Exception as exc:  # noqa: BLE001 - the answer is written; a question is never worth losing it
+        logger.warning("no question for the phone: %s", type(exc).__name__)
+        return None
+    item = next((i for i in items if i["itemId"] == found["id"]), None)
+    return {"item": item, "gaps": [_said(g, _names(result)) for g in found["gaps"]]} if item else None
+
+
+def answer(memory_path: Path, query: str, *, resolved, skip: list[str] | None = None) -> dict:
+    """The Mac's own Ask, the same loop and rules, cut to :func:`shown`. Never raises: a fault is said in words.
+    ``skip``: the phone shows a question under the answer, and has shown these; None when it shows none."""
     from api.services import ask_loop, engine_readiness
 
     try:
-        return shown(memory_path, ask_loop.ask(memory_path, query, resolved=resolved,
-                                               no_engine=engine_readiness.key_missing(resolved)))
+        result = ask_loop.ask(memory_path, query, resolved=resolved, no_engine=engine_readiness.key_missing(resolved))
+        out = shown(memory_path, result)
+        if skip is not None:
+            out["question"] = _question(memory_path, query, result, skip)
+        return out
     except Exception as exc:  # noqa: BLE001 - a phone waits on this; the kind of fault only, never the question
         logger.warning("phone ask failed: %s", type(exc).__name__)
         return failed()

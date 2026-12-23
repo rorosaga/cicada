@@ -37,11 +37,7 @@ enum IntakeSummary {
         parse.timeZone = TimeZone(identifier: "UTC")
         parse.dateFormat = "yyyy-MM-dd"
         guard let date = parse.date(from: String(day.prefix(10))) else { return nil }
-        let show = DateFormatter()
-        show.locale = locale
-        show.timeZone = TimeZone(identifier: "UTC")
-        show.setLocalizedDateFormatFromTemplate("MMMyyyy")
-        return show.string(from: date)
+        return DayWords.string(date, template: "MMMyyyy", locale: locale, timeZone: .gmt)
     }
 
     static func rangeLine(from: String?, to: String?, locale: Locale = .autoupdatingCurrent) -> String? {

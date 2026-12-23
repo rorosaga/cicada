@@ -173,7 +173,7 @@ struct FeedItemDetail: View {
 
     private var meta: String {
         var parts: [String] = []
-        if let day = FeedDates.day(item, withYear: true) { parts.append(Copy.Lists.savedOn(day)) }
+        if let day = FeedDates.day(item) { parts.append(Copy.Lists.savedOn(day)) }
         if viewModel.scoresAreInformative {
             parts.append(Copy.Lists.relevanceLine(UsageFormat.percent(item.relevance * 100)))
         }

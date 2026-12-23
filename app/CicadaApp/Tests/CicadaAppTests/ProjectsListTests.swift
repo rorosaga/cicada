@@ -102,13 +102,13 @@ final class ProjectsListTests: XCTestCase {
     func testARowSaysWhereItStandsOnce() throws {
         let lines = ProjectsModel.entries(try rows(), tab: .current, query: "", today: today).compactMap(\.line)
         let rover = try XCTUnwrap(lines.first { $0.id == "rover-arm-project" })
-        XCTAssertEqual(ProjectsModel.standing(rover, today: today, locale: us), "Next · First grasp, Oct 1")
+        XCTAssertEqual(ProjectsModel.standing(rover, today: today, locale: us), "Next · First grasp, Oct 1st")
         XCTAssertEqual(ProjectsModel.oneLine(rover.row), "A small arm that picks parts off a tray.")
         XCTAssertEqual(ProjectsModel.accessibilityLabel(rover, today: today, locale: us),
-                       "Rover Arm Project, Next · First grasp, Oct 1, 1 part")
+                       "Rover Arm Project, Next · First grasp, Oct 1st, 1 part")
         // VoiceOver hears the row in the same locale it shows: a Mac in Spain (here en_GB) reads "1 Oct".
         XCTAssertEqual(ProjectsModel.accessibilityLabel(rover, today: today, locale: Locale(identifier: "en_GB")),
-                       "Rover Arm Project, Next · First grasp, 1 Oct, 1 part")
+                       "Rover Arm Project, Next · First grasp, Oct 1st, 1 part")
         let garden = try XCTUnwrap(lines.first { $0.id == "garden-sensor-project" })
         XCTAssertEqual(ProjectsModel.standing(garden, today: today, locale: us), "Heard 9 days ago")
         XCTAssertEqual(ProjectsModel.accessibilityLabel(garden, today: today, locale: us),
@@ -119,12 +119,12 @@ final class ProjectsListTests: XCTestCase {
                        "under the Nothing heard yet label a row says nothing more")
         let old = try pastRows(1, from: ISODay(year: 2025, month: 3, day: 3))
         let oldLine = try XCTUnwrap(ProjectsModel.entries(old, tab: .past, query: "", today: today).compactMap(\.line).first)
-        XCTAssertEqual(ProjectsModel.standing(oldLine, today: today, locale: us), "Mar 3",
+        XCTAssertEqual(ProjectsModel.standing(oldLine, today: today, locale: us), "Mar 3rd",
                        "the date alone: its year is the label above it")
         // Overdue says so in words, never red (DR-7).
         let late = ProjectLine(row: rover.row, state: ProjectsModel.state(rover.row, today: today.adding(10)), depth: 0)
         XCTAssertEqual(ProjectsModel.standing(late, today: today.adding(10), locale: us),
-                       "Next · First grasp, overdue since Oct 1")
+                       "Next · First grasp, overdue since Oct 1st")
     }
 
     /// A ⌘K landing on a project the list hides draws its row first: its tab, Fading, its parents, enough of Past.
@@ -188,19 +188,19 @@ final class ProjectsListTests: XCTestCase {
         XCTAssertEqual(s.stands, "In motion · 1 of 4 milestones done")
         XCTAssertEqual(s.last?.text, "Today · Bob is connecting to Lab Cluster Example to run the Pick And Place Demo")
         XCTAssertEqual(s.last?.key, .item("clm_pick-and-place-demo_happened_7ab9b8cd_2026-09-23"))
-        XCTAssertEqual(s.next, .init(text: "First grasp · Oct 1 (in 8 days)", key: .milestone("first-grasp")))
+        XCTAssertEqual(s.next, .init(text: "First grasp · Oct 1st (in 8 days)", key: .milestone("first-grasp")))
 
         let later = today.adding(30)
         let quiet = ProjectSummary.make(rover, state: ProjectState.state(ProjectState.Input(rover), today: later),
                                         today: later, locale: us)
         XCTAssertEqual(quiet.stands, "Quiet 30 days · 1 of 4 milestones done")
-        XCTAssertEqual(quiet.next?.text, "First grasp · overdue since Oct 1")
+        XCTAssertEqual(quiet.next?.text, "First grasp · overdue since Oct 1st")
 
         let garden = try ProjectFixtures.timeline("garden-sensor-project")
         let g = ProjectSummary.make(garden, state: ProjectState.state(ProjectState.Input(garden), today: today),
                                     today: today, locale: us)
         XCTAssertEqual(g.stands, "In motion · no plan yet")
-        XCTAssertEqual(g.last?.text, "Sep 14 · Garden Sensor Project uses Tool Example G")
+        XCTAssertEqual(g.last?.text, "Sep 14th · Garden Sensor Project uses Tool Example G")
         XCTAssertNil(g.next, "no plan and nothing going: the page says Nothing planned and offers Add a milestone")
 
         // Across the screen, each fact once. The Plan section's folded words never restate the summary's plan.
@@ -213,16 +213,16 @@ final class ProjectsListTests: XCTestCase {
         let pick = try ProjectFixtures.timeline("pick-and-place-demo")
         let p = ProjectSummary.make(pick, state: ProjectState.state(ProjectState.Input(pick), today: today), today: today,
                                     locale: us)
-        XCTAssertEqual(p.next?.text, "Oct 5 (in 12 days)")
+        XCTAssertEqual(p.next?.text, "Oct 5th (in 12 days)")
         let late = today.adding(20)
         XCTAssertEqual(ProjectSummary.make(pick, state: ProjectState.state(ProjectState.Input(pick), today: late),
-                                           today: late, locale: us).next?.text, "overdue since Oct 5")
+                                           today: late, locale: us).next?.text, "overdue since Oct 5th")
         let pickRow = try ProjectFixtures.row("pick-and-place-demo")
         XCTAssertEqual(ProjectsModel.standing(ProjectLine(row: pickRow, state: ProjectsModel.state(pickRow, today: today),
-                                                          depth: 1), today: today, locale: us), "Next · Oct 5")
+                                                          depth: 1), today: today, locale: us), "Next · Oct 5th")
         XCTAssertEqual(ProjectsModel.standing(ProjectLine(row: pickRow, state: ProjectsModel.state(pickRow, today: late),
                                                           depth: 1), today: late, locale: us),
-                       "Next · overdue since Oct 5")
+                       "Next · overdue since Oct 5th")
         XCTAssertNil(ProjectsModel.milestoneName("pick and place demo ", project: "Pick And Place Demo"))
         XCTAssertEqual(ProjectsModel.milestoneName("First grasp", project: "Rover Arm Project"), "First grasp")
         // The open row beside its detail is only its name; the others say where they stand; at rest, what they are.
@@ -230,7 +230,7 @@ final class ProjectsListTests: XCTestCase {
         let roverLine = ProjectLine(row: roverRow, state: ProjectsModel.state(roverRow, today: today), depth: 0)
         XCTAssertNil(ProjectsModel.secondLine(roverLine, style: .triage, selected: true, today: today, locale: us))
         XCTAssertEqual(ProjectsModel.secondLine(roverLine, style: .triage, selected: false, today: today, locale: us),
-                       "Next · First grasp, Oct 1")
+                       "Next · First grasp, Oct 1st")
         XCTAssertEqual(ProjectsModel.secondLine(roverLine, style: .wide, selected: false, today: today, locale: us),
                        "A small arm that picks parts off a tray.")
         XCTAssertNil(ProjectsModel.secondLine(roverLine, style: .titles, selected: false, today: today, locale: us))

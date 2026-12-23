@@ -23,14 +23,14 @@ final class DesignConsistency3SnapshotTests: XCTestCase {
 
         let rows: [FindRow] = [
             FindRow(key: FindRowKey(kind: .entity, id: "project-alpha"), group: .entities, title: "alpha-project", detail: "A project",
-                    badge: "Project", mark: .symbol("folder"), trailing: "Oct 18", destination: .entity(id: "project-alpha")),
+                    badge: "Project", mark: .symbol("folder"), trailing: "Oct 18th", destination: .entity(id: "project-alpha")),
             FindRow(key: FindRowKey(kind: .entity, id: "person-bob"), group: .entities, title: "bob-example", detail: "Reviews the work",
-                    badge: "Person", mark: .symbol("person"), trailing: "Oct 11", destination: .entity(id: "person-bob")),
+                    badge: "Person", mark: .symbol("person"), trailing: "Oct 11th", destination: .entity(id: "person-bob")),
             FindRow(key: FindRowKey(kind: .entity, id: "tool-beta"), group: .entities, title: "beta-tool", detail: "Runs the tests",
                     badge: "Tool", mark: .symbol("wrench.and.screwdriver"), destination: .entity(id: "tool-beta")),
         ]
 
-        let asking = AskViewModel(store: store, send: { _ in try await Task.sleep(for: .seconds(600)); throw CancellationError() })
+        let asking = AskViewModel(store: store, send: { _, _ in try await Task.sleep(for: .seconds(600)); throw CancellationError() })
         asking.question = "What does alpha-project use?"
         let pending = Task { await asking.ask() }
         defer { pending.cancel() }

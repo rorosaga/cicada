@@ -48,12 +48,12 @@ enum ReviewCard {
     static let sameKey = "0", differentKey = "1"
     static let bothKey = "both", neitherKey = "neither"
 
-    static func answers(_ item: InboxItem, locale: Locale = .autoupdatingCurrent,
+    static func answers(_ item: InboxItem, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                         timeZone: TimeZone = .autoupdatingCurrent) -> [ReviewAnswer]? {
         switch item.kind {
         case .decay: return decay(item)
         case .normalization: return fold(item)
-        case .conflict: return conflict(item, locale: locale, timeZone: timeZone)
+        case .conflict: return conflict(item, now: now, locale: locale, timeZone: timeZone)
         case .clarification: return clarification(item)
         default: return nil
         }
@@ -107,13 +107,13 @@ enum ReviewCard {
 
     /// A / B (/ C …) / Both: every side the question holds, in the server's order, each with the day it was said;
     /// "Both" last. A conflict on a multi-valued predicate is shown, never asked (G98) — not reviewable.
-    private static func conflict(_ item: InboxItem, locale: Locale, timeZone: TimeZone) -> [ReviewAnswer]? {
+    private static func conflict(_ item: InboxItem, now: Date, locale: Locale, timeZone: TimeZone) -> [ReviewAnswer]? {
         guard !item.informational else { return nil }
         let sides = item.options.filter { $0.key != bothKey && $0.key != neitherKey }
         guard sides.count >= 2, sides.count <= 8 else { return nil }
         var out = sides.enumerated().map { i, side in
             ReviewAnswer(number: i + 1, label: side.label,
-                         detail: Copy.Inbox.Review.said(day: day(side.observedAt ?? side.lastReferenced,
+                         detail: Copy.Inbox.Review.said(day: day(side.observedAt ?? side.lastReferenced, now: now,
                                                                  locale: locale, timeZone: timeZone),
                                                         age: side.ageDays.map { InboxAge.phrase(days: $0) }),
                          recommended: side.recommended, resolution: pick(side.key))
@@ -137,11 +137,11 @@ enum ReviewCard {
 
     private static func pick(_ key: String) -> QuestionResolution { QuestionResolution(action: "resolve", optionKey: key) }
 
-    /// "3 Mar 2026" for an ISO day or stamp; nil when there is none.
-    static func day(_ iso: String?, locale: Locale = .autoupdatingCurrent,
+    /// "3 Mar" for an ISO day or stamp; nil when there is none.
+    static func day(_ iso: String?, now: Date = DayWords.today, locale: Locale = .autoupdatingCurrent,
                     timeZone: TimeZone = .autoupdatingCurrent) -> String? {
         guard let iso, !iso.isEmpty else { return nil }
-        return ReaderTime.day(timestamp: iso, episode: "", locale: locale, timeZone: timeZone)
+        return ReaderTime.day(timestamp: iso, episode: "", locale: locale, timeZone: timeZone, now: now)
     }
 }
 

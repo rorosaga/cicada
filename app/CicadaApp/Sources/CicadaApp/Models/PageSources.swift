@@ -365,7 +365,7 @@ enum PageDecisionWords {
 
     /// "claude-sonnet-5-5 · Dec 3" (DR-58: the stored day, formatted when read).
     static func detail(_ d: PageDecision, locale: Locale = .autoupdatingCurrent) -> String {
-        [decider(d), EntityDates.shortDay(d.at, locale: locale)].compactMap { $0 }.joined(separator: " · ")
+        [decider(d), EntityDates.day(d.at, locale: locale)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The picture beside it: Cicada's own for a rule, the model's mark for a model (DR-52, DR-77).
@@ -402,10 +402,10 @@ enum PageSourcesWords {
     /// read last looked at a source. Nil when neither is known.
     static func freshness(_ o: PageSourcesOverview, locale: Locale = .autoupdatingCurrent) -> String? {
         var parts: [String] = []
-        if let said = EntityDates.shortDay(o.conversations.lastSaid, locale: locale) {
+        if let said = EntityDates.day(o.conversations.lastSaid, locale: locale) {
             parts.append(Copy.PageSources.lastSaid(said))
         }
-        if let checked = EntityDates.shortDay(o.lastChecked, locale: locale) {
+        if let checked = EntityDates.day(o.lastChecked, locale: locale) {
             parts.append(parts.isEmpty ? Copy.PageSources.checkedFirst(checked) : Copy.PageSources.checked(checked))
         }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
@@ -442,7 +442,7 @@ enum PageSourcesWords {
     /// "a Claude Code conversation · Sep 3" without a title.
     static func cameFrom(_ origin: PageLinkOrigin, locale: Locale = .autoupdatingCurrent) -> String {
         let place = ProvenanceSummary.placeName(harness: origin.harness, origin: origin.origin)
-        let day = ReaderTime.day(timestamp: origin.said, episode: origin.episode, locale: locale, withYear: false)
+        let day = ReaderTime.day(timestamp: origin.said, episode: origin.episode, locale: locale)
         let head = origin.title.trimmingCharacters(in: .whitespaces).isEmpty
             ? Copy.PageSources.aConversation(in: place) : "\(place) · \(origin.title)"
         return day.map { "\(head) · \($0)" } ?? head
@@ -453,7 +453,7 @@ enum PageSourcesWords {
         var parts = [Copy.Provenance.conversations(a.conversations)]
         if a.facts > 0 { parts.append(Copy.Provenance.beliefs(a.facts)) }
         if a.passages > 0 { parts.append(Copy.PageSources.passages(a.passages)) }
-        if let day = EntityDates.shortDay(a.lastSaid, locale: locale) { parts.append(Copy.PageSources.last(day)) }
+        if let day = EntityDates.day(a.lastSaid, locale: locale) { parts.append(Copy.PageSources.last(day)) }
         return parts.joined(separator: " · ")
     }
 

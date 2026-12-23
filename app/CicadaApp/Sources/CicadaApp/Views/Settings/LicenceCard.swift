@@ -37,7 +37,7 @@ struct LicenceCard: View {
         case .off: ""
         case .trial(let days): Copy.Licence.trial(daysLeft: days)
         case .trialEnded: Copy.Licence.trialEnded
-        case .licensed(let key): key.updatesUntil.map(Copy.Licence.licensed(until:)) ?? Copy.Licence.licensedForever
+        case .licensed(let key): key.updatesUntil.map { Copy.Licence.licensed(until: $0) } ?? Copy.Licence.licensedForever
         case .notCovered(let key): Copy.Licence.notCovered(until: key.updatesUntil ?? "")
         }
     }

@@ -52,7 +52,7 @@ final class ProjectStoryTests: XCTestCase {
         XCTAssertEqual(groups[1].items.map(\.kind), ["happening", "moment"])
         XCTAssertEqual(groups.last?.items.count, 6)
         XCTAssertFalse(groups.flatMap(\.items).contains { $0.kind == "created" })
-        XCTAssertEqual(ProjectStory.createdLine(t.items, today: today, locale: us), "Cicada started tracking this · Jul 15")
+        XCTAssertEqual(ProjectStory.createdLine(t.items, today: today, locale: us), "Cicada started tracking this · Jul 15th")
         XCTAssertEqual(ProjectStory.groups(t.items, today: today.adding(3)).map(\.group), [.thisWeek, .earlier],
                        "three days on, the same rows read as this week — derived at read, never stored")
     }
@@ -62,8 +62,8 @@ final class ProjectStoryTests: XCTestCase {
         let guide = try item(t, "happening", "2026-09-22")
         XCTAssertEqual(ProjectStory.status(guide, state: state, today: today, locale: us), "Done")
         XCTAssertEqual(ProjectStory.glyph(guide), .done)
-        XCTAssertEqual(ProjectStory.rowDate(guide, today: today, locale: us).text, "Sep 22")
-        XCTAssertEqual(ProjectStory.rowDate(guide, today: today, locale: us).help, "Tuesday, September 22, 2026")
+        XCTAssertEqual(ProjectStory.rowDate(guide, today: today, locale: us).text, "Sep 22nd")
+        XCTAssertEqual(ProjectStory.rowDate(guide, today: today, locale: us).help, "Tuesday, September 22nd, 2026")
         XCTAssertEqual(ProjectStory.basis(guide.dateBasis), "Dated from your words")
         let camera = try item(t, "happening", "2026-08-30")
         XCTAssertEqual(ProjectStory.status(camera, state: state, today: today, locale: us), "Quiet 24 days")
@@ -86,7 +86,7 @@ final class ProjectStoryTests: XCTestCase {
         let threads = ProjectStory.nowThreads(t, state: state)
         XCTAssertEqual(threads.map(\.since), ["2026-09-23", "2026-08-30"])
         XCTAssertEqual(ProjectStory.threadMeta(threads[0], state: state, today: today, locale: us), "Started today")
-        XCTAssertEqual(ProjectStory.threadMeta(threads[1], state: state, today: today, locale: us), "Since Aug 30 · quiet 24 days")
+        XCTAssertEqual(ProjectStory.threadMeta(threads[1], state: state, today: today, locale: us), "Since Aug 30th · quiet 24 days")
         let wire = try ProjectFixtures.load()
         let followups = ProjectStory.followups([wire.followup])
         XCTAssertEqual(followups[threads[1].claimId]?.id, wire.followup.id)
@@ -94,7 +94,7 @@ final class ProjectStoryTests: XCTestCase {
         XCTAssertEqual(ProjectStory.pendingLine(t.pending, today: today), "1 conversation is waiting for Sleep, the newest from today")
         let garden = try ProjectFixtures.timeline("garden-sensor-project")
         XCTAssertEqual(ProjectStory.nowEmpty(garden, today: today, locale: us),
-                       "Nothing in motion right now · last heard Sep 14 (9 days ago)")
+                       "Nothing in motion right now · last heard Sep 14th (9 days ago)")
         XCTAssertNil(ProjectStory.pendingLine(garden.pending, today: today))
     }
 
@@ -107,12 +107,12 @@ final class ProjectStoryTests: XCTestCase {
         func meta(_ i: Int) -> String {
             ProjectPlan.meta(rows[i], onName: rows[i].milestone.on.flatMap { names.name(for: $0) }, today: today, locale: us)
         }
-        XCTAssertEqual(meta(0), "Done Aug 9, 3 days early")
-        XCTAssertEqual(meta(1), "Oct 1 · in 8 days")
-        XCTAssertEqual(meta(2), "Oct 5 · in 12 days", "no \"on Pick And Place Demo\" when the milestone bears its name")
-        XCTAssertEqual(meta(3), "Nov 2 · in 40 days")
+        XCTAssertEqual(meta(0), "Done Aug 9th, 3 days early")
+        XCTAssertEqual(meta(1), "Oct 1st · in 8 days")
+        XCTAssertEqual(meta(2), "Oct 5th · in 12 days", "no \"on Pick And Place Demo\" when the milestone bears its name")
+        XCTAssertEqual(meta(3), "Nov 2nd · in 40 days")
         XCTAssertEqual(ProjectPlan.chain(rows[1].milestone, today: today, locale: us),
-                       ["Sep 9: planned Jul 22", "Oct 1: moved by you on Sep 10"])
+                       ["Sep 9th: planned Jul 22nd", "Oct 1st: moved by you on Sep 10th"])
         XCTAssertEqual(ProjectPlan.diamond(rows[0]), .filled)
         XCTAssertEqual(ProjectPlan.diamond(rows[1]), .hollow)
         XCTAssertFalse(ProjectPlan.canMarkDone(rows[0]))
@@ -124,17 +124,17 @@ final class ProjectStoryTests: XCTestCase {
                                                                                          status: "passed-no-word", target: "2026-09-09"),
                                                                         today: today))
         XCTAssertEqual(ProjectPlan.meta(passed, onName: nil, today: today, locale: us),
-                       "Sep 9 · passed, no word on how it went")
+                       "Sep 9th · passed, no word on how it went")
         XCTAssertEqual(ProjectPlan.diamond(passed), .slashed)
         XCTAssertTrue(ProjectPlan.canMarkDone(passed), "saying it happened is the answer the follow-up asks for")
         let overdue = ProjectMilestone(slug: "dry-run", name: "Dry run", status: "planned", target: "2026-09-20")
         XCTAssertEqual(ProjectPlan.meta(ProjectPlan.Row(milestone: overdue, state: ProjectState.milestoneState(overdue, today: today)),
-                                        onName: nil, today: today, locale: us), "Overdue since Sep 20")
+                                        onName: nil, today: today, locale: us), "Overdue since Sep 20th")
         let sub = ProjectMilestone(slug: "calibrated", name: "Camera calibrated", status: "planned", target: "2026-10-10",
                                    on: "pick-and-place-demo")
         XCTAssertEqual(ProjectPlan.meta(ProjectPlan.Row(milestone: sub, state: ProjectState.milestoneState(sub, today: today)),
                                         onName: "Pick And Place Demo", today: today, locale: us),
-                       "Oct 10 · in 17 days · on Pick And Place Demo")
+                       "Oct 10th · in 17 days · on Pick And Place Demo")
         XCTAssertTrue(ProjectPlan.isPending(ProjectMilestone(slug: "pending-1", name: "x", status: "planned")))
     }
 
@@ -146,7 +146,7 @@ final class ProjectStoryTests: XCTestCase {
         let tools = try XCTUnwrap(t.cluster.groups.first { $0.label == "Tools & infrastructure" })
         let cluster = try XCTUnwrap(tools.members.first { $0.memberId == "lab-cluster-example" })
         XCTAssertTrue(ProjectAround.expands(cluster))
-        XCTAssertEqual(ProjectAround.last(cluster, today: today, locale: us)?.text, "last Sep 23")
+        XCTAssertEqual(ProjectAround.last(cluster, today: today, locale: us)?.text, "last Sep 23rd")
         XCTAssertTrue(ProjectAround.opensProject(try XCTUnwrap(t.cluster.groups.last)))
         XCTAssertFalse(ProjectAround.expands(try XCTUnwrap(t.cluster.groups.first?.members.first)), "a person opens its card")
         let claims = try JSONDecoder().decode([Claim].self, from: Data("""

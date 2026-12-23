@@ -220,11 +220,11 @@ struct FeedListRow: View {
                             .monospacedDigit()
                             .lineLimit(1)
                             .fixedSize()
-                            .help(FeedDates.day(item, withYear: true) ?? "")
+                            .help(FeedDates.day(item) ?? "")
                     } else if let age = FeedDates.age(item, now: now) {
                         Text(age)
                             .monospacedDigit()
-                            .help(FeedDates.day(item, withYear: true) ?? "")
+                            .help(FeedDates.day(item) ?? "")
                     }
                 }
                 .font(CicadaTheme.metaFont)

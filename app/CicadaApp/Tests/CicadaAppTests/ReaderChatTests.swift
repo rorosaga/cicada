@@ -200,7 +200,7 @@ final class ReaderChatTests: XCTestCase {
         // A conversation with no stored turn times shows its own day once.
         let plain = Self.conversation([Line(marker: "user", text: "hi"), Line(marker: "assistant", text: "hello")],
                                       timestamp: "2026-10-12T08:00:00+00:00", harness: "claude-code")
-        XCTAssertEqual(days(rows(plain).rows), ["Mon, Oct 12"])
+        XCTAssertEqual(days(rows(plain).rows), ["Mon, Oct 12th"])
     }
 
     func testARunShowsItsFaceNameAndTimeOnceAndTheNameOnlyWhenItChanges() {
@@ -425,8 +425,8 @@ final class ReaderChatTests: XCTestCase {
         XCTAssertEqual(day("2026-10-19T01:00:00Z"), "Today")
         XCTAssertEqual(day("2026-10-18T23:00:00Z"), "Yesterday")
         XCTAssertEqual(day("2026-10-15T12:00:00Z"), "Thursday")
-        XCTAssertEqual(day("2026-09-03T12:00:00Z"), "Thu, Sep 3")
-        XCTAssertEqual(day("2025-03-02T12:00:00Z"), "Mar 2, 2025")
+        XCTAssertEqual(day("2026-09-03T12:00:00Z"), "Thu, Sep 3rd")
+        XCTAssertEqual(day("2025-03-02T12:00:00Z"), "Mar 2nd, 2025")
     }
 
     func testKeysMoveFromTheRowAtTheTop() {
@@ -453,7 +453,7 @@ final class ReaderChatTests: XCTestCase {
         XCTAssertEqual(ReaderHeader.title(Self.claudeCodeSession()), "Index switch")
         let note = EpisodeText(episode: "ep_2026-10-18_002", text: "A note.", title: "Notes · 2026-10-18",
                                turns: [EpisodeTurn(index: 1, start: 0, contentStart: 0, end: 7)])
-        XCTAssertEqual(ReaderHeader.title(note), "Notes · 2026-10-18", "a document keeps its title")
+        XCTAssertEqual(ReaderHeader.title(note), DayWords.inText("Notes · 2026-10-18"), "a document keeps its day, in words")
     }
 
     func testAChatMetaDropsTheDayAndTheCountAndNamesTheVendorOnce() {
@@ -465,7 +465,7 @@ final class ReaderChatTests: XCTestCase {
         // The document view is unchanged.
         let note = EpisodeText(episode: "ep_2026-10-18_002", text: "A note.", timestamp: "2026-10-18T10:00:00+00:00",
                                turns: [EpisodeTurn(index: 1, start: 0, contentStart: 0, end: 7)])
-        XCTAssertEqual(ReaderHeader.meta(note, locale: us, timeZone: utc), "Oct 18, 2026 · 1 turn")
+        XCTAssertEqual(ReaderHeader.meta(note, now: ISO8601DateFormatter().date(from: "2026-12-01T12:00:00Z")!, locale: us, timeZone: utc), "Oct 18th · 1 turn")
     }
 
     // MARK: What never folds

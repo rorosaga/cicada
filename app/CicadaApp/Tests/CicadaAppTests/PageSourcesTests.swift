@@ -8,7 +8,7 @@ import XCTest
 /// backend's own `api/tests/fixtures/page_sources_overview.json`), its words, the way back from a belief to its
 /// source, the in-memory cache, and the section's layout at the column floor. Renders for review are written only when
 /// `PAGE_SOURCES_RENDER_DIR` names a folder.
-final class PageSourcesTests: XCTestCase {
+final class PageSourcesTests: DatedTestCase {
     private static func fixture() throws -> PageSourcesOverview {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()   // CicadaAppTests
@@ -77,9 +77,9 @@ final class PageSourcesTests: XCTestCase {
         XCTAssertEqual(PageSourcesWords.coverage(PageSourcesOverview(entityId: "x", factsTotal: 2, factsWithSource: 2)),
                        "Every one of the 2 beliefs here has a place to check it.")
         XCTAssertNil(PageSourcesWords.coverage(PageSourcesOverview(entityId: "x")))
-        XCTAssertEqual(PageSourcesWords.freshness(o, locale: en), "Last said Sep 3 · sources last checked Oct 5")
+        XCTAssertEqual(PageSourcesWords.freshness(o, locale: en), "Last said Sep 3rd · sources last checked Oct 5th")
         XCTAssertEqual(PageSourcesWords.freshness(PageSourcesOverview(entityId: "x", lastChecked: "2026-10-05"), locale: en),
-                       "Sources last checked Oct 5")
+                       "Sources last checked Oct 5th")
         XCTAssertNil(PageSourcesWords.freshness(PageSourcesOverview(entityId: "x")))
     }
 
@@ -102,17 +102,17 @@ final class PageSourcesTests: XCTestCase {
         XCTAssertNil(PageSourcesWords.linkNote(o.links[1]))
         let named = try XCTUnwrap(o.links[0].cameFrom)
         let place = ProvenanceSummary.placeName(harness: named.harness, origin: named.origin)
-        XCTAssertEqual(PageSourcesWords.cameFrom(named, locale: en), "\(place) · Later · Sep 3")
+        XCTAssertEqual(PageSourcesWords.cameFrom(named, locale: en), "\(place) · Later · Sep 3rd")
         let untitled = PageLinkOrigin(episode: "ep_2026-09-03_001", harness: "claude-code",
                                       said: "2026-09-03T10:00:00+00:00")
-        XCTAssertEqual(PageSourcesWords.cameFrom(untitled, locale: en), "a Claude Code conversation · Sep 3")
+        XCTAssertEqual(PageSourcesWords.cameFrom(untitled, locale: en), "a Claude Code conversation · Sep 3rd")
         XCTAssertFalse(PageSourcesWords.cameFrom(untitled, locale: en).contains("ep_"), "DR-54: never an episode id")
     }
 
     func testAnAppsLineCountsWhatItsConversationsBack() throws {
         let o = try Self.fixture()
         let imported = o.conversations.apps[1]
-        XCTAssertEqual(PageSourcesWords.appDetail(imported, locale: en), "1 conversation · 1 belief · 2 passages · last Aug 12")
+        XCTAssertEqual(PageSourcesWords.appDetail(imported, locale: en), "1 conversation · 1 belief · 2 passages · last Aug 12th")
         let export = o.conversations.apps[2]
         XCTAssertEqual(PageSourcesWords.appDetail(export, locale: en), "1 conversation · 1 belief",
                        "a memory export entry has no day it was said")

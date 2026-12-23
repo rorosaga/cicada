@@ -390,6 +390,12 @@ an `llm_call` of stage `web_check` with its price. The `video_queue` kind (G162)
 closed fail-code enum, the harness and connector ids; never a link, a title or a reason — filed beside `read` and kept
 out of every Usage view (`SIBLING_KINDS`, `NON_SPEND_KINDS`, `PER_TURN_KINDS`).
 
+**Thinking tokens (2026-12-22).** An `llm_call` row carries `thinking_tokens`: how many of its `output_tokens` went to
+thinking, as the engine reported it (Claude Code and the Claude API: `output_tokens_details.thinking_tokens`; Codex, Antigravity
+and litellm's providers: their own reasoning count). A number, never the thinking's words. `null` means the engine did not
+say, or one turn of a several-turn call did not; a 0 is a reported 0. It is part of `output_tokens`, never added to it. Rows
+written before it read `null`.
+
 **Cycle usage (2026-09-28 ruling, Sleep page only).** Every `llm_call` a Sleep cycle makes carries `refs.cycle_id`
 (from the ambient `sleep:<id>` scope, so it survives `to_thread`/`gather`; the engine-independent tail runs outside
 that scope and is never counted), and the cycle's `sleep_run` gains `usage_tagged: true` plus, when observed,

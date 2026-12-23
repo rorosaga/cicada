@@ -79,19 +79,19 @@ struct ReminderHomeRow: View {
 enum ReminderWhen {
     static func words(_ row: HomeReminders.Row, now: Date, calendar: Calendar = .current,
                       locale: Locale = .current) -> String {
-        let time = row.due.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+        let time = DayWords.time(row.due, locale: locale, timeZone: calendar.timeZone)
         let when: String
         if calendar.isDate(row.due, inSameDayAs: now) {
             when = time
         } else if let next = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(row.due, inSameDayAs: next) {
             when = Copy.HomeReminders.tomorrow(time)
         } else {
-            let day = row.due.formatted(Date.FormatStyle(locale: locale).weekday(.abbreviated).day().month(.abbreviated))
+            let day = DayWords.day(row.due, .weekday, now: now, locale: locale, timeZone: calendar.timeZone)
             when = "\(day) \(time)"
         }
         var out = row.overdue ? Copy.HomeReminders.overdueAt(when) : when
         if let on = row.on {
-            out += " · " + Copy.HomeReminders.before(on.formatted(Date.FormatStyle(locale: locale).day().month(.abbreviated)))
+            out += " · " + Copy.HomeReminders.before(DayWords.day(on, now: now, locale: locale, timeZone: calendar.timeZone))
         }
         if let by = row.deliveredBy { out += " · " + Copy.HomeReminders.deliveredBy(by) }
         return out

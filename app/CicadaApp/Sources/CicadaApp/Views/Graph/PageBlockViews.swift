@@ -300,7 +300,7 @@ struct PageMarks: View {
                     }
                     HStack(spacing: CicadaTheme.spacingSM) {
                         if let day = item.day, !day.isEmpty {
-                            Text(day).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                            Text(DayWords.day(iso: day) ?? day).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
                         }
                         // ROR-16 (DR-31): a mark points at its own words in the record, as any citation does.
                         if let router, let target = item.evidence.flatMap({ ReaderTarget.evidence($0, subjectId: entityId) }) {
@@ -391,7 +391,7 @@ struct PageBeliefSentences: View {
             let keys = belief.refs.map {
                 CiteKey(n: $0, claim: belief.claimId, inferred: belief.inferred, faded: belief.faded)
             }
-            let more = PageInline.pieces(of: AttributedString(stopped(PageWords.sentence(belief))), resolve: { _ in nil },
+            let more = PageInline.pieces(of: AttributedString(DayWords.inText(stopped(PageWords.sentence(belief)))), resolve: { _ in nil },
                                          cluster: CitationMarks.cluster(keys, in: citations))
             let offset = pieces.count
             pieces += more.map { PageInlinePiece(id: offset + $0.id, token: $0.token, glued: $0.glued) }

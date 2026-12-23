@@ -243,7 +243,7 @@ struct CaptureStrip: View {
                         VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                             ImageThumbnail(path: shot.image, width: 96, height: 60,
                                            caption: Copy.Links.captured(EntityDates.day(shot.day) ?? shot.day))
-                            Text(EntityDates.shortDay(shot.day) ?? shot.day)
+                            Text(EntityDates.day(shot.day) ?? shot.day)
                                 .font(CicadaTheme.captionFont)
                                 .foregroundStyle(CicadaTheme.textTertiary)
                         }
@@ -272,7 +272,7 @@ struct LookSwatch: View {
                 HStack(spacing: CicadaTheme.spacingXS) {
                     LinkSiteMark(fact: fact, entityId: entityId)
                     Text("\(fact.site ?? LinkGrammar.display(fact.url)) · "
-                         + Copy.Links.savedToLooks(EntityDates.shortDay(look.day) ?? look.day))
+                         + Copy.Links.savedToLooks(EntityDates.day(look.day) ?? look.day))
                         .font(CicadaTheme.metaFont)
                         .foregroundStyle(CicadaTheme.textTertiary)
                         .lineLimit(1)

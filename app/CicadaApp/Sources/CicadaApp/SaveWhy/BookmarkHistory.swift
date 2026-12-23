@@ -126,16 +126,16 @@ enum BookmarkHistory {
     }
 
     /// Short relative time for a row ("now", "5 min", "3 h", "Tue", "12 Oct").
-    static func age(_ date: Date?, now: Date = Date(), calendar: Calendar = .current) -> String {
+    static func age(_ date: Date?, now: Date = DayWords.today, calendar: Calendar = .current) -> String {
         guard let date else { return "" }
         let seconds = now.timeIntervalSince(date)
         if seconds < 60 { return "now" }
         if seconds < 3600 { return "\(Int(seconds / 60)) min" }
         if seconds < 86_400 { return "\(Int(seconds / 3600)) h" }
         if seconds < 6 * 86_400 {
-            return date.formatted(.dateTime.weekday(.abbreviated))
+            return DayWords.string(date, template: "EEE")
         }
-        return date.formatted(.dateTime.day().month(.abbreviated))
+        return DayWords.day(date, now: now)
     }
 }
 

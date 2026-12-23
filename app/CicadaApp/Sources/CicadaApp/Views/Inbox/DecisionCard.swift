@@ -26,7 +26,7 @@ struct DecisionCard: View {
                     Text(Copy.Decisions.eyebrow(asker: info?.askerName ?? AgentName.cap(AgentName.unknown), hoursLeft: info?.hoursLeft))
                         .font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
                 }
-                Text(item.question ?? item.title)
+                Text(DayWords.inText(item.question ?? item.title))
                     .font(CicadaTheme.rowFont).foregroundStyle(CicadaTheme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let why = info?.why, !why.isEmpty {

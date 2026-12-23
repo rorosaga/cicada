@@ -24,11 +24,13 @@ struct AskCitation: Codable, Identifiable, Equatable {
     /// Additive (2026-12-21, ruling 116): the spans whose own words support this answer, best first. `evidence` is the
     /// claim nearest the question, so only these are quoted. Empty against an older backend and for an older answer.
     let support: [Evidence]
+    /// The day each conversation above was said, by its id (`yyyy-MM-dd`), as the answer counts it. Empty from an older backend.
+    let episodeDays: [String: String]
 
     var id: String { entityId }
 
     enum CodingKeys: String, CodingKey {
-        case entityId, entityName, filePath, snippet, sourceEpisodes, claimId, evidence, support
+        case entityId, entityName, filePath, snippet, sourceEpisodes, claimId, evidence, support, episodeDays
     }
 
     init(from decoder: Decoder) throws {
@@ -41,10 +43,11 @@ struct AskCitation: Codable, Identifiable, Equatable {
         claimId = try c.decodeIfPresent(String.self, forKey: .claimId)
         evidence = try c.decodeIfPresent([Evidence].self, forKey: .evidence) ?? []
         support = try c.decodeIfPresent([Evidence].self, forKey: .support) ?? []
+        episodeDays = try c.decodeIfPresent([String: String].self, forKey: .episodeDays) ?? [:]
     }
 
     init(entityId: String, entityName: String, filePath: String, snippet: String, sourceEpisodes: [String] = [],
-         claimId: String? = nil, evidence: [Evidence] = [], support: [Evidence] = []) {
+         claimId: String? = nil, evidence: [Evidence] = [], support: [Evidence] = [], episodeDays: [String: String] = [:]) {
         self.entityId = entityId
         self.entityName = entityName
         self.filePath = filePath
@@ -53,6 +56,7 @@ struct AskCitation: Codable, Identifiable, Equatable {
         self.claimId = claimId
         self.evidence = evidence
         self.support = support
+        self.episodeDays = episodeDays
     }
 }
 
@@ -88,6 +92,24 @@ struct AskConversation: Codable, Identifiable, Equatable {
     }
 }
 
+/// The open question that belongs under an answer (ruling 120): the backend chose it with the check agents use, and the
+/// app never picks one. `gaps`: the answer's own lines that say the same thing, left out while the question shows.
+struct AskOpenQuestion: Codable, Equatable {
+    let id: String
+    var gaps: [String] = []
+
+    init(id: String, gaps: [String] = []) {
+        self.id = id
+        self.gaps = gaps
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        gaps = try c.decodeIfPresent([String].self, forKey: .gaps) ?? []
+    }
+}
+
 struct AskResponse: Codable, Equatable {
     let answer: String
     let confidence: Double
@@ -104,9 +126,11 @@ struct AskResponse: Codable, Equatable {
     /// The vendor's own reset time (unix seconds) when it gave one. Carried for a client that wants it; the sentence
     /// already says it.
     let resetsAt: Int?
+    /// Additive (2026-12-22, ruling 120). `nil` when no open question is about this, and against an older backend.
+    let question: AskOpenQuestion?
 
     enum CodingKeys: String, CodingKey {
-        case answer, confidence, citations, gaps, usedEntities, conversations, failure, resetsAt
+        case answer, confidence, citations, gaps, usedEntities, conversations, failure, resetsAt, question
     }
 
     /// The engine did not write this answer and `answer` says why and what to do (a limit, a sign-out, a timeout, no
@@ -124,10 +148,13 @@ struct AskResponse: Codable, Equatable {
             .filter { !$0.episodeId.isEmpty } ?? []
         failure = try? c.decodeIfPresent(String.self, forKey: .failure)
         resetsAt = try? c.decodeIfPresent(Int.self, forKey: .resetsAt)
+        question = try? c.decodeIfPresent(AskOpenQuestion.self, forKey: .question)
     }
 
     init(answer: String, confidence: Double, citations: [AskCitation] = [], gaps: [String] = [], usedEntities: [String] = [],
-         conversations: [AskConversation] = [], failure: String? = nil, resetsAt: Int? = nil) {
+         conversations: [AskConversation] = [], failure: String? = nil, resetsAt: Int? = nil,
+         question: AskOpenQuestion? = nil) {
+        self.question = question
         self.failure = failure
         self.resetsAt = resetsAt
         self.answer = answer
@@ -145,8 +172,19 @@ struct AskResponse: Codable, Equatable {
     // the index IS the identity. A page cited twice is one source with both
     // hits' conversations (`pageSources`).
 
-    var gapRows: [(id: Int, text: String)] {
-        gaps.enumerated().map { (id: $0.offset, text: $0.element) }
+    var gapRows: [(id: Int, text: String)] { gapRows(asking: false) }
+
+    /// The answer as it is drawn: its days said one way. The names it rests on keep theirs.
+    var spokenAnswer: String { spoken(answer) }
+
+    func spoken(_ words: String) -> String {
+        DayWords.inAnswer(words, keeping: citations.map(\.entityName) + conversations.map(\.title))
+    }
+
+    /// `asking`: the answer's question is on screen, so the lines that say the same thing are not.
+    func gapRows(asking: Bool) -> [(id: Int, text: String)] {
+        let said = asking ? Set(question?.gaps ?? []) : []
+        return gaps.enumerated().filter { !said.contains($0.element) }.map { (id: $0.offset, text: $0.element) }
     }
 
     /// One row per conversation, in the backend's order (first used first); a repeated id once.
@@ -165,6 +203,8 @@ struct AskSource: Identifiable, Equatable {
     let chips: [EvidenceChipModel]
     /// The spans that may be quoted under this answer, best first; empty shows the days alone.
     var support: [EvidenceChipModel] = []
+    /// The day each of those conversations was said (`AskCitation.episodeDays`).
+    var days: [String: String] = [:]
 }
 
 extension AskResponse {
@@ -184,7 +224,8 @@ extension AskResponse {
             var seen = Set<String>()
             let support = hits.flatMap(\.support).filter(\.isSpan).map { EvidenceChipModel(source: .stored($0)) }
             let chips = (support + hits.flatMap(\.evidenceChips)).filter { seen.insert($0.episode).inserted }
-            return AskSource(id: key, name: first.entityName, snippet: first.snippet, chips: chips, support: support)
+            return AskSource(id: key, name: first.entityName, snippet: first.snippet, chips: chips, support: support,
+                             days: hits.reduce(into: [:]) { $0.merge($1.episodeDays) { mine, _ in mine } })
         }
     }
 
@@ -212,21 +253,15 @@ enum AskConversationRow {
     /// The row's title; a conversation stored without one reads "A conversation" (the day ends the row).
     static func title(_ conversation: AskConversation) -> String {
         let trimmed = conversation.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? Copy.AskWords.untitledConversation : trimmed
+        return trimmed.isEmpty ? Copy.AskWords.untitledConversation : DayWords.inText(trimmed)
     }
 
     /// "Oct 3", with the year only when it is not this year; empty for a day that does not parse, so the row never
     /// ends with a raw string. In the reader's locale ("3 Oct" in Spain); the parameter lets a test pin one.
-    static func day(_ raw: String, now: Date = Date(), calendar: Calendar = .current,
+    static func day(_ raw: String, now: Date = DayWords.today, calendar: Calendar = .current,
                     locale: Locale = .autoupdatingCurrent) -> String {
         guard let date = parse(raw, calendar: calendar) else { return "" }
-        let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
-        let format = DateFormatter()
-        format.locale = locale
-        format.calendar = calendar
-        format.timeZone = calendar.timeZone
-        format.setLocalizedDateFormatFromTemplate(sameYear ? "MMM d" : "MMM d yyyy")
-        return format.string(from: date)
+        return DayWords.day(date, now: now, locale: locale, timeZone: calendar.timeZone)
     }
 
     /// What a click does and the episode id (DR-54: reachable in `.help`, never on the row).

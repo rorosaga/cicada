@@ -97,19 +97,19 @@ final class BackupModel {
     }
 
     /// "today 05:02", "yesterday 05:02", "12 Dec 05:02": the stamp in this Mac's own time.
-    nonisolated static func when(_ stamp: String, now: Date = Date()) -> String {
+    nonisolated static func when(_ stamp: String, now: Date = DayWords.today) -> String {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
         parser.timeZone = TimeZone(identifier: "UTC")
         parser.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         guard let date = parser.date(from: stamp) else { return stamp }
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = DayWords.time(date)
         let calendar = Calendar.current
         if calendar.isDate(date, inSameDayAs: now) { return "today \(time)" }
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) {
             return "yesterday \(time)"
         }
-        return date.formatted(.dateTime.day().month(.abbreviated)) + " " + time
+        return "\(DayWords.day(date, now: now)) \(time)"
     }
 
     /// The ISO time the backend reports, as `when` shows it.

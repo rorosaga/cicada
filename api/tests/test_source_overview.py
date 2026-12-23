@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import config, main
-from api.services import bank_index, channel_registry, feed_registry, media_ingestor, source_overview, sync_state
+from api.services import bank_index, channel_registry, episode_ids, feed_registry, media_ingestor, source_overview, sync_state
 
 UUID_A = "0f8f1c2a-4b5d-4e6f-8a9b-0c1d2e3f4a5b"
 UUID_B = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
@@ -409,7 +409,7 @@ def test_overview_etag_recipe_is_unchanged_by_the_activity_field(client, bank):
     tag = ",".join(f"{k}:{a.is_connected()}" for k, a in sorted(ADAPTERS.items()))
     expected = sync_service.etag_for(
         bank, "sources", "episodes", "entities", "photos", "siteIcons",
-        extra=(f"{source_overview.SHAPE}|telegram:False|connectors:{tag}"
+        extra=(f"{source_overview.SHAPE}|{episode_ids.zone_tag()}|telegram:False|connectors:{tag}"
                f"|feeds:{feed_registry.fetch_allowed()}"),
     )
     assert r.headers["etag"] == expected

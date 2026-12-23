@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import subprocess
+import threading
 from datetime import date, timedelta
 
 import pytest
@@ -534,3 +535,76 @@ def test_routes_relevance_undo_and_a_ledger_without_text(bank, monkeypatch):
     assert "context" in blob
     for text in ("New Corp", "2026-11-15", "fellowship-example.net", "Lisbon"):
         assert text not in blob
+
+
+# ---------------------------------------------------------------------------------------------------- a big memory
+
+
+def _many(memory, n):
+    """``n`` more pages, most of which the public test turns away (a one-word person, their own kind of thing)."""
+    ep = f"ep_{RECENT}_001"
+    for i in range(n):
+        kind, name = [("person", f"Pat{i}"), ("person", f"Ren Example{i}"), ("concept", f"Idea Example{i}"),
+                      ("company", f"Firm Example{i}")][i % 4]
+        _entity(memory, f"made-up-{i}", type=kind, name=name, source_episodes=[ep], body=f"## Summary\n{name}.\n")
+    bank_index.invalidate()
+
+
+def _count_walks(monkeypatch, memory):
+    """Every walk of ``entities/``: the thread it ran in."""
+    walks: list[int] = []
+    real = bank_index._scan_uncached
+
+    def counted(directory):
+        if directory == memory / "entities":
+            walks.append(threading.get_ident())
+        return real(directory)
+
+    monkeypatch.setattr(bank_index, "_scan_uncached", counted)
+    return walks
+
+
+def test_a_plan_lists_the_folder_once_however_many_pages_it_holds(bank, monkeypatch):
+    # 2026-12-23: a walk of the folder per page, twice or more, on the event loop. 15,000 pages held the backend past
+    # the watchdog's 100 s, and it restarted in the middle of Sleep's tail.
+    walks = _count_walks(monkeypatch, bank)
+    for more in (20, 80):
+        _many(bank, more)
+        walks.clear()
+        todo = asyncio.run(web_context.plan(bank, cap=100, today=TODAY, memo=web_context.load_memo(bank),
+                                            get=FakeWikidata()))
+        assert len(todo) > more // 4 and len(walks) == 1, f"{len(walks)} walks for {more} more pages"
+
+
+def test_the_step_never_walks_the_folder_on_the_event_loop(bank, monkeypatch):
+    _many(bank, 40)
+    # A public figure held in the memo is checked again before anything else: that pass lists the folder once too.
+    web_context.save_memo(bank, {"pages": {}, "undone": {}, "wd": {
+        f"made-up-{i}": {"v": "encyclopedia_match", "item": f"Q{i + 1}", "at": TODAY.isoformat()} for i in range(1, 40, 4)}})
+    walks = _count_walks(monkeypatch, bank)
+
+    async def go():
+        await web_context.run_tail(bank, _settings(per_run=3), user_triggered=True, engine=ENGINE, get=FakeWikidata(),
+                                   llm_fn=_engine_fn({}, []))
+        return threading.get_ident()
+
+    loop = asyncio.run(go())
+    assert walks and loop not in walks
+    assert len(walks) <= 4, f"{len(walks)} walks"   # the re-check, the bank's facts, the plan: never one a page
+
+
+def test_a_plan_asks_wikidata_in_order_and_stops_at_its_budget(bank):
+    """The pages decided in a thread and the ones asked about are one queue: same order, same budget, same answers."""
+    _many(bank, 8)
+    memo, wd = {"pages": {}, "wd": {}, "undone": {}}, FakeWikidata()
+    facts = web_settle.bank_facts(bank)
+    todo = asyncio.run(web_context.plan(bank, cap=100, today=TODAY, memo=memo, get=wd, facts=facts, wikidata_budget=2))
+    # The two pages first in line that only Wikidata can decide; the next one waits for another run.
+    assert wd.sent == ["Grace Example", "Erin Example"] and set(memo["wd"]) == {"grace-example", "erin-example"}
+    assert [t.page.entity_id for t in todo] == [
+        "grace-example", "example-fellowship", "acme-cloud", "made-up-3", "made-up-7"]
+    # A full plan stops there: nobody after it is asked about.
+    wd = FakeWikidata()
+    todo = asyncio.run(web_context.plan(bank, cap=1, today=TODAY, memo={"pages": {}, "wd": {}, "undone": {}}, get=wd,
+                                        facts=facts))
+    assert [t.page.entity_id for t in todo] == ["grace-example"] and wd.sent == ["Grace Example"]

@@ -238,10 +238,8 @@ final class MenuBarManager: NSObject {
     /// Tags the traces lines so a menu open can swap them without a rebuild.
     static let traceTag = 9_102
     /// The menu redesign (owner 2026-11-30): the mood line opens the Sleep page, *Search…* the app's find palette,
-    /// *Questions waiting* Home, where the questions live.
     @ObservationIgnored var onOpenSleepPage: (() -> Void)?
     @ObservationIgnored var onSearch: (() -> Void)?
-    @ObservationIgnored var onOpenQuestions: (() -> Void)?
     /// G243, *Keep this Mac awake* (always_on): its item and submenu, built by Caffeinate's own code, which sets each
     /// item's target and action. Read when the menu is built and again as it opens, so a "3 h 12 m left" is fresh;
     /// inserted after the status block, between separators.
@@ -519,10 +517,6 @@ final class MenuBarManager: NSObject {
         if onShowBookmarks != nil {
             moreMenu.addItem(actionItem(Copy.Bookmarks.menuItem, #selector(showBookmarksAction), key: "b"))
         }
-        let inboxTotal = currentSnapshot?.inbox.total ?? 0
-        let questions = actionItem(Copy.MenuBar.questionsItem(inboxTotal), #selector(openQuestionsAction), key: "")
-        questions.isEnabled = inboxTotal > 0 && onOpenQuestions != nil
-        moreMenu.addItem(questions)
         if onPreviewSaveWhy != nil, SaveWhyPreview.isAvailable() {
             moreMenu.addItem(NSMenuItem.separator())
             for browser in SaveWhyPreview.browsers {
@@ -684,7 +678,7 @@ final class MenuBarManager: NSObject {
 
     /// "Slept 2 hours ago · next Tomorrow, 3:00 AM": the day in the app's one day grammar (`RelativeDay`, DR-58) and
     /// the time in the viewer's own clock style.
-    nonisolated static func sleepTimesLine(last: String?, next date: Date?, now: Date = Date(),
+    nonisolated static func sleepTimesLine(last: String?, next date: Date?, now: Date = DayWords.today,
                                            calendar: Calendar = .autoupdatingCurrent,
                                            locale: Locale = .autoupdatingCurrent) -> String {
         guard let date else { return Copy.MenuBar.sleepTimes(last: last, nextDay: nil, nextTime: nil) }
@@ -709,9 +703,6 @@ final class MenuBarManager: NSObject {
         onSearch?()
     }
 
-    @objc private func openQuestionsAction() {
-        onOpenQuestions?()
-    }
 
     @objc private func runSleepAction() {
         guard let onRunSleep else { return }

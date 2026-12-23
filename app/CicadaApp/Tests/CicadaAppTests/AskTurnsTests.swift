@@ -19,7 +19,7 @@ final class AskTurnsTests: XCTestCase {
 
     func testAQuestionStandsAtOnceAndItsAnswerLandsUnderIt() async {
         let asked = Asked()
-        let vm = AskViewModel(store: store(), send: { asked.queries.append($0); return AskResponse(answer: "Yes.", confidence: 0.7) })
+        let vm = AskViewModel(store: store(), send: { query, _ in asked.queries.append(query); return AskResponse(answer: "Yes.", confidence: 0.7) })
         vm.question = "  First?  "
         await vm.ask()
         vm.question = "Second?"
@@ -35,8 +35,8 @@ final class AskTurnsTests: XCTestCase {
 
     func testAFailedQuestionStaysWithItsReasonAndCanBeAskedAgain() async {
         let asked = Asked()
-        let vm = AskViewModel(store: store(), send: {
-            asked.queries.append($0)
+        let vm = AskViewModel(store: store(), send: { query, _ in
+            asked.queries.append(query)
             if asked.queries.count == 1 { throw URLError(.timedOut) }
             return AskResponse(answer: "Here.", confidence: 0.9)
         })
@@ -62,7 +62,7 @@ final class AskTurnsTests: XCTestCase {
     func testAnotherMemorysTurnsNeverShowAndALateAnswerIsNotKeptThere() async {
         let store = store()
         store.bank = "alpha"
-        let vm = AskViewModel(store: store, send: { _ in
+        let vm = AskViewModel(store: store, send: { _, _ in
             await MainActor.run { store.bank = "beta" }
             return AskResponse(answer: "From alpha.", confidence: 0.9)
         })
@@ -105,12 +105,14 @@ final class AskTurnsTests: XCTestCase {
     /// The rows say "7 Nov", so the answer over them says the day in words too.
     func testAnAnswersDaysReadInWords() throws {
         let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-22T12:00:00Z"))
-        func read(_ text: String, _ region: String = "GB") -> String { AskDays.inWords(text, now: now, region: region) }
+        func read(_ text: String, _ region: String = "GB") -> String {
+            DayWords.inText(text, now: now, locale: Locale(identifier: "en_\(region)"))
+        }
         XCTAssertEqual(read("The arm was assembled on 2026-11-07, and the demo is due (2027-01-02)."),
-                       "The arm was assembled on 7 November, and the demo is due (2 January 2027).")
-        XCTAssertEqual(read("The arm was assembled on **2026-11-07**.", "US"), "The arm was assembled on **November 7**.")
+                       "The arm was assembled on November 7th, and the demo is due (January 2nd, 2027).")
+        XCTAssertEqual(read("The arm was assembled on **2026-11-07**.", "US"), "The arm was assembled on **November 7th**.")
         XCTAssertEqual(read("The arm was tested from 2026-11-07 to 2026-11-09."),
-                       "The arm was tested from 7 November to 9 November.")
+                       "The arm was tested from November 7th to November 9th.")
         XCTAssertEqual(read("El brazo quedó montado el 2026-11-07 y la cámara se movió después.", "ES"),
                        "El brazo quedó montado el 7 de noviembre y la cámara se movió después.")
         for kept in ["The plan says \u{201C}assembled by 2026-11-09\u{201D}.", "See https://example.com/2026-11-07 for it.",
@@ -185,7 +187,7 @@ final class AskTurnsTests: XCTestCase {
 
     /// The field goes to the foot of the page for a conversation and stays the same view (a layout, never an `if`).
     func testOnlyHomesAskWithATurnIsAConversation() async {
-        let vm = AskViewModel(store: store(), send: { _ in AskResponse(answer: "A", confidence: 1) })
+        let vm = AskViewModel(store: store(), send: { _, _ in AskResponse(answer: "A", confidence: 1) })
         let model = FindPaletteModel(store: store(), ask: vm, keepsRecents: false)
         model.setMode(.ask)
         XCTAssertFalse(FindPanelBody.isConversation(placement: .page, model: model))

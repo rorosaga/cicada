@@ -138,6 +138,9 @@ class Read:
     rowed: list[bool] = field(default_factory=list)
     sources: list[frozenset] = field(default_factory=list)     # per bullet: the conversations its rows name
     pinned: frozenset[str] = frozenset()
+    #: The lines this run added (`plan_page`'s ``only``): each may go into a line with no source rows, as a new fact always
+    #: could before it was written (`fact_fold.apply`).
+    fresh: frozenset[str] = frozenset()
     own: list[str] = field(default_factory=list)
     kf_hash: str = ""
 
@@ -239,6 +242,15 @@ def _resembles(text: str, others, canon: Callable[[str], str] = lambda t: t) -> 
     return any(fact_fold._overlap(mine, canon(o)) >= MIN_OVERLAP for o in others)
 
 
+def _foldable(text: str, others, replay: "_Replay") -> bool:
+    """Code would let ``text`` go into one of ``others``, or one of them into it: no other pair can fold, whatever a judge
+    answers. Looked for among the most alike, as many as an ask shows."""
+    mine = replay.canon(text)
+    alike = sorted(((fact_fold._overlap(mine, replay.canon(o)), at, o) for at, o in enumerate(others)), reverse=True)
+    return any(_admit(replay.ctx, o, text) or (not replay.pinned(o) and _admit(replay.ctx, text, o))
+               for score, _, o in alike[:fact_fold.PER_NEW] if score > 0)
+
+
 # --------------------------------------------------------------------------- the plan
 
 
@@ -280,6 +292,9 @@ class _Replay:
         """G118's rows prove Sleep wrote this line: only such a line may hold another."""
         return text in self.src
 
+    def holdable(self, holder: str, lines) -> bool:
+        return self.sourced(holder) or all(x in self.read.fresh for x in lines)
+
     def canon(self, text: str) -> str:
         people = self.ctx.people
         if not people:
@@ -293,7 +308,7 @@ class _Replay:
         and everything the line already holds."""
         if drop == holder or drop not in self.alive or holder not in self.alive or self.pinned(drop):
             return False
-        if not self.sourced(holder):
+        if not self.holdable(holder, [drop, *self.holds.get(drop, [])]):
             self.refused.append({"drop": drop, "by": holder, "stage": "the kept line has no source record"})
             return False
         carried = [drop, *self.holds.get(drop, [])]
@@ -362,11 +377,22 @@ def census(read: Read, *, chunk: int = CHUNK, page_cap: int = MAX_CALLS_PAGE, pa
 
 def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, judge: Callable[[str], dict], meter: Meter,
               *, chunk: int = CHUNK, max_calls: int = MAX_CALLS_PAGE, run_calls_left: int | None = None,
-              passes: int = PASSES) -> dict:
-    """One page's folds, by replaying its Key Facts (see the module). The row :func:`apply` reads."""
+              passes: int = PASSES, only: frozenset[str] | None = None) -> dict:
+    """One page's folds, by replaying its Key Facts (see the module). The row :func:`apply` reads.
+
+    ``only`` (Sleep's finishing pass, `run_finish`): the bullets a run added. The rest of the page stands as it is and
+    only these are asked about, each when code would let it fold with some line at all (:func:`_foldable`): the guard
+    refuses any other pair whatever the judge says, so asking about it buys nothing. ``unasked`` names the ones a failed
+    call or the cap left."""
     ctx = context(read, names, owner)
     replay = _Replay(read, ctx)
-    _rule_step(replay)
+    if only is None:
+        _rule_step(replay)
+    else:
+        read.fresh = frozenset(only)
+        for text in read.bullets:
+            replay.add(text)
+    unasked: list[str] = []
     start = meter.total
     status = "done"
     pending: list[str] = []
@@ -403,8 +429,9 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
             meter.failed = 0
         except Exception as exc:  # noqa: BLE001 - a failed call decides nothing; three in a row stop the run
             meter.failed += 1
+            unasked.extend(batch)
             logger.info(f"fact fold heal: a call failed ({type(exc).__name__})")
-            if meter.failed >= 3:
+            if meter.failed >= 3 and only is None:
                 raise EngineDown(type(exc).__name__) from exc
             for text in batch:
                 replay.add(text)
@@ -420,13 +447,14 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
 
     for sweep in range(passes):
         order = list(replay.alive)
-        first = order[:1]
+        first = order[:1] if only is None else [t for t in order if t not in only]
         replay.alive = dict.fromkeys([*first, *[t for t in order if replay.pinned(t) and t not in first]])
-        rest = [t for t in order[1:] if not replay.pinned(t)]
+        rest = [t for t in order if t not in replay.alive]
         before = len(replay.folds)
         reached = 0
         for reached, text in enumerate(rest, 1):
-            if _resembles(text, [*replay.alive, *pending], replay.canon):
+            others = [*replay.alive, *pending]
+            if _resembles(text, others, replay.canon) if only is None else _foldable(text, others, replay):
                 pending.append(text)
                 if len(pending) >= chunk and not flush():
                     status = "capped"
@@ -436,6 +464,7 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
         if status == "done" and not flush():
             status = "capped"
         if status == "capped":
+            unasked += [*pending, *rest[reached:]]
             for text in [*pending, *rest[reached:]]:   # what was not reached keeps its place
                 replay.add(text)
             pending.clear()
@@ -450,7 +479,7 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
             "calls": {"ask": asks, "total": meter.total - start},
             "rowless_kept": sum(1 for b, ok in zip(read.bullets, read.rowed) if not ok and b in survivors),
             "unsourced_dropped": sum(1 for f in folds if f["unsourced"]), "folds": folds,
-            "refused": replay.refused[:50], "strike": False}
+            "refused": replay.refused[:50], "strike": False, **({} if only is None else {"unasked": unasked})}
 
 
 def _holders(pairs, ask: fact_fold.Ask, replay: "_Replay"):
@@ -459,7 +488,7 @@ def _holders(pairs, ask: fact_fold.Ask, replay: "_Replay"):
     that direction), and left out when it cannot."""
     out = []
     for drop, keep in pairs:
-        if replay.sourced(keep.text):
+        if replay.holdable(keep.text, [drop.text, *replay.holds.get(drop.text, [])]):
             out.append((drop, keep))
         elif (replay.sourced(drop.text) and fact_fold._droppable(keep, ask) and not replay.pinned(keep.text)
               and fact_fold._admits(drop, keep, ask)):

@@ -440,10 +440,11 @@ def _keep_across_restarts() -> None:
     of a cold inbox build). Kept in `header_snapshot`, only while this module and the finders are the code that made it."""
     import sys
 
-    from api.services import header_snapshot, sensitive_flags, sensitive_text
+    from api.services import header_snapshot, sensitive_flags, sensitive_text, typed_login
 
     header_snapshot.keep("source_spans.held", _held_of, _seed_held,
-                         header_snapshot.code_mark(sys.modules[__name__], sensitive_text, sensitive_flags, evidence))
+                         header_snapshot.code_mark(sys.modules[__name__], sensitive_text, sensitive_flags, typed_login,
+                                                   evidence))
 
 
 _keep_across_restarts()

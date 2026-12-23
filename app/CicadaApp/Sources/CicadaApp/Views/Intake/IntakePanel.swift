@@ -242,7 +242,7 @@ struct IntakePanel: View {
                         HStack {
                             Text(t.title).font(CicadaTheme.bodyFont).lineLimit(1)
                             Spacer()
-                            if let date = t.date { Text(date).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary) }
+                            if let day = DayWords.day(iso: t.date) { Text(day).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textTertiary) }
                         }
                     }
                 }

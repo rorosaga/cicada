@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import subprocess
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -13,12 +14,23 @@ from api.services import telemetry as tm
 TODAY = date(2026, 8, 28)
 
 
+@pytest.fixture
+def zone(monkeypatch):
+    def set_zone(name):
+        monkeypatch.setenv("TZ", name)
+        time.tzset()
+    yield set_zone
+    monkeypatch.undo()
+    time.tzset()
+
+
 def _git(repo: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True).stdout
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, zone):
+    zone("UTC")   # the stamps below are UTC, and every day here is the person's own
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     monkeypatch.setenv("CICADA_TELEMETRY", "on")
     repo = tmp_path / "memory"
@@ -64,7 +76,8 @@ def test_memory_write_days_counts_attributed_commits_only(env):
     assert days == {"2026-08-27": 2}
 
 
-def test_memory_write_days_buckets_by_utc_not_author_offset(tmp_path, monkeypatch):
+def test_memory_write_days_buckets_by_the_persons_day_not_the_authors_offset(tmp_path, monkeypatch, zone):
+    zone("UTC")
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
     repo = tmp_path / "memory"
     (repo / "entities").mkdir(parents=True)
@@ -76,8 +89,11 @@ def test_memory_write_days_buckets_by_utc_not_author_offset(tmp_path, monkeypatc
     _git(repo, "add", "-A")
     subprocess.run(["git", "commit", "-q", "-m", msg], cwd=repo, check=True,
                    env={**__import__("os").environ, "GIT_AUTHOR_DATE": day, "GIT_COMMITTER_DATE": day})
-    days = asyncio.run(cs.memory_write_days(repo))
-    assert days == {"2026-08-28": 1}
+    assert asyncio.run(cs.memory_write_days(repo)) == {"2026-08-28": 1}
+    zone("America/Caracas")   # 02:30 there on the 28th; the kept walk is not reused across zones
+    assert asyncio.run(cs.memory_write_days(repo)) == {"2026-08-28": 1}
+    zone("Pacific/Honolulu")
+    assert asyncio.run(cs.memory_write_days(repo)) == {"2026-08-27": 1}
 
 
 def test_streaks():

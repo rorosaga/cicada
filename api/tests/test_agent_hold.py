@@ -306,3 +306,44 @@ def test_every_door_to_an_agent_is_named_and_goes_through_the_hold():
 def test_the_door_check_sees_a_new_door():
     assert _body_callers("def new(c):\n    return mcp_tools.recall(c, 'x')") == {"mcp_tools.recall"}
     assert _body_callers("reply = local_tools.continue_text(p)") == {"local_tools.continue_text"}
+
+
+def test_a_typed_login_is_gone_at_capture_or_held_until_sleep_reads_it(bank):
+    """Capture's check (`typed_login`, permanent, a login handed over) and this one, together: what the first leaves in,
+    the second holds. Only what the finder is unsure of shows: that is read and reported (ruling 60)."""
+    from api.services import episode_scrub, sensitive_text
+    from api.tests.fixtures.typed_password_corpus import DEV_TRUE, HELD_TRUE
+
+    taken, held, shown = 0, 0, []
+    path = bank / "episodes" / "ep_2026-11-21_001.md"
+    for line, value in DEV_TRUE + HELD_TRUE:
+        (said, echo), _ = episode_scrub.scrub_turns([line, f"Signed in with {value}."])
+        body = f"user: {said}\n\nassistant: {echo}"
+        if not sensitive_text.holds(body, value):
+            taken += 1
+            continue
+        _episode(bank, path.stem, body)
+        bank_index.invalidate()
+        parsed = markdown_parser.parse(path)
+        fm, stored = parsed.frontmatter, parsed.body
+        sure = any(h.sure and value in stored[h.start:h.end] for h in sensitive_text.find_in_episode(fm, stored))
+        if sensitive_text.holds(str(hold.for_agent(body, bank)), value):
+            shown.append((line, sure))
+        else:
+            held += 1
+    assert [line for line, sure in shown if sure] == []
+    assert taken >= 68 and held >= 13 and len(shown) <= 7, (taken, held, shown)
+
+
+@pytest.mark.parametrize("module", ["sensitive_hold", "source_spans"])
+def test_what_is_kept_across_a_restart_goes_when_typed_login_changes(monkeypatch, module):
+    """It finds values too, so entries made before it changed would hide one it finds now."""
+    import importlib
+
+    from api.services import header_snapshot, typed_login
+
+    seen: list = []
+    monkeypatch.setattr(header_snapshot, "code_mark", lambda *modules: seen.extend(modules) or "m")
+    monkeypatch.setattr(header_snapshot, "keep", lambda *_a: None)
+    importlib.import_module(f"api.services.{module}")._keep_across_restarts()
+    assert typed_login in seen

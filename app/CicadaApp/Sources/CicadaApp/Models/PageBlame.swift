@@ -174,7 +174,7 @@ enum PageBlameWords {
     /// "12 lines · 14 Oct" — how much and when last (DR-58: the day as stored, formatted when read).
     static func detail(_ c: PageBlameContributor, locale: Locale = .autoupdatingCurrent) -> String {
         var parts = [Copy.PageEdits.lines(c.lines)]
-        if let day = EntityDates.shortDay(c.lastDate, locale: locale) { parts.append(day) }
+        if let day = EntityDates.day(c.lastDate, locale: locale) { parts.append(day) }
         return parts.joined(separator: " · ")
     }
 
