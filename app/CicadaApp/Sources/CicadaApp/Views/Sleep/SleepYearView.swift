@@ -221,7 +221,7 @@ struct SleepYearDay<Cards: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             HStack(spacing: CicadaTheme.spacingXS) {
-                Text(RelativeDay.full(day)).font(CicadaTheme.displayFont(size: 20)).tracking(CicadaTheme.displayTracking(size: 20))
+                Text(RelativeDay.heading(day, today: today)).font(CicadaTheme.displayFont(size: 20)).tracking(CicadaTheme.displayTracking(size: 20))
                     .foregroundStyle(CicadaTheme.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: CicadaTheme.spacingSM)
@@ -295,6 +295,7 @@ struct SleepYearDay<Cards: View>: View {
     private func slept(_ read: SleepDay) -> some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
             heading(Copy.SleepYear.sleep, Copy.SleepYear.cost(read.cost, slept: !read.history.isEmpty))
+                .help(Copy.SleepYear.costHelp(read.history))
             if !read.history.isEmpty {
                 cards(read.history)
             } else if !read.known {

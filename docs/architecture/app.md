@@ -445,12 +445,10 @@ in the app") for those two surfaces only: no cost tiles, no `$`/token columns an
 the `/consumption/*` endpoints are unchanged, except that a cost bucket no call priced is `null` (unknown), never
 `0.0` (2026-10-16). Every figure states its basis in words ("charged", "at list price", a
 plan window's share) and a plan's before → after carries the honest limit that it covers all use of the plan
-(`CycleUsageText`, `UsageFormat.currency`). Past reads' Last cycle describes the latest *finished* cycle from one history
-record the backend finds, `/sleep/status`'s `lastFinishedCycle` (`LastCycleFigures.resolve`, 2026-10-16): a drain is
-one cycle — its run's reading time, the engine its commits name, and the whole run's cost — and a run still reading or
-paused is skipped; a plan run's line is its window and no price
-(`CycleUsageText.lastCycleLine`); past nights' rows keep each batch's own figures. **A plan run leads with how much of
-the plan it used, not dollars (owner 2026-10-16):** a row, Last cycle and the engine menu's last line ("Last run: under
+(`CycleUsageText`). A price is written by `UsageFormat.currency` alone (`MoneyLintTests`): "$0.99" in English whatever
+the region, as a day is. Past sleeps' *Last cycle* is news alone, over the year: a failure, a stop, a pause, a
+warning. What the last Sleep cost left it on 2026-12-22 (ruling 122): its day and its card say it. Past nights' rows keep each batch's own figures. **A plan run leads with how much of
+the plan it used, not dollars (owner 2026-10-16):** a row and the engine menu's last line ("Last run: under
 1% of your weekly limit · reading unchanged") say the backend's `planShare` with its basis in words — measured (only
 when the reading moved), reading unchanged (an "under 1%"), or estimated, never an estimate presented as a reading and never "0%" (`CycleUsageText.shareLine`/`shareFigure`); the help states
 each basis in full and the list-price equivalent, "Would have cost about $0.49 on an API key". An opened plan run (Past

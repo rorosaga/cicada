@@ -685,12 +685,11 @@ final class SleepV5DetailsTests: XCTestCase {
     func test_theRunsRowsReplaceThePreV5DrainRows() throws {
         let status = try V5Fixture.paused("plan_window")
         let legacy = LastCycleRow.rows(pageError: nil, cancelled: false, capped: false, indexWarning: nil,
-                                       status: status, usageLine: "cost", drain: status.drain)
+                                       status: status, drain: status.drain)
         let run = LastCycleRow.runRows(drain: status.drain, paused: status.paused, run: nil, detail: nil,
                                        parkedCount: 0, runBilling: nil, reserveValue: nil)
         let merged = LastCycleRow.merged(legacy: legacy, run: run)
         XCTAssertEqual(Set(merged.map(\.id)).count, merged.count, "one row per fact — unique ids")
-        XCTAssertEqual(merged.last?.kind, .usage, "the cost stays, last")
         XCTAssertEqual(LastCycleRow.merged(legacy: legacy, run: []), legacy, "an older backend keeps its rows")
     }
 

@@ -1293,7 +1293,7 @@ struct SleepView: View {
 
 /// 2026-10-16 — the Sleep page's refetch when the Store's newest Sleep time moves. A drain moves it every batch, so
 /// while a run reads the page refetches at most once per `interval`; with no run reading (a visit, or the run ending
-/// as Sleep's state flips) it always refetches. Pure, so `LastCycleFiguresTests` holds it.
+/// as Sleep's state flips) it always refetches. Pure, so `SleepPageRefreshTests` holds it.
 enum SleepPageRefresh {
     static let interval: TimeInterval = 30
 

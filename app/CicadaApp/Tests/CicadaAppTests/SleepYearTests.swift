@@ -72,6 +72,11 @@ final class SleepYearTests: XCTestCase {
         XCTAssertEqual(said("2026-12-22"), "December 22nd: nothing came in, Sleep has not run yet")
     }
 
+    func testAnOpenedDaySaysItsYearOnlyWhenItIsAnother() {
+        XCTAssertEqual(RelativeDay.heading(ISODay(year: 2026, month: 12, day: 8), today: today, locale: locale), "Tuesday, December 8th")
+        XCTAssertEqual(RelativeDay.heading(ISODay(year: 2025, month: 12, day: 23), today: today, locale: locale), "Tuesday, December 23rd, 2025")
+    }
+
     func testTheCostIsWhatWasChargedAndAPlanHasNoPrice() {
         func cost(_ c: SleepDay.Cost?, slept: Bool = true) -> String? { Copy.SleepYear.cost(c, slept: slept, locale: locale) }
         XCTAssertEqual(cost(.init(chargedUsd: 4.36)), "$4.36")

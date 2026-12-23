@@ -41,6 +41,14 @@ extension Copy {
             return "\(day): " + [came, ran].compactMap { $0 }.joined(separator: ", ")
         }
 
+        /// Each Sleep's own line, for the pointer: how much of the plan it used (owner 2026-10-16), or its charge.
+        static func costHelp(_ history: [SleepHistoryEntry], locale: Locale = .autoupdatingCurrent) -> String {
+            RunCardModel.cards(history).compactMap { card in
+                card.usage.flatMap { CycleUsageText.summaryLine(kind: "sleep", summary: $0, locale: locale) }
+                    .map { "\(card.timeText(locale: locale)): \($0)" }
+            }.joined(separator: "\n")
+        }
+
         /// What Sleep cost that day. A plan has no price per call, so none is said.
         static func cost(_ cost: SleepDay.Cost?, slept: Bool, locale: Locale = .autoupdatingCurrent) -> String? {
             guard let cost else { return slept ? "Cost not recorded" : nil }

@@ -160,15 +160,14 @@ struct QueueItemRow: View {
 extension LastCycleRow {
     /// The legacy rows and the run's rows, together: when the run has rows of its own (a v5 backend), the pre-v5
     /// drain, plan-pause and cancel rows say the same thing in older words and step aside, so a fact is said once
-    /// (and `ForEach`'s ids stay unique). A failure, a warning, the cap and the cost always stay.
+    /// (and `ForEach`'s ids stay unique). A failure, a warning and the cap always stay.
     static func merged(legacy: [LastCycleRow], run: [LastCycleRow]) -> [LastCycleRow] {
         guard !run.isEmpty else { return legacy }
         let replaced: Set<Kind> = [.drain, .paused, .cancelled]
         let runKinds = Set(run.map(\.kind))
         let kept = legacy.filter { !replaced.contains($0.kind) && !runKinds.contains($0.kind) }
-        // The run's rows lead (they are the news), the kept rows follow in their own order, the cost last.
-        let usage = kept.filter { $0.kind == .usage }
-        return kept.filter { $0.kind == .failed } + run + kept.filter { $0.kind != .failed && $0.kind != .usage } + usage
+        // The run's rows lead (they are the news), the kept rows follow in their own order.
+        return kept.filter { $0.kind == .failed } + run + kept.filter { $0.kind != .failed }
     }
 }
 

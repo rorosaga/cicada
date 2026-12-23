@@ -62,21 +62,6 @@ enum CycleUsageText {
         }
     }
 
-    /// Past reads' "What it cost" for the latest finished cycle (a drain's whole run). A plan run leads with its
-    /// share of the plan (`shareLine`, owner 2026-10-16), else its window's before → after, and no price; a real
-    /// charge in the same run (a run continued on another engine) still shows.
-    static func lastCycleLine(_ summary: CycleUsageSummary?, locale: Locale = .autoupdatingCurrent) -> String? {
-        guard let s = summary else { return nil }
-        if isPlan(s), s.basis == nil {
-            // A plan run that called nothing used nothing to word: its plan, and a window if one was read.
-            return [Copy.SleepUsage.source(connection: s.connection, engine: s.engine),
-                    s.plan.map { windowShift(window: $0.window, before: $0.before, after: $0.after) + " · "
-                        + Copy.SleepUsage.planCoversAll }]
-                .compactMap { $0 }.joined(separator: " · ")
-        }
-        return summaryLine(kind: "sleep", summary: s, locale: locale)
-    }
-
     /// The run spent a plan, not money: a plan connection or engine, or a plan window it moved.
     static func isPlan(_ s: CycleUsageSummary) -> Bool {
         ["claude-plan", "chatgpt-plan"].contains(s.connection ?? "") || ["claude-cli", "codex-cli"].contains(s.engine ?? "")

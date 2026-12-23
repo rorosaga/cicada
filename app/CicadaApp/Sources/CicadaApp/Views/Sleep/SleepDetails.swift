@@ -5,8 +5,8 @@ import CicadaUI
 /// four inputs are exactly the four banners' own conditions, so the section
 /// can never render as an empty header.
 func lastCycleSectionIsVisible(pageError: String?, cancelled: Bool, capped: Bool, indexWarning: String?,
-                               usageLine: String? = nil, drain: SleepDrainInfo? = nil) -> Bool {
-    pageError != nil || cancelled || capped || !(indexWarning ?? "").isEmpty || usageLine != nil
+                               drain: SleepDrainInfo? = nil) -> Bool {
+    pageError != nil || cancelled || capped || !(indexWarning ?? "").isEmpty
         || LastCycleRow.drainHasNews(drain)
 }
 
@@ -116,19 +116,12 @@ struct SleepPastReads: View {
         LastCycleRow.canRetryParked(isRunning: page.isRunning, isPaused: runPaused || page.paused != nil)
     }
 
-    /// The latest finished cycle's three figures — time, engine, cost — from one history record.
-    private var lastFigures: LastCycleFigures? { LastCycleFigures.resolve(status: status, history: history) }
-
-    /// The latest finished cycle's one-line cost, only when one was recorded — "not recorded" belongs to Past
-    /// nights, where every row can say it, and never opens this section by itself.
-    private var lastCycleUsage: String? {
-        CycleUsageText.lastCycleLine(lastFigures?.usage)
-    }
-
     var body: some View {
         // R-HS15 — 28 pt between sections, the D-Sleep mock's gap: sections are labels over rows, so the space
         // between them is what separates them (DR-37).
         VStack(alignment: .leading, spacing: CicadaTheme.spacingCard) {
+            // News alone (a failure, a stop, a pause): what a Sleep cost is on its day and its card (ruling 122).
+            lastCycle
             // The year is the whole memory's, not a machine's: it waits out a machine filter.
             let shown = machineId == nil ? year : nil
             Group {
@@ -136,9 +129,10 @@ struct SleepPastReads: View {
                 if let shown, let day = shown.picked {
                     SleepYearDay(model: shown, day: day, width: width) { cards($0) }
                 } else {
-                    lastCycle
-                    if machineId == nil { BringInHistoryRows() }
-                    cards(history)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if machineId == nil { BringInHistoryRows() }
+                        cards(history)
+                    }
                 }
             }
             .id(DetailsSection.pastNights.anchorID)
@@ -154,12 +148,10 @@ struct SleepPastReads: View {
     private var lastCycle: some View {
         if lastCycleSectionIsVisible(pageError: pageError, cancelled: page.cancelled,
                                      capped: page.capped, indexWarning: page.indexWarning,
-                                     usageLine: lastCycleUsage, drain: page.drain) || !runRows.isEmpty {
+                                     drain: page.drain) || !runRows.isEmpty {
             LastCycleSection(pageError: pageError, status: status, cancelled: page.cancelled,
                              capped: page.capped, indexWarning: page.indexWarning, drain: page.drain,
-                             planPauseLapsed: page.planPauseLapsed, usageLine: lastCycleUsage,
-                             usageIsOneBatch: lastFigures?.isOneBatch ?? false,
-                             usageHelp: CycleUsageText.summaryHelp(lastFigures?.usage),
+                             planPauseLapsed: page.planPauseLapsed,
                              runRows: runRows, onRetryParked: canRetry ? { onRetryParked(nil) } : nil)
                 .id(DetailsSection.lastCycle.anchorID)
         }
@@ -206,38 +198,13 @@ struct SleepDetailsSection<Content: View>: View {
     }
 }
 
-/// Past reads' three "last cycle" figures — how long it took, its engine, what it cost — read from ONE record (live
-/// report, 2026-10-16: after a scheduled drain and then a plan drain, Details still showed one batch's charge and
-/// time and a dash for the engine). The backend finds the newest FINISHED cycle (`status.lastFinishedCycle`): a drain
-/// is one cycle — its run's reading time, the engine its commits name, the whole run's cost — and a run still reading
-/// or paused is skipped however many history rows it fills. An older backend that does not send the field falls back
-/// to the newest history row's own figures, titled as one batch when that row is a run's batch.
-struct LastCycleFigures: Equatable {
-    var durationMs: Int?
-    var engine: String?
-    var usage: CycleUsageSummary?
-    var isOneBatch = false
-
-    /// `nil` = no finished cycle to show (the backend said so, or, from an older backend, history has no cycle).
-    static func resolve(status: SleepStatusResponse?, history: [SleepHistoryEntry]) -> LastCycleFigures? {
-        if let status, status.reportsLastFinishedCycle {
-            guard let c = status.lastFinishedCycle else { return nil }
-            return LastCycleFigures(durationMs: c.durationMs, engine: c.engine ?? c.usageSummary?.engine,
-                                    usage: c.usageSummary)
-        }
-        guard let entry = history.first(where: { $0.kind == "sleep" }) else { return nil }
-        return LastCycleFigures(durationMs: entry.durationMs, engine: entry.engine ?? entry.usageSummary?.engine,
-                                usage: entry.usageSummary, isOneBatch: entry.drainId != nil || (entry.batches ?? 0) > 1)
-    }
-}
-
 /// One line of Past reads › Last cycle (R-HS15): what happened, in the words the banners said, and a
 /// glyph that says whether it needs the person — a failure or a warning in `warning`, a cancel or a
 /// cap in `textTertiary`. The filled banners (`danger`/`accent`/`warning` at 10–12 %) retired: DR-7
 /// keeps `danger` for destructive actions, and a row never sits on a tint.
 struct LastCycleRow: Equatable, Identifiable {
     enum Kind: String, Equatable {
-        case failed, cancelled, capped, warning, usage, drain, paused
+        case failed, cancelled, capped, warning, drain, paused
         // Sleep page v5 (A7).
         case run, scheduled, owner, reserve, pages, questions, parked
     }
@@ -259,7 +226,6 @@ struct LastCycleRow: Equatable, Identifiable {
         case .questions: "tray"
         case .drain: "text.book.closed"
         case .capped: "tray.and.arrow.down"
-        case .usage: "gauge.with.dots.needle.33percent"
         }
     }
 
@@ -276,7 +242,7 @@ struct LastCycleRow: Equatable, Identifiable {
     }
 
     static func rows(pageError: String?, cancelled: Bool, capped: Bool, indexWarning: String?,
-                     status: SleepStatusResponse?, usageLine: String? = nil, usageIsOneBatch: Bool = false,
+                     status: SleepStatusResponse?,
                      drain: SleepDrainInfo? = nil, planPauseLapsed: Bool = false,
                      locale: Locale = .autoupdatingCurrent) -> [LastCycleRow] {
         var rows: [LastCycleRow] = []
@@ -330,13 +296,6 @@ struct LastCycleRow: Equatable, Identifiable {
         if let warning = indexWarning, !warning.isEmpty {
             rows.append(LastCycleRow(kind: .warning, title: Copy.SleepDetailsWords.warningTitle, text: warning))
         }
-        // 2026-09-28 — what the newest cycle cost, last: it is information, not news that needs you.
-        if let usageLine {
-            // A drain's figure is the whole run's (`LastCycleFigures`); only a batch whose run summary is missing is
-            // titled as one batch (ruling 12: a basis).
-            let title = usageIsOneBatch ? Copy.SleepUsage.lastBatchTitle : Copy.SleepUsage.lastCycleTitle
-            rows.append(LastCycleRow(kind: .usage, title: title, text: usageLine))
-        }
         return rows
     }
 }
@@ -359,9 +318,6 @@ struct LastCycleSection: View {
     let indexWarning: String?
     var drain: SleepDrainInfo? = nil
     var planPauseLapsed: Bool = false
-    var usageLine: String? = nil
-    var usageIsOneBatch: Bool = false
-    var usageHelp: String? = nil
     /// Sleep page v5 — the run's rows; they replace the pre-v5 drain and pause rows (`LastCycleRow.merged`).
     var runRows: [LastCycleRow] = []
     var onRetryParked: (() -> Void)? = nil
@@ -370,8 +326,7 @@ struct LastCycleSection: View {
         SleepDetailsSection(title: "Last cycle") {
             ForEach(LastCycleRow.merged(legacy: LastCycleRow.rows(pageError: pageError, cancelled: cancelled,
                                                                   capped: capped, indexWarning: indexWarning,
-                                                                  status: status, usageLine: usageLine,
-                                                                  usageIsOneBatch: usageIsOneBatch, drain: drain,
+                                                                  status: status, drain: drain,
                                                                   planPauseLapsed: planPauseLapsed),
                                         run: runRows)) { row in
                 HStack(alignment: .top, spacing: CicadaTheme.scaled(10)) {
@@ -388,7 +343,6 @@ struct LastCycleSection: View {
                             .font(CicadaTheme.bodyFont)
                             .foregroundStyle(CicadaTheme.textSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .help(row.kind == .usage ? (usageHelp ?? "") : "")
                     }
                     Spacer(minLength: 0)
                     if row.kind == .parked, let onRetryParked {
