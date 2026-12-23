@@ -390,7 +390,7 @@ struct ProjectPaint: Identifiable, Equatable {
     static func reads(_ change: ProjectChange) -> Set<String> {
         let list = "\u{0}list"
         switch change {
-        case .accept(let id, _), .dismiss(let id), .header(let id, _, _): return [list, "t:\(id)"]
+        case .accept(let id, _), .dismiss(let id), .header(let id, _, _), .finish(let id, _): return [list, "t:\(id)"]
         case .tie(let id, _, _): return ["t:\(id)", "w:\(id)"]
         case .withdrawInfluence(let id, _, _, _, _), .tiePage(let id, _, _, _, _), .calendars(let id, _): return ["t:\(id)"]
         case .create, .addInfluence: return []
@@ -411,6 +411,8 @@ struct ProjectPaint: Identifiable, Equatable {
                     out.projects[i].mine = true
                     if let name, !name.isEmpty { out.projects[i].name = name }
                 }
+            case .finish(let id, let day):
+                if let i = out.projects.firstIndex(where: { $0.id == id }) { out.projects[i].finishedOn = day }
             case .dismiss(let id):
                 if let i = out.projects.firstIndex(where: { $0.id == id }) { out.projects[i].mine = false }
             case .header(let id, let name, let description):
@@ -443,6 +445,8 @@ struct ProjectPaint: Identifiable, Equatable {
                 if let name, !name.isEmpty { t.project.name = name }
             case .dismiss:
                 t.project.mine = false
+            case .finish(_, let day):
+                t.project.finishedOn = day
             case .withdrawInfluence(_, let claimId, _, let ref, _):
                 t.influences.removeAll { ($0.claimId != nil && $0.claimId == claimId) || ($0.ref != nil && $0.ref == ref) }
             case .tie(_, _, true):

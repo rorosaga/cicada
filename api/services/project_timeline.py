@@ -74,7 +74,8 @@ from api.services import sensitive_titles
 # g141-10 (ruling 56, 2026-11-04): `GET /projects` carries only the person's own rows and `suggested` is always empty; a
 # conversation row adds `by` and `reason`, the conversations read adds `proposed`, a page row adds `reason`.
 # g141-11 (ruling 119, 2026-12-22): the timeline adds `calendars` (the ones the person ticked) and `events`.
-PROJECT_SHAPE = "g141-11"
+# g141-12 (ruling 119, slice 4): `finishedOn` on a project, `last` on the list.
+PROJECT_SHAPE = "g141-12"
 TREE_DEPTH = 2
 MAX_SCAN_PAGES = 200          # §6.6: raw scans are capped; hitting the cap sets `partial`
 COMMONS_DEGREE = 12           # R-PJ20
@@ -327,6 +328,8 @@ class _Bank:
         self._names_epoch = names_epoch
         self._names: dict[str, str] | None = names_epoch.names
         self._sessions: dict[str, list[str]] | None = None
+        self._owner: object = _MISS
+        self._in_repos: list[tuple[str, dict]] | None = None
         self._parents: tuple[dict[str, str], dict[str, list[str]]] | None = None
         self._citing: dict[str, list[str]] = {}
         # What a claim's day and conversations are, and every episode fact they rest on, depends only on the episodes
@@ -553,6 +556,17 @@ class _Bank:
         return hit
 
     def owner(self) -> str | None:
+        if self._owner is _MISS:
+            self._owner = self._find_owner()
+        return self._owner
+
+    def in_repos(self) -> list[tuple[str, dict]]:
+        """The episodes whose hook saw a folder, with their headers, once per request: the list asks for every project."""
+        if self._in_repos is None:
+            self._in_repos = [(ep, fm) for ep, f in self.episodes.items() if "workspace_identity" in (fm := f.frontmatter or {})]
+        return self._in_repos
+
+    def _find_owner(self) -> str | None:
         for stem in self.stems:
             if (self.entities[stem].frontmatter or {}).get("owner") is True:
                 return stem
@@ -801,6 +815,7 @@ def _header(bank: _Bank, eid: str) -> dict:
             "description_by": ProjectDescriptionBy(**{k: str(v) for k, v in by.items()
                                                       if k in ("by", "day", "session") and v})
             if by and desc else None,
+            "finished_on": project_ownership.finished_on(fm),
             "one_liner": project_ownership.first_line(desc)[:120] if desc else _one_liner(bank, eid)}
 
 
