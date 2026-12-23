@@ -373,3 +373,46 @@ def test_no_config_probe_reaches_library_or_anything_of_claude_code_s():
     for probe in agent_wiring.CONFIG_PROBES.values():
         for rel in probe.files:
             assert "Library" not in rel and ".claude" not in rel, rel
+
+
+@pytest.mark.parametrize("state", ["present", "absent", "stale", "invalid"])
+def test_every_adapters_steps_fit_the_answer_the_route_gives(tmp_path, monkeypatch, state):
+    """A step the model does not name used to fail the WHOLE answer: with Antigravity installed, ``GET
+    /agents/wiring`` was a 500 and the Agents page had no rows at all (2026-12-22)."""
+    from api.hooks import antigravity_plugin, cursor_registry
+    from api.models.schemas import AgentWiringResponse
+
+    for folder in (".cursor", ".gemini/config"):
+        (tmp_path / folder).mkdir(parents=True)
+    monkeypatch.setattr(antigravity_plugin, "find_agy", lambda home: "/B/agy")
+    monkeypatch.setattr(cursor_registry, "status", lambda *a, **k: state)
+    # recall on with saving off, and the reverse, are the two shapes that offer a removal step
+    for capture, recall in ((state, state), ("present", "absent"), ("absent", "present")):
+        monkeypatch.setattr(antigravity_plugin, "status",
+                            lambda _c=capture, _r=recall, **k: {"capture": _c, "recall": _r, "mcp": "on"})
+        data = _probe(tmp_path)
+        assert _row(data, "cursor")["installed"] and _row(data, "antigravity")["installed"]
+        assert len(AgentWiringResponse(**data).agents) == len(data["agents"])
+
+
+def test_codex_is_connected_when_the_persons_own_config_says_so(tmp_path):
+    """The check used to run ``codex mcp get`` as a Cicada child, whose ``CODEX_HOME`` is Cicada's own folder: a Codex
+    the person had connected always read as off, and Connect offered the same command again (2026-12-22)."""
+    (tmp_path / ".codex").mkdir()
+    assert _row(_probe(tmp_path, rc=0), "codex")["recall"] == "off"
+    (tmp_path / ".codex/config.toml").write_text('[mcp_servers.cicada]\ncommand = "x"\n')
+    row = _row(_probe(tmp_path, rc=1), "codex")
+    assert row["recall"] == "on" and "mcp" not in [step["step"] for step in row["connect"]]
+
+
+def test_every_agent_installed_and_none_connected_fits_the_answer(tmp_path):
+    """The first launch's own case, with nothing stubbed: every agent on one computer, no hook, no plugin, no server
+    entry yet. The test above holds the hook states; its `_probe` finds only Claude Code and Codex, and its Antigravity
+    always has a server."""
+    from api.models.schemas import AgentWiringResponse
+
+    for folder in (".cursor", ".gemini/config", ".config/opencode"):
+        (tmp_path / folder).mkdir(parents=True)
+    data = AgentWiringResponse(**_probe(tmp_path, resolve=lambda name: f"/B/{name}"))
+    assert all(row.installed for row in data.agents)
+    assert {"mcp", "hook", "plugin"} <= {s.step for row in data.agents for s in (*row.connect, *row.autorecall_on)}
