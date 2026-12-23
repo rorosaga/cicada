@@ -4593,6 +4593,10 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    question does not come up again in that conversation; a question shown once in a conversation is not shown twice; a
    fading question shown here is not counted toward parking its page, since asking about a page is the opposite of letting
    it go; agents' own reply to `cicada_ask` is unchanged, they ask in their own words.
+   **(4) Built, the phone's part here** (`phone_memory`, `catchup_queue.stopped_until_said`): `POST /capture/ask` with
+   `withQuestion` carries the same one question, whole, with its answers, and the gap lines it says already in the words the
+   phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an
+   app's request), as a word and never a number, for the one line Home may show. The screens are in cicada-app.
    *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
