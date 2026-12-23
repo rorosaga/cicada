@@ -166,6 +166,7 @@ struct EvidencePreview: View {
     let onOpen: (() -> Void)?
 
     @Environment(ProvenanceCache.self) private var cache: ProvenanceCache?
+    @Environment(\.evidenceDays) private var days
 
     enum Phase: Equatable {
         case loading
