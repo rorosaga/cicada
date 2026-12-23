@@ -34,8 +34,9 @@ decides where a live request goes too. **The write window:** awake capture never
 Marking follows ``hook_spool``'s rules: the entry that was sent is removed under the short spool lock only while it is
 still that file (``signature``), so a newer snapshot a hook kept meanwhile survives and the hook and this thread may try
 the same entry at once (the write is idempotent: one episode per session, by content hash). An entry whose transcript is
-gone, refused (not the harness's file for that session) or empty finishes: removed and counted in the ``rejected``
-number the machine reports, never waiting forever. A failure is logged by class and tried again on a later pass; it
+gone or refused (not the harness's file for that session) finishes: removed and counted in the ``rejected`` number the
+machine reports. An empty one (read, nothing worth keeping) is removed and not counted: ``rejected`` is a loss, and
+nothing was lost — the hook's own flush, answered 200, does not count it either. None waits forever. A failure is logged by class and tried again on a later pass; it
 never fails a capture or the follower. Counts only leave this machine, never a path or a word."""
 from __future__ import annotations
 
@@ -123,7 +124,8 @@ def _deliver(fields: dict, *, replica_mode: bool, settings) -> str:
 
 def drain_once(*, environ=None, settings=None, limit: int = PER_PASS, budget_s: float = PASS_BUDGET_S) -> dict:
     """One pass over the entries this backend's own hooks kept for it. ``{"done", "finished", "waiting"}``: sessions
-    sent, entries removed without a session (gone, refused or empty — counted as ``rejected``) and entries left."""
+    sent, entries removed without a session (gone and refused, counted as ``rejected``; empty, not counted) and entries
+    left."""
     import os
 
     from api.hooks import hook_client
@@ -161,8 +163,8 @@ def drain_once(*, environ=None, settings=None, limit: int = PER_PASS, budget_s: 
             if outcome == "wait":
                 out["waiting"] += 1
                 continue
-            # Only while it is still the file that was sent; one that finishes without a session is counted as it goes.
-            spool.remove(path, stamp, rejected_home=None if outcome == "done" else home)
+            # Only while it is still the file that was sent; one that is lost (gone, refused) is counted as it goes.
+            spool.remove(path, stamp, rejected_home=home if outcome == "refused" else None)
             out["done" if outcome == "done" else "finished"] += 1
         if out["done"] or out["finished"]:
             if replica_mode:

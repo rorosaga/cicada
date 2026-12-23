@@ -5422,7 +5422,9 @@ class AgentWiringStep(CamelModel):
     ``display == shlex.join(argv)`` so the disclosure can never show one thing
     and run another; ``touches`` are ``~/``-relative (R-IA15)."""
 
-    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md"]
+    #: ``plugin`` / ``plugin-off``: Antigravity, whose one plugin carries the server and the hooks. A step missing here
+    #: fails the whole answer, not its row, so ``test_agent_wiring`` runs every adapter's steps through this model.
+    step: Literal["mcp", "hook", "flush", "autorecall", "autorecall-off", "agents-md", "plugin", "plugin-off"]
     display: str
     argv: list[str]
     touches: list[str] = []
