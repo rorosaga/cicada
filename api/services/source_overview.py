@@ -199,7 +199,7 @@ INTENTS = ("saved", "captured")
 #: carries the recorder's mark, 2026-11-23). A new catalog row whose items are new files needs no new shape (Saved pictures, 2026-12-01).
 #: Ruling 80 added `keptPerNight` and changed `kept` to the pile of older saves not read yet with no new shape: the name
 #: is another client's to read.
-SHAPE = "overview-v20"
+SHAPE = "overview-v19"
 
 #: Sources v4 (owner 2026-10-19: "I don't understand how Sleep is also a source on the page"). A check record is the
 #: episode Cicada writes as the citation for a question a check settled — `web_settle` (a web lookup Sleep or an agent
