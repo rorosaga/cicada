@@ -279,6 +279,10 @@ name in those notes was the person's. The bank's owner page says whose memory it
 - *Somebody else's memory* (the demo, one somebody gave): "me" is the reader, and nothing of the owner's becomes theirs.
 - *No saved name:* the notes are told to the person as theirs, with the name they are under.
 
+The line says only what the memory needs: the part on another app's notes when it holds some, and nothing at all with neither
+a saved name nor notes. Said to every memory, it cost right answers where it had nothing to help (LoCoMo-200 184.7 against
+188.0, three rounds side by side).
+
 People who share the owner's name are named in the line, at most 8 (`_names_like`: a person page of their own, or their own
 section in the pasted notes, never the owner's alias), and so is the fuller name that opens a line of the notes' own profile
 ("Maya Example" when only "Maya" is saved), as the owner's. A rule alone was not enough: with only
