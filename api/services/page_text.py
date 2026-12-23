@@ -58,7 +58,7 @@ _REFUSAL_TITLE_RE = re.compile(
     r"(error )?(401|403|429)\b.{0,40}|access (to this page (has been |is ))?(denied|blocked)|acceso denegado|"
     r"acesso negado|accès refusé|zugriff verweigert|accesso negato|forbidden|robot check|are you (a )?(robot|human)|"
     r"(human|bot|security) (verification|check)|verify(ing)? (that )?you are (a )?human|pardon our interruption|"
-    r"captcha|too many requests)[\s.…!?]*([|–—:-].{0,60})?$", re.IGNORECASE)
+    r"captcha|too many requests)[\s.…!?]*([|\u2013\u2014:-].{0,60})?$", re.IGNORECASE)
 _REFUSAL_PHRASE_RE = re.compile(
     r"(verify|confirm|prove|check)(ing)? (that |if )?you('re| are) (a )?(human|not a (ro)?bot)|unusual traffic from your|"
     r"checking (your browser|if the site connection is secure)|complete the (captcha|security check)|"
@@ -71,7 +71,7 @@ _REFUSAL_PHRASE_RE = re.compile(
 _SIGN_IN_RE = re.compile(
     r"^\s*(please )?(sign in|sign-in|log ?in|log on|iniciar? sesi[oó]n|inicia sesi[oó]n|acceder|entrar|fazer login|"
     r"faça login|anmelden|einloggen|se connecter|connexion|connectez-vous|accedi|войти|вход|ログイン|登录|登入|로그인)"
-    r"([\s.…!?,|–—:-]|$)", re.IGNORECASE)
+    r"([\s.…!?,|\u2013\u2014:-]|$)", re.IGNORECASE)
 _SIGN_IN_PHRASE_RE = re.compile(
     r"\b(sign|log) ?in (to|or (sign|create|register|join)\b.{0,30}to) (continue|view|see|read|access)|"
     r"\byou (must|need to|have to) (be (logged|signed) in|(log|sign) in)(?! to (post|leave|comment|reply|vote))\b|"
