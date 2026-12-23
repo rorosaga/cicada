@@ -28,7 +28,7 @@ final class HalfPriceSleepTests: XCTestCase {
 
     func test_theRowSaysTheTimeTheClosedMemoryAndTheRetentionBeforeItIsOn() {
         XCTAssertTrue(Copy.Intelligence.halfPriceDetail.contains("hours"))
-        XCTAssertTrue(Copy.Intelligence.halfPriceDetail.contains("agents can't add to your memory"))
+        XCTAssertTrue(Copy.Intelligence.halfPriceDetail.contains("agents can't change your memory's pages"))
         XCTAssertTrue(Copy.Intelligence.halfPriceDetail.contains("29 days"))
     }
 }
