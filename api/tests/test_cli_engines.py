@@ -620,7 +620,7 @@ def test_antigravity_runs_unmodified_with_every_tool_denied_and_ai_credits_off(s
     parsed = _call(ANTIGRAVITY, model="gemini-4-hydrogen-high")
     assert json.loads(parsed.text) == {"entities": []}
     assert parsed.model == "gemini-4-hydrogen-high", "agy reports no model: the one asked for is what ran"
-    assert parsed.usage == {"input": 30, "output": 9, "cache_read": 20}
+    assert parsed.usage == {"input": 30, "output": 9, "cache_read": 20, "thinking": 4}
     spawn = _call_spawn(stubs)
     argv = spawn["argv"]
     assert argv[argv.index("--output-format") + 1] == "json"
