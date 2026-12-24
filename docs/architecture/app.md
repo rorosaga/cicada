@@ -1548,7 +1548,9 @@ bound to the memory it read for (`BankScope.bound`) and its signature is recorde
 never read for. The old per-connection signature moves, once, to the active memory at the first launch after the
 upgrade — only once the roster has loaded and `Store.bank` names it (before `hydrate()` it is the placeholder `default`,
 and the old signature is then only read, never moved) — and the consent it implied is written down explicitly so no other memory reads as
-turned off. *Nothing is read before the memory is known* (2026-11-03): `start(store:)` runs before `hydrate()`, so the
+turned off. It counts only while no memory has a signature of its own (2026-12-23): one left behind by a quit between
+the copy and the removal, or by a removal the settings did not keep, was taken by the next memory switched to, which
+then read no bookmarks until the browser's file next changed (`testAnOldSignatureLeftBehindIsNeverTakenByTheNextMemory`). *Nothing is read before the memory is known* (2026-11-03): `start(store:)` runs before `hydrate()`, so the
 launch catch-up used to ask the placeholder `default` what was synced, find nothing, and read the whole file for a
 memory nobody had open (the server refuses that write, and the light read "Sync failed" until the next save). A
 catch-up or a watch event before the roster names the active memory is owed instead (`catchUpOwed`) and runs once it

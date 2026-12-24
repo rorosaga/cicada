@@ -90,7 +90,6 @@ final class BookmarksPerBankTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         await w.catchUp()
         XCTAssertTrue(posted.isEmpty, "the memory that had it is not re-read after the upgrade")
-        XCTAssertNil(defaults.data(forKey: BrowserWatcher.legacySignatureKey("chrome-bookmarks")))
         XCTAssertEqual(defaults.object(forKey: BrowserWatchPolicy.enabledKey("chrome-bookmarks")) as? Bool, true)
         bank = "beta"
         XCTAssertTrue(w.isEnabled("chrome-bookmarks"), "another memory never reads as turned off")
@@ -144,6 +143,33 @@ final class BookmarksPerBankTests: XCTestCase {
         XCTAssertEqual(posted, ["alpha"], "owed once, not on every roster refresh")
     }
 
+    /// 2026-12-23: the old signature was still stored after it had moved (a hosted run, once). A quit between the copy
+    /// and the removal leaves the same state. Here the removal never lands, so the bad state is there every time: the
+    /// old signature is alpha's and spent, and beta must still read its own bookmarks instead of taking it as its own.
+    func testAnOldSignatureLeftBehindIsNeverTakenByTheNextMemory() async throws {
+        let kept = try XCTUnwrap(KeepsWhatIsRemoved(suiteName: TestDefaults.path(suite)))
+        let legacy = BrowserWatcher.legacySignatureKey("chrome-bookmarks")
+        let sig = BrowserFileSignature(path: dir.appendingPathComponent("Bookmarks").path)!
+        kept.set(try JSONEncoder().encode(sig), forKey: legacy)
+        kept.kept = [legacy]
+        defaults = kept
+        var bank = "alpha"
+        var posted: [String?] = []
+        let w = watcher(bank: { bank }, onSync: { posted.append($0) })
+        w.start(store: store)
+        await w.catchUp()
+        defer { w.stop() }
+        XCTAssertTrue(posted.isEmpty, "the memory that had it is not re-read")
+        XCTAssertTrue(kept.asked.contains(legacy), "the old signature is removed once it has moved")
+        XCTAssertNotNil(kept.data(forKey: legacy), "the removal did not land: the state this test is about")
+        bank = "beta"
+        await w.bankChanged()
+        XCTAssertEqual(posted, ["beta"], "beta never had these bookmarks: it reads them")
+        bank = "alpha"
+        await w.bankChanged()
+        XCTAssertEqual(posted, ["beta"], "alpha keeps its own")
+    }
+
     /// Review blocker: the app's Store names its placeholder "default" until `hydrate()` reads the roster, and the
     /// watcher starts before that. The old signature must not move to "default" then — it would leave the memory that
     /// really had it to read every bookmark again — only to the memory the roster says is active.
@@ -171,7 +197,25 @@ final class BookmarksPerBankTests: XCTestCase {
         await w.bankChanged()
         XCTAssertTrue(posted.isEmpty, "the memory that had the bookmarks is not re-read after the upgrade")
         XCTAssertNotNil(defaults.data(forKey: BrowserWatcher.signatureKey("chrome-bookmarks", bank: "alpha")))
-        XCTAssertNil(defaults.data(forKey: BrowserWatcher.legacySignatureKey("chrome-bookmarks")))
+        // Whether the old one is spent is what the next memory does, not whether the settings still hold it
+        // (`testAnOldSignatureLeftBehindIsNeverTakenByTheNextMemory`).
+        let beta = MemoryBank(name: "beta", active: true, entityCount: 0, episodeCount: 0, createdAt: "2026-10-01",
+                              description: nil)
+        store.banks.value = BanksResponse(banks: [beta], active: "beta")
+        store.bank = "beta"
+        await w.bankChanged()
+        XCTAssertEqual(posted, ["beta"], "the old signature was alpha's alone")
+    }
+}
+
+/// Settings where the removal of a `kept` key is asked for and never lands.
+private final class KeepsWhatIsRemoved: UserDefaults {
+    var kept: Set<String> = []
+    private(set) var asked: [String] = []
+
+    override func removeObject(forKey defaultName: String) {
+        asked.append(defaultName)
+        if !kept.contains(defaultName) { super.removeObject(forKey: defaultName) }
     }
 }
 
