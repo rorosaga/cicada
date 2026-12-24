@@ -37,12 +37,14 @@ struct SettingsPanel: View {
     @State private var hoveredSection: SettingsSection?
     @Environment(Store.self) private var store
     @Environment(SleepViewModel.self) private var sleepVM
+    @Environment(SleepEngineViewModel.self) private var engineVM
     @Environment(AppRouter.self) private var router
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // D6: channels, harnesses, agents and skills left with their pages; connections stay (Intelligence's rows).
     private var entries: [SettingsEntry] {
         SettingsIndex.pageEntries + SettingsIndex.staticEntries
-            + SettingsIndex.dynamicEntries(connections: store.connections.value ?? [])
+            + SettingsIndex.dynamicEntries(connections: store.connections.value ?? [],
+                                           halfPrice: engineVM.response?.batchApi?.available == true)
     }
     private var trimmedQuery: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var hits: [SettingsHit] { SettingsIndex.search(trimmedQuery, in: entries) }

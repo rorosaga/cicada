@@ -52,25 +52,28 @@ def test_finish_and_open_again_are_one_key_and_nothing_else_moves(client):
     assert c.patch(f"/projects/{ALPHA}", json={}).status_code == 400
 
 
-def test_a_finished_project_asks_nothing_and_is_not_called_current(client, monkeypatch):
+def test_a_finished_project_asks_nothing_and_is_not_called_current(client):
+    from datetime import date
+
     from api.services import followups, state_dictionary
 
     c, memory = client
-    seen = []
-    real = project_timeline._tree
-    monkeypatch.setattr(project_timeline, "_tree", lambda bank, stem: seen.append(stem) or real(bank, stem))
-    from datetime import date
-    project_timeline._LISTS.clear()
-    followups._eligible(memory, date(2026, 9, 20), "UTC")
-    asked = seen.count(ALPHA)
+
+    def asked():
+        # From the files each time: whether the list is remembered or read again (its index rebuilt meanwhile) is no
+        # part of the answer.
+        project_timeline._LISTS.clear()
+        bank_index.invalidate()
+        return [row[0] for row in followups._eligible(memory, date(2026, 9, 20), "UTC")]
+
+    def current():
+        return [p["id"] for p in state_dictionary.build(memory)[0]["projects"]]
+
+    assert ALPHA in asked() and ALPHA in current()
     c.patch(f"/projects/{ALPHA}", json={"finished": True})
-    bank_index.invalidate()
-    project_timeline.list_projects(memory, tz_name="UTC")
-    seen.clear()
-    followups._eligible(memory, date(2026, 9, 20), "UTC")
-    assert asked and ALPHA not in seen
-    state, _ = state_dictionary.build(memory)
-    assert ALPHA not in [p["id"] for p in state["projects"]]
+    assert ALPHA not in asked() and ALPHA not in current()
+    c.patch(f"/projects/{ALPHA}", json={"finished": False})
+    assert ALPHA in asked() and ALPHA in current()
 
 
 def test_a_hand_written_day_that_is_no_day_finishes_nothing():

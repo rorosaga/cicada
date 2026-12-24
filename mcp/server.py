@@ -428,7 +428,7 @@ TOOLS = [
                     },
                     "description": "Required for read: the posts or books shown (at most 200 a call).",
                 },
-                "handle": {"type": "string", "description": "The person's own handle on that site as the signed-in page shows it, one word without @."},
+                "handle": {"type": "string", "description": "On every read: the signed-in account's handle as shown, one word without @. Keeps several accounts apart."},
                 "profile_url": {"type": "string", "description": "Link to their own profile on that site (https, the site's own address)."},
                 "continues": {"type": "boolean", "description": "true on every call after the first of one read of a list: it carries on the open read and is not counted again today. Ignored when no read is open."},
                 "folder": {"type": "string", "description": "The name of the folder whose own page these `items` came from (X bookmark folders, Instagram collections), as shown. Its posts are filed there; implies `continues`."},

@@ -612,7 +612,7 @@ def test_the_folder_parameter_is_never_logged():
 
 
 def test_the_items_shape_was_bumped():
-    assert channel_items.SHAPE == "g161-26"
+    assert channel_items.SHAPE == "g161-27"
 
 
 def test_a_connector_that_stages_one_episode_per_item_counts_its_live_episodes(bank, home):

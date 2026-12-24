@@ -32,6 +32,10 @@ id ``sleep-run``:
   the lid closed and an external display connected, the display is put to sleep after 10 minutes without input; the
   Mac stays awake. Stored only as an explicit ``false``, like ``scheduled_use_plan``.
 
+* ``batch_api`` — G237 (owner 2026-12-22): the *Half-price Sleep* switch in Settings → Sleep → Labs. Off by default, stored
+  only as an explicit ``true``. A run charged on a Claude API key sends Sleep's calls through the Message Batches API
+  (``anthropic_batch``); a plan or another provider never reads it.
+
 A run snapshots all three when it starts, so a change applies to the next start or
 Continue and never to a run in flight.
 """
@@ -56,6 +60,7 @@ class RunOptions:
     keep_awake: bool = False
     light_old_saves: bool = True
     keep_awake_screen_off: bool = True
+    batch_api: bool = False
 
 
 def _entry(registry) -> dict:
@@ -83,6 +88,7 @@ def load(registry) -> RunOptions:
         keep_awake=e.get("keep_awake") is True,
         light_old_saves=_switch(e, "light_old_saves", default=True),
         keep_awake_screen_off=_switch(e, "keep_awake_screen_off", default=True),
+        batch_api=e.get("batch_api") is True,
     )
 
 
@@ -110,7 +116,7 @@ def effective_batch_size(opts: RunOptions, settings) -> int:
 
 
 def write(registry, *, batch_size=..., continue_after_reset=..., reserve_pct=..., scheduled_use_plan=...,
-          spend_limit_usd=..., keep_awake=..., light_old_saves=..., keep_awake_screen_off=...) -> None:
+          spend_limit_usd=..., keep_awake=..., light_old_saves=..., keep_awake_screen_off=..., batch_api=...) -> None:
     """Persist the fields that were passed (``...`` leaves one alone; ``None``
     clears ``batch_size`` / ``reserve_pct`` and turns the spending limit off). Callers validate first."""
     if spend_limit_usd is not ...:
@@ -132,3 +138,5 @@ def write(registry, *, batch_size=..., continue_after_reset=..., reserve_pct=...
     if keep_awake_screen_off is not ...:
         # Stored both ways: an explicit off must outlive the default.
         registry.set_pref(PREF_KEY, "keep_awake_screen_off", bool(keep_awake_screen_off))
+    if batch_api is not ...:
+        registry.set_pref(PREF_KEY, "batch_api", True if batch_api else None)

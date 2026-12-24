@@ -757,6 +757,7 @@ def _run_options_response(settings: Settings) -> SleepRunOptions:
         keep_awake=opts.keep_awake,
         light_old_saves=opts.light_old_saves,
         keep_awake_screen_off=opts.keep_awake_screen_off,
+        batch_api=opts.batch_api,
     )
 
 
@@ -849,6 +850,13 @@ async def put_run_options(body: SleepRunOptionsUpdate, request: Request, setting
         if body.keep_awake_screen_off is None:
             raise HTTPException(status_code=422, detail="keepAwakeScreenOff must be true or false")
         changes["keep_awake_screen_off"] = body.keep_awake_screen_off
+    if "batch_api" in sent:
+        if body.batch_api is None:
+            raise HTTPException(status_code=422, detail="batchApi must be true or false")
+        if body.batch_api and auth.phone_device(request) is not None:
+            # The Mac says what it costs in time and retention before it is turned on; the phone has no such screen.
+            raise HTTPException(status_code=403, detail="Turn this on from your Mac.")
+        changes["batch_api"] = body.batch_api
     if changes:
         sleep_run_prefs.write(get_registry(settings), **changes)
         phone = auth.phone_device(request)

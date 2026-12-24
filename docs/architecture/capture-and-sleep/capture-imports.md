@@ -3,6 +3,12 @@ Repository paths are relative to the repository root; a rail stated in ../rails.
 
 # Capture: imports, turns and the awake read
 
+**Whose export it is (G291, 2026-12-22; `save_accounts.from_export`).** The one file of an export that names its account is
+read for that name alone: X `account.js`, Instagram `personal_information.json`, TikTok `user_data*.json`, Reddit
+`statistics.csv` (the handle, on each save); ChatGPT `user.json`, Claude `users.json` (the email, as the conversation's
+`account`). No phone number, birthday or real name is kept, and a drop naming two accounts of one site, or a team's file,
+names none. Importing the same export again labels what was already held. A folder the app walks sends lists alone, so its
+saves stay unlabelled; the zip does not.
 **Another import** compares with `imported_hash`, so the same export is a skip. A newer one replaces the imported part (an edit in
 place, `merge_relayed_tail`): the later turns it holds are the person's own now and go, matched in order; the rest stay after it.
 The person sees each later turn in the Reader as "Relayed by Claude", never "You". **Ruling 60 on a relayed chat:** a person's

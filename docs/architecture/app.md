@@ -40,7 +40,7 @@ Agents page, ⌘9, `AppTab.agents`, appended so no shortcut moved — DR-22).
   Devices) or a sidebar page (`integrations`/`reading` → Sources, `agents` → Agents, `skills` → Skills) — and every
   retired row id one in `SettingsIndex.retiredRows`; `AppRouter.open(_:)` and `SettingsSectionLink(home:)` follow either
   kind. A saved `cicada.settingsSection` naming a page opens General. `SettingsAnchorsTests` holds all of it.
-- **Sleep's engine groups** (`IntelligenceView(part:)`, laid out by `SettingsSleepView`: *Reads with*, *When* (Runs, then the scheduled-plan switch), *Plans*, *Your agent tools*, *API (pay per use)*, then the scenery): one *Reads with* row (the engine's mark and name from `preview.manual`, a model menu
+- **Sleep's engine groups** (`IntelligenceView(part:)`, laid out by `SettingsSleepView`: *Reads with*, *When* (Runs, then the scheduled-plan switch), *Plans*, *Your agent tools*, *API (pay per use)*, *Labs* (G237: *Half-price Sleep*, drawn only while a run is charged on a Claude API key, its search entry likewise), then the scenery): one *Reads with* row (the engine's mark and name from `preview.manual`, a model menu
   when the chosen card offers several, *Use Auto*; "Sleep and Ask both read with this."), then *Plans* and the pay-per-use rows from `GET /providers` `intelligence[]`
   joined to `/connections` (`ProviderDirectory` caches the static table in memory; `/providers` names the local engine
   `ollama`, `/connections` `ollama-local`). A local model is the quiet last key row, never pitched. A key is pasted,

@@ -101,6 +101,7 @@ from api.services import (
     messages_source,
     notes_sync,
     reading_hosts,
+    save_accounts,
     save_dates,
     saved_posts,
     saved_why,
@@ -150,7 +151,8 @@ from api.services import sensitive_titles
 #: longer means "no model reads it".
 #: `g161-26`: G245 (2026-12-21): a saved link's `day` is the day it was saved, or null: never the day a list was read;
 #: `posted` also comes from the post's own id.
-SHAPE = "g161-26"
+#: g161-27 (G291): a row's `savedFrom` and the `account` filter.
+SHAPE = "g161-27"
 LIMIT_DEFAULT = 50
 LIMIT_MAX = 200
 TITLE_CAP = 120
@@ -1493,8 +1495,8 @@ def _posted(media: "_Media", row: dict) -> str | None:
 
 
 def filtered_rows(memory_path: Path, channel_id: str, *, collection: str | None = None, stream: str | None = None,
-                  folder: str | None = None) -> list[dict]:
-    """Every row of a known channel, kept to one collection, stream or folder as :func:`items` documents — unpaged,
+                  folder: str | None = None, account: str | None = None) -> list[dict]:
+    """Every row of a known channel, kept to one collection, stream, folder or account of the person's own as :func:`items` documents — unpaged,
     unsorted and with their private keys, for :func:`serve_rows`. G260 S2: the saves grid (`saved_items`) reads every saved
     source's rows through this, so a source's "All N" and the grid filtered to it list the same set."""
     from api.services import source_streams
@@ -1519,6 +1521,10 @@ def filtered_rows(memory_path: Path, channel_id: str, *, collection: str | None 
                 rows += [row for entity_id in sorted(held - have) if (row := media.row(entity_id)) is not None]
     if folder and text_fold.fold(folder).strip():
         rows = source_streams.folder_matches(memory_path, rows, _media_pages(memory_path).pages, folder)
+    if account:
+        labels = save_accounts.labels(memory_path)
+        rows = [r for r in rows if any(save_accounts.same(name, account) for names in
+                                       labels.get(str(r.get("_episode") or r.get("id") or ""), {}).values() for name in names)]
     return rows
 
 
@@ -1540,12 +1546,14 @@ def serve_rows(memory_path: Path, shown: list[dict]) -> list[dict]:
 
     extras = source_streams.row_fields(memory_path, shown, _media_pages(memory_path).pages,
                                        lambda row, media=_Media(memory_path): _posted(media, row))
-    return [{**_enrich(memory_path, r), **extras.get(r.get("id"), {})} for r in shown]
+    mine = save_accounts.told_apart(memory_path, [str(r.get("_episode") or r.get("id") or "") for r in shown])
+    return [{**_enrich(memory_path, r), **extras.get(r.get("id"), {}), **({"savedFrom": who} if who else {})}
+            for r, who in zip(shown, mine)]
 
 
 def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = LIMIT_DEFAULT,
           q: str | None = None, collection: str | None = None, stream: str | None = None,
-          folder: str | None = None) -> dict | None:
+          folder: str | None = None, account: str | None = None) -> dict | None:
     """One page of what `channel_id` brought in, newest first — or None for a channel this bank does not know.
 
     source-page-v3 (owner 2026-10-29): ``q`` narrows the list to what it finds (:func:`_search`); ``total`` is then
@@ -1558,13 +1566,14 @@ def items(memory_path: Path, channel_id: str, *, offset: int = 0, limit: int = L
     post bookmarked first and liked later is in both — and ``folder`` one of the site's own folders (a bookmark folder, a
     collection, a playlist), by name; ``all`` is then that stream's or folder's. A stream that is the whole channel (a
     history, a notes list) keeps every row; an unknown stream raises :class:`UnknownStream`. A saved-list row gains
-    ``lists``, ``folders``, ``depth`` and ``posted`` (:func:`source_streams.row_fields`)."""
+    ``lists``, ``folders``, ``depth`` and ``posted`` (:func:`source_streams.row_fields`). ``account`` (G291) keeps what came
+    from one of the person's own accounts there; a row says which (``savedFrom``) only where they have several."""
     memory_path = Path(memory_path)
     if not known(memory_path, channel_id):
         return None
     offset = max(0, int(offset))
     limit = max(1, min(int(limit), LIMIT_MAX))
-    rows = filtered_rows(memory_path, channel_id, collection=collection, stream=stream, folder=folder)
+    rows = filtered_rows(memory_path, channel_id, collection=collection, stream=stream, folder=folder, account=account)
     everything = len(rows)
     latest = _latest(rows)
     query = str(q or "").strip()[:Q_MAX]

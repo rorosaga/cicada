@@ -15,7 +15,7 @@ import CicadaUI
 /// unreachable — *Save without checking*), and then shown only as its last four, where it lives and when it was
 /// checked, with the provider's own terms note (the Gemini free tier, Together's retention).
 struct IntelligenceView: View {
-    enum Part { case readsWith, scheduledRows, plans, ownTools, api }
+    enum Part { case readsWith, scheduledRows, plans, ownTools, api, labs }
 
     let part: Part
 
@@ -47,6 +47,34 @@ struct IntelligenceView: View {
             group(Copy.Intelligence.apiGroup, kind: "api")
             // D1: a model on this machine is never pitched, and it is not pay per use: a quiet card of its own.
             group("", kind: "local")
+        case .labs:
+            labs
+        }
+    }
+
+    /// G237 (owner 2026-12-22): a switch still being tried out, drawn only for a run charged on a Claude API key. What
+    /// it costs in time and retention is said on the row, before it is turned on.
+    @ViewBuilder
+    private var labs: some View {
+        if let status = engineVM.response?.batchApi, status.available {
+            SettingsGroupCard(header: Copy.Intelligence.labs) {
+                SettingsRow(.halfPriceSleep, title: Copy.Intelligence.halfPriceTitle,
+                            detail: Copy.Intelligence.halfPriceDetail) {
+                    Toggle(Copy.Intelligence.halfPriceTitle,
+                           isOn: Binding(get: { status.on }, set: { setHalfPrice($0) }))
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                        .disabled(status.locked)
+                        .help(status.locked ? Copy.Intelligence.pinned : "")
+                }
+            }
+        }
+    }
+
+    private func setHalfPrice(_ on: Bool) {
+        store.bankTask {
+            guard await sleepVM.updateRunOptions(.batchApi(on)) else { return }
+            await engineVM.load()
         }
     }
 
