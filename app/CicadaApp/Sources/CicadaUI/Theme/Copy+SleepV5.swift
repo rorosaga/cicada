@@ -291,7 +291,7 @@ extension Copy {
         public static let off = "Off"
         public static let spendLimit = "Stop a run at"
         public static func spendChoice(_ usd: Double) -> String {
-            usd == usd.rounded() ? "$\(Int(usd))" : "$" + String(format: "%.2f", usd)
+            UsageFormat.currency(usd, whole: true)
         }
         public static let spendHelp = "Sleep runs only. A run stops here and files what it read, about one read over at most."
         public static let keyLimitTail = "Stopped at your API key's limit. Details in Past sleeps."

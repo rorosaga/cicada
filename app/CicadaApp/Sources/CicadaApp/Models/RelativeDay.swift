@@ -105,6 +105,11 @@ enum RelativeDay {
         format(day, template: "EEEEyMMMMd", locale: locale)
     }
 
+    /// "Tuesday, December 8th", with the year only when it is not this one: a day that heads what is under it.
+    static func heading(_ day: ISODay, today: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
+        format(day, template: day.civil.year == today.civil.year ? "EEEEMMMMd" : "EEEEyMMMMd", locale: locale)
+    }
+
     static func weekday(_ day: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
         format(day, template: "EEEE", locale: locale)
     }

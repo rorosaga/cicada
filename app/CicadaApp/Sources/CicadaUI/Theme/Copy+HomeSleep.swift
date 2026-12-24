@@ -69,9 +69,6 @@ extension Copy {
         public static let noCalls = "No model calls"
         public static let ranLocally = "Ran on this Mac"
         public static let modelsTitle = "Models"
-        public static let lastCycleTitle = "What it cost"
-        /// Under a run of several batches the newest history commit is one batch (G163): say so.
-        public static let lastBatchTitle = "What the last batch cost"
         public static let tokensNotReported = "tokens not reported"
         public static let planNote =
             "The plan's percentage covers all your use of it, so this change can include things you did meanwhile."
@@ -285,11 +282,11 @@ extension Copy {
         // stays off this list (Task 3).
         SleepDetailsWords.failedTitle, SleepDetailsWords.cancelledTitle, SleepDetailsWords.cancelledText,
         SleepDetailsWords.drainTitle, SleepDetailsWords.stoppedTitle,
-        SleepDetailsWords.pausedTitle, SleepUsage.lastBatchTitle,
+        SleepDetailsWords.pausedTitle,
         SleepDetailsWords.capTitle(2), SleepDetailsWords.warningTitle,
         SleepDetailsWords.untitled,
         SleepUsage.notRecorded, SleepUsage.noCalls, SleepUsage.ranLocally, SleepUsage.modelsTitle,
-        SleepUsage.lastCycleTitle, SleepUsage.windowReset,
+        SleepUsage.windowReset,
         // `writtenByAnAgentHelp`, `noSubfolders`, `notOnThisMac` and `manageHelp` are sentences over 60 characters,
         // so they stay off this list (Task 4).
         Folders.addTitle, Folders.name, Folders.project, Folders.projectHelp, Folders.writtenByAnAgent,

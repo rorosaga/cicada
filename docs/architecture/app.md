@@ -446,12 +446,10 @@ in the app") for those two surfaces only: no cost tiles, no `$`/token columns an
 the `/consumption/*` endpoints are unchanged, except that a cost bucket no call priced is `null` (unknown), never
 `0.0` (2026-10-16). Every figure states its basis in words ("charged", "at list price", a
 plan window's share) and a plan's before → after carries the honest limit that it covers all use of the plan
-(`CycleUsageText`, `UsageFormat.currency`). Past reads' Last cycle describes the latest *finished* cycle from one history
-record the backend finds, `/sleep/status`'s `lastFinishedCycle` (`LastCycleFigures.resolve`, 2026-10-16): a drain is
-one cycle — its run's reading time, the engine its commits name, and the whole run's cost — and a run still reading or
-paused is skipped; a plan run's line is its window and no price
-(`CycleUsageText.lastCycleLine`); past nights' rows keep each batch's own figures. **A plan run leads with how much of
-the plan it used, not dollars (owner 2026-10-16):** a row, Last cycle and the engine menu's last line ("Last run: under
+(`CycleUsageText`). A price is written by `UsageFormat.currency` alone (`MoneyLintTests`): "$0.99" in English whatever
+the region, as a day is. Past sleeps' *Last cycle* is news alone, over the year: a failure, a stop, a pause, a
+warning. What the last Sleep cost left it on 2026-12-22 (ruling 122): its day and its card say it. Past nights' rows keep each batch's own figures. **A plan run leads with how much of
+the plan it used, not dollars (owner 2026-10-16):** a row and the engine menu's last line ("Last run: under
 1% of your weekly limit · reading unchanged") say the backend's `planShare` with its basis in words — measured (only
 when the reading moved), reading unchanged (an "under 1%"), or estimated, never an estimate presented as a reading and never "0%" (`CycleUsageText.shareLine`/`shareFigure`); the help states
 each basis in full and the list-price equivalent, "Would have cost about $0.49 on an API key". An opened plan run (Past
@@ -3687,6 +3685,15 @@ Past reads otherwise (`SleepTab.resolve`), and a tab switch is instant and close
 (not a Store domain; a 304 keeps them, a bank switch drops both); **Saved** and
 **Videos** are the Feed's lists (above, *Clusters and Sleep's saved lists*); **Past reads** (`SleepPastReads`) is Last
 cycle · Readout · Past nights; Last cycle's rows in words, "Rested" as a sentence, the readout as key–value rows.
+**Past sleeps opens on a year** (owner 2026-12-22, ruling 122; `SleepYearModel`, `SleepYearView`): one `DaySquare` a day,
+53 weeks, greener the more came in, a dot in it when Sleep ran. The steps are equal ratios up to a busy day
+(`SleepYearGrid.level`), since most days hold a handful and an import holds thousands. A row of sources over it, each
+app once (`SleepYearSource`), narrows the squares to one; Sleep's dots stay. *Last 12 months* is a menu of the years anything is from. A press, or the arrow keys,
+opens a day in the cards' place: *Came in* by source, each opening to its rows twenty at a time, and *Sleep*: that day's own
+cards, every page inside, with what the day cost (`Copy.SleepYear.cost`: the charge, "On your plan" with no price, "partly
+recorded", "Cost not recorded"). Before this memory began the day says so and never "did not run". A machine filter hides
+the year: it is the whole memory's. The answers live in memory with their ETags (not a Store domain) and are emptied on a
+bank switch.
 **Past nights is one card per consolidation** (owner 2026-10-26, `RunCardModel` / `RunCardView`; redesigned 2026-11-23,
 DESIGN_RULES §9): a run that read in batches is one card, a plain cycle one card, a decay pass or an inbox resolution
 none. The card says when it ran and who started it ("You started it" / "On schedule"; a catch-up's missed time on hover),

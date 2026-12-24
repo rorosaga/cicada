@@ -126,7 +126,7 @@ def test_get_sleep_history_is_cached_per_head(bank, monkeypatch):
     orig = git_service._run_git
 
     async def counting(memory_path, *args):
-        if args[0] == "log" and "--grep=^Sleep cycle" in args:   # the history list's own read
+        if args[0] == "log" and "--grep=^Inbox resolution" in args:   # the history list's own read
             calls.append(args[0])
         return await orig(memory_path, *args)
 
