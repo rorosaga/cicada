@@ -83,12 +83,29 @@ final class ProjectPageRenderTests: XCTestCase {
         tied.events = [ProjectEvent(id: "e0", title: "Lab closed", day: today.adding(3).description, calendar: "lab")]
             + stride(from: 6, through: 55, by: 7).map { ProjectEvent(id: "s\($0)", title: "Lab slot", day: today.adding($0).description,
                                                    at: "\(today.adding($0))T19:00:00Z", calendar: "lab", series: "slot") }
+        var kept = rover
+        kept.pages += [("talk", "Global-shutter cameras under 100 €", "saves", "youtube", "user", nil, nil),
+                       ("post", "Diffusion policy, explained", "saves", "chrome", "agent", "claude-code", "The gripper learns from it."),
+                       ("tear", "gripper-teardown.pdf", "files", nil, "user", nil, nil)].map { id, name, group, origin, tie, by, reason in
+            var p = ProjectPageRow(id: id, name: name, type: "media", tie: tie, by: by)
+            p.group = ProjectMemoryGroup(rawValue: group) ?? .pages; p.origin = origin; p.reason = reason
+            return p
+        }
+        kept.pages += (0..<9).map { i in
+            var p = ProjectPageRow(id: "ep-\(i)", name: ["tray-sizes", "camera", "servo-order"][i % 3] + "-\(i + 1).md", type: nil,
+                                   lastSeen: today.adding(-i * 3).description, by: i == 1 ? "claude-code" : nil)
+            p.group = .files; p.episodeId = p.id; p.folder = "Bench notes"
+            return p
+        }
+        kept.pagesTotal = kept.pages.count
         let shots: [(String, ProjectTimeline, ProjectWork, ProjectPageTab, ISODay?, CGFloat)] = [
             ("now", rover, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216), ("hundreds", many, busy(), .now, nil, 1216),
             ("day", many, busy(), .now, today.adding(-1), 1216), ("work", many, busy(), .work, nil, 1216),
-            ("plan", many, busy(), .plan, nil, 1216), ("memories", rover, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 1216),
+            ("plan", many, busy(), .plan, nil, 1216),
             ("one", one, oneWork, .now, nil, 1216), ("none", empty, ProjectWork(project: "p"), .now, nil, 1216),
             ("narrow", many, busy(), .now, nil, 696), ("working", many, working, .now, nil, 1216),
+            ("memories", kept, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 1216),
+            ("memories-narrow", kept, try ProjectFixtures.work("rover-arm-project"), .memories, nil, 696),
             ("calendars", tied, try ProjectFixtures.work("rover-arm-project"), .now, nil, 1216),
             ("calendars-day", tied, try ProjectFixtures.work("rover-arm-project"), .now, today, 1216),
             ("calendars-narrow", tied, try ProjectFixtures.work("rover-arm-project"), .now, nil, 696),

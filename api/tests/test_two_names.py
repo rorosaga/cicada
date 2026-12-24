@@ -672,3 +672,172 @@ def test_a_short_last_word_ends_a_sentence_and_a_title_does_not():
     assert breaths("Guillermo Ibarra met Dr. Memo there") == ["Guillermo Ibarra met Dr. Memo there"]
     assert breaths("On the list:\nMemo\nGuillermo Ibarra") == ["On the list:\nMemo\nGuillermo Ibarra"]
     assert breaths("Éramos dos. Él ganó") == ["Éramos dos.", "Él ganó"]
+
+
+# --------------------------------------------------------------------------- the switch, the list of joins, Undo on a copy
+
+
+def held_name(memory, name: str, line: str, n: int = 1) -> None:
+    """A name with no page of its own yet, held with one fact and its account's post."""
+    from api.services import pending_store
+
+    ep = say(memory, "Zed", f"Zed waits {n}")
+    claim = Claim.from_dict({
+        "id": f"clm_2026-11-02_aaaaaaa{n}", "text": line, "subject": name.lower().replace(" ", "-"), "predicate": "posts",
+        "object": line, "object_kind": "literal", "observer": "agent", "confidence": 0.6, "valid_from": "2026-11-02",
+        "source_episodes": [ep]})
+    pending_store.upsert(memory, pending_store.PendingEntity(
+        name=name, type="person", description=line, source_episode=ep, confidence=0.6, tags=[], history_entries=[],
+        key_facts=["Posts on X as kitmor9."], links=[{"url": "https://x.com/kitmor9/status/12"}], held_claims=[claim.to_dict()]))
+    _commit(memory)
+
+
+def held_names(memory) -> list[str]:
+    from api.services import pending_store
+
+    return sorted(e.name for e in pending_store.load(memory))
+
+
+def settled_items(memory) -> list[str]:
+    return sorted(p.stem for p in (memory / "inbox" / "settled").glob("inbox-*.md"))
+
+
+def test_the_switch_is_a_file_read_each_time_and_off_when_it_is_gone(memory, capsys):
+    from api.scripts import two_names as cli
+
+    off = _Settings(memory)
+    off.two_names = False
+    memo(memory)
+    search_index.ensure_fresh(memory, wait=True, max_age_s=0)
+
+    def night(judge):
+        return run(two_names.run_tail(memory, off, user_triggered=True, judge=judge, screen=screen_all(), today=TODAY))
+
+    assert not two_names.on(off) and night(script(fact())).looked == 0
+    assert cli.main(["on"]) == 0 and two_names.on(off)
+    assert night(script(fact())).joined == 1
+    assert cli.main(["off"]) == 0 and not two_names.on(off) and cli.main(["status"]) == 0
+    assert "two names: off" in capsys.readouterr().out
+
+
+def test_turning_it_off_during_a_night_writes_nothing_more_and_the_pair_waits(memory):
+    from api.scripts import two_names as cli
+
+    cli.main(["on"])
+    off = _Settings(memory)
+    off.two_names = False
+    memo(memory)
+    search_index.ensure_fresh(memory, wait=True, max_age_s=0)
+    judge = script(fact())
+
+    async def turned_off_while_it_reads(system, prompt):
+        cli.main(["off"])
+        return await judge(system, prompt)
+
+    report = run(two_names.run_tail(memory, off, user_triggered=True, judge=turned_off_while_it_reads, screen=screen_all(),
+                                    today=TODAY))
+    assert report.joined == 0 and pages(memory) == {"memo", "guillermo-ibarra"} and settled_items(memory) == []
+    assert not two_names.has_work(memory)                   # off: nothing is kept back for it
+    cli.main(["on"])
+    assert two_names.has_work(memory)
+    assert run(two_names.run_tail(memory, off, user_triggered=True, judge=judge, screen=screen_all(), today=TODAY)).joined == 1
+
+
+def test_undo_gives_a_name_with_no_page_back_and_two_joins_into_one_page_go_newest_first(memory):
+    say(memory, "Kit Moreau", "Kit Moreau measures the harbour", aliases=["@kitmor9"])
+    held_name(memory, "Kit", "tide maps", 1)
+    held_name(memory, "Kit Mor9", "gauges", 2)
+    page = memory / "entities" / "kit-moreau.md"
+    before = page.read_bytes()
+    for _night in range(2):
+        assert tend(memory, script(ONE), ids=["kit", "kit-mor9", "kit-moreau"]).joined == 1
+    assert held_names(memory) == [] and b"tide maps" in page.read_bytes()
+    first, second = settled_items(memory)
+    with pytest.raises(inbox_tend.NotUndoable):
+        inbox_tend.undo_committed(memory, first)
+    inbox_tend.undo_committed(memory, second)
+    inbox_tend.undo_committed(memory, first)
+    bank_index.invalidate(memory)
+    assert page.read_bytes() == before and held_names(memory) == ["Kit", "Kit Mor9"] and opened(memory) == []
+    judge = script(ONE)
+    assert tend(memory, judge, ids=["kit", "kit-mor9", "kit-moreau"]).joined == 0
+
+
+def test_the_days_joins_are_listed_with_both_names_and_the_reason_and_nothing_is_written(memory, capsys):
+    from api.scripts import two_names as cli
+
+    memo(memory)
+    tend(memory, script(fact()))
+    item, = settled_items(memory)
+    before = _git(memory, "rev-parse", "HEAD"), _git(memory, "status", "--porcelain", "--ignored")
+    assert cli.main(["joins", "--memory", str(memory)]) == 0
+    out = capsys.readouterr().out
+    assert "1 join(s) by two names" in out and f"{item}  Memo  ->  Guillermo Ibarra" in out
+    assert A_LINE[:30] in out and "went away" not in out
+    assert cli.main(["joins", "--memory", str(memory), "--day", "2020-01-01"]) == 0 and "0 join(s)" in capsys.readouterr().out
+    assert (_git(memory, "rev-parse", "HEAD"), _git(memory, "status", "--porcelain", "--ignored")) == before
+    inbox_tend.undo_committed(memory, item)
+    cli.main(["joins", "--memory", str(memory)])
+    assert "[undone since]" in capsys.readouterr().out
+
+
+def test_a_join_by_another_rule_is_listed_by_what_happened_and_a_settle_that_joined_nothing_is_not(memory):
+    from api.scripts import two_names as cli
+
+    say(memory, "Kit Moreau", "Kit Moreau measures the harbour")
+    held_name(memory, "Kit", "tide maps", 1)
+    store = memory / "pending_entities.jsonl"
+    record = {"kind": "merge_suggestion", "entity_id": "kit", "entity_name": "Kit", "merge_target_hint": "kit-moreau",
+              "settled": {"group": "sleep", "rule": "said_in_conversation", "answer": "Yes", "reason": "r"}}
+    settled = memory / "inbox" / "settled"
+    settled.mkdir(exist_ok=True)
+    markdown_parser.write(settled / "inbox-901.md", record, "")
+    _commit(memory)                                          # nothing went away: no join
+    assert cli.joins(memory, date.today()) == ([], [])
+    store.write_text("", encoding="utf-8")
+    markdown_parser.write(settled / "inbox-902.md", record, "")
+    _commit(memory)
+    rows, gone = cli.joins(memory, date.today())
+    assert [(r["item"], r["name"], r["into_id"]) for r in rows] == [("inbox-902", "Kit", "kit-moreau")] and gone == []
+
+
+def test_undoing_two_pages_that_share_an_account_takes_the_account_off_both_and_the_check_says_so(memory, capsys, monkeypatch):
+    """"Two people" (`uncross_aliases`): nobody can say whose the account is, so neither page keeps it as a name."""
+    from api.scripts import two_names as cli
+
+    say(memory, "Kit", "Kit posts about tide maps", aliases=["@kitmor9"])
+    say(memory, "Kit Moreau", "Kit Moreau measures the harbour", aliases=["@kitmor9"])
+    assert tend(memory, script(ONE)).joined == 1
+    monkeypatch.setenv("CICADA_HOME", str(memory.parent / "home"))
+    assert cli.main(["undo-check", "--memory", str(memory), "--item", settled_items(memory)[0]]) == 0
+    out = capsys.readouterr().out
+    assert out.count("not the same in these lines") == 2 and "@kitmor9" in out and "MISSING" not in out
+
+
+@pytest.mark.parametrize("system", ["darwin", "linux"])      # each copies its own way: both are tried everywhere
+def test_undo_is_tried_on_a_copy_and_the_memory_stays_as_it_is(memory, monkeypatch, capsys, system):
+    from types import SimpleNamespace
+
+    from api.scripts import two_names as cli
+
+    monkeypatch.setattr(cli, "sys", SimpleNamespace(platform=system))
+    memo(memory)
+    tend(memory, script(fact()))
+    item, = settled_items(memory)
+    head = _git(memory, "rev-parse", "HEAD")
+    monkeypatch.setenv("CICADA_HOME", str(memory.parent / "home"))     # put back after the script points it at its own
+    assert cli.main(["undo-check", "--memory", str(memory), "--item", item]) == 0
+    out = capsys.readouterr().out
+    assert "entities/memo.md: as it was before the join" in out and "MISSING" not in out
+    assert _git(memory, "rev-parse", "HEAD") == head and pages(memory) == {"guillermo-ibarra"} and settled_items(memory) == [item]
+
+
+def test_a_memory_in_a_format_this_cicada_does_not_know_is_not_copied(memory, tmp_path):
+    from api.scripts import two_names as cli
+    from api.services import private_store
+
+    (memory / private_store.FORMAT_FILE).write_text('{"format": 99}', encoding="utf-8")
+    private_store.forget_checks()
+    with pytest.raises(private_store.UnknownFormat):
+        cli._copy(memory, tmp_path / "copy")
+    assert not (tmp_path / "copy").exists()

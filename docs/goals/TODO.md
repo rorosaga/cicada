@@ -1932,7 +1932,9 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 116 | The Mac app redesign: the answer as a conversation, a sidebar with words that collapses to just the icons; each piece adds its part here | In force |
 | 117 | The phone searches, asks and lists page names; the rest of the phone's step up as it is built | In force |
 | 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
+| 124 | The first launch is three screens and one card on Home; a memory that was here first is opened, and *Not now* on the notch means all it opens by itself | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
+| 123 | Several accounts of the person's on one source are told apart: the save names its account, its picture is the last its page showed, nothing is guessed | In force |
 | 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
@@ -4613,7 +4615,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    with what was said of each ("Is <short>, who sold you a kayak, the same person as <Full Name>, the notary who prepared
    your deed?"), at most three a run and ten open, brought up when either name is.
    (f) **Undo** is one tap in Settled by Sleep; undoing a join keeps the two apart for good.
-   (g) **Nothing is swept, and it ships off** (`CICADA_TWO_NAMES`). It looks at what changed since its last run. It goes on for
+   (g) **Nothing is swept, and it ships off** (its own switch, `api/scripts/two_names.py on|off`, no restart). It looks at what changed since its last run. It goes on for
    the owner after a dry run on a copy of his memory over the names of the last nights, the pairs read by a person; a pass
    over what was there before is a dry run of its own.
    Unchanged: an alias brings a page to the judge and never decides (2026-10-08), and a reference ("the wind house
@@ -4657,6 +4659,14 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an
    app's request), as a word and never a number, for the one line Home may show. The screens are in cicada-app.
    *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
+
+123. **Several accounts on one source are told apart (owner, 2026-12-22, via main; G291; amends ROR-114's "never a bank").** He
+   asked for several accounts per source: "at least know from what account it came, and showcase it with the latest pfp of
+   that account". My readings, marked as mine: the account is what the page he opened, the export he gave or the sign-in he
+   made says, never a cookie and never a new sign-in; the name goes on the save itself, in the memory; its picture stays
+   outside every memory, the last one its page showed, never fetched; what has no account stays unlabelled; with one account
+   nothing extra is shown. One account's list never takes anything from another's.
+   *Revisit when:* he wants a save's account guessed, or accounts of different sites joined as one person's.
 119. **A project's page shows the work as it comes in, its days, his calendars and its memories, on one page (owner, 2026-12-22, via main and the orchestrator; G141, G110, G224; amends ruling 45 Q6 and Q7, and ruling 48's five rows a section for this page's Work).**
    His words: "a better view for the project page would be one where i can see what conversations/agents have been working on it, as they come in, a deadlines/simplified calendar view, maybe small rounded corner squares per days like a github contribution graph with days lit up that have deadlines or smth, can sync my calendars, i can see what memories are part of the project, stuff like this". On the drawings: "yeah go ahead build it".
    **The page:** one strip of days, today where the two columns meet; behind it Work, newest first, every conversation and line of his with its app's mark; ahead of it Next, To do and Memories. A lit day and the list it opens come from one rule. Amount is green, a deadline and an event differ by shape and by words, never by colour alone.
@@ -4685,6 +4695,32 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    next. He finishes a project and opens it again; a finished one leaves the sidebar, asks nothing and is not called current to
    an agent. **Mine:** quiet and resting are one shelf, since both only mean nothing was heard; a part shows on its project's page
    and in a find, not in the list; finishing a project leaves its parts as they are.
+   **Built (slice 5, 2026-12-22): Memories in full.** People, pages, files and saves apart, why each is there, and Take out with
+   an Undo that puts back exactly what was. **Mine:** the files of a watched folder given to the project are its files, with no
+   tick more; one he takes out stays out however often it is edited; books and papers are pages, a save is a link he kept.
+124. **The first launch is three screens, then one card on Home (owner, 2026-12-22, via main and the orchestrator; G92, G145, G217; amends rulings 36 (D3), 39, 93 and 99 in where they are asked, never in what they allow).**
+   He asked for a first launch "as short and sweet as possible", with a memory that is already there recognised ("memory
+   bank detected") and a look at a notch notification before turning them on, and said yes to the pictures and to what they
+   leave out. **Hello** (or *Your memory is already here*, whose one button opens it) · **Connect your agents**, one click
+   each, with one line for who reads what comes in · **The notch**, *Turn on* or *Not now*. Then Home with one card: paste
+   what another AI app knows, press a question, get an answer before any Sleep. Six screens became three.
+   **What it replaces, in his earlier words:** the Permissions step (2026-11-03) and the Mac's tiles: each permission is
+   asked when its source is turned on, and all of them stay in Settings → Privacy & data; ruling 99's two agent switches in
+   onboarding (2026-12-05): the Agents page alone, still off until turned on; *Bring your memory* as a step (2026-12-01):
+   Home's card and Sources; the *Saved lists* step (2026-10-26, ruling 39's dated line): Sources, nothing ticked for the
+   person; agents grouped by company (2026-10-22, ruling 36 D3): one row each, by product name; "Then try it" (2026-10-24):
+   a row turns green when the agent first calls; *You're set*'s quote and the tour's offer (2026-09-24): the page is gone,
+   the tour starts from Help, Settings and the demo; the menu-bar worm's number explained before it appears (2026-10-23):
+   nothing explains it now, and the worm still arrives as setup closes.
+   **The notch:** *Turn on* is about the notch alone and reads nothing. *Not now* also stops its offers to read an app until
+   Settings turns the notch on. A browser's bookmarks keep their own click, and the notch asks why one was saved only after.
+   **A found memory** is said without who made it, since nothing records that; the screen names an agent only when it is
+   seen using it. Someone who already uses the app never meets this screen.
+   **My readings, marked as mine:** "What do you know about me?" leads the questions only with an engine that looks things
+   up in steps; a memory in one other known folder is used rather than starting an empty one, and with more than one
+   nothing is guessed; the two sounds of 2026-10-24 are one, since setup asks for no permission; Getting started offers
+   the browsers and apps found on this Mac again after setup, since setup no longer does.
+   *Revisit when:* people reach Home and never turn on a source, or ask what the number in the menu bar is.
 118. **A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code (owner, 2026-12-21; G135).** Asked after the code page left them with a code and nowhere to paste it. The page's one button copies the code and opens `cicada://sign-in`, which carries nothing (ruling 32 stands: no link carries the code); while a sign-in waits the Mac's notch and the phone show the same empty box, at most three times in a row before it stays quiet. Whose sign-in it is comes from the person's tap alone, never from the page, the return address or the app they were connecting (security review of #1524); raw conversations never start on. Muse starts with search, read, record, ask and reminders. Reopen the app's own mark when an app proves who it is at `/token`.
 117. **The phone searches, asks and lists page names (owner, 2026-12-21 ~21:45, via main and the orchestrator; G91, G212; amends ruling 38 §2's "Reading memory on the phone goes through the Claude and ChatGPT apps" and ruling 95's one page at a time).**
    He said yes to the phone's step up and to its four rulings as recommended: the phone may search, ask and list page
@@ -5888,7 +5924,15 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     pins on the stand-in. **Check that first on the owner's capped run**, since nothing here has reached the real API.
     **Decided against, for now:** the Message Batches API (50% off, but 29-day retention and no zero-retention option for
     a person's words, up to 24 hours a stage, and no pause; worth cents a batch on Haiku 5.5. **Revisit** for a large first
-    import on Sonnet, on the owner's word). **Plan-only steps stay plan-only, on the owner's ruling:** ruling 44's web
+    import on Sonnet, on the owner's word).
+    **Amended 2026-12-22 (the owner):** *"maybe the bulk thing can be smth hidden as a lab beta feature or smth but i
+    wouldnt have it as default"*. The batches get a switch, Settings → Sleep → Labs, *Half-price Sleep*: off by default,
+    drawn only when a run would be charged on a Claude API key (a plan or another provider never sees it), never turned on
+    from the phone, and saying before it is on that a Sleep can take hours (in one trial, 9 to 10 December on the earlier
+    build, calls took 64 to 140 s and one night 39 hours), that agents can't change your memory's pages while it runs, and that Anthropic keeps the text for up to 29 days (its batch
+    store; a batch is not covered by zero data retention). ``CICADA_SLEEP_BATCH_API`` still pins it. It names a ratio and
+    never a figure, so ruling 12's price places are unchanged. **Revisit** when a measured night on batches finishes by
+    morning. **Plan-only steps stay plan-only, on the owner's ruling:** ruling 44's web
     context (`web_context.py`, the `metered_only` branch) and proposed ruling 54's handle settling (`web_lookup.py`'s
     `why != "plan"`); each is a one-line change, costed in G237. Changed-source reads need no engine at all (`source_refresh`).
     **Not yet proved:** no call has reached the real API; G237 names the one small run that does. **Revisit** if that run

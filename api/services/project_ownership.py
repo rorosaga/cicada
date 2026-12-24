@@ -573,7 +573,7 @@ def conversation_episodes(memory_path: Path, episode: str) -> list[str]:
 
 
 @page_lock.locked
-def tie(memory_path: Path, stem: str, episode: str, *, remove: bool = False, by: str = "user",
+def tie(memory_path: Path, stem: str, episode: str, *, remove: bool = False, undo: bool = False, by: str = "user",
         session: str | None = None, trusted: bool = True, reason: str | None = None) -> list[str]:
     """Tie a conversation to the project by hand, or untie it — every episode of the conversation at once
     (:func:`conversation_episodes`), in one page write, so a conversation never comes back through an older episode.
@@ -582,7 +582,8 @@ def tie(memory_path: Path, stem: str, episode: str, *, remove: bool = False, by:
     it again lifts the untie. An agent's tie is recorded with its name and its reason; an agent on the person's trust
     list ties at once, any other only proposes (``proposed: true``, ruling 56: never counted until the person takes it).
     An agent may untie only what it tied (the "withdraw only what it wrote" rail), which drops its tie and never marks
-    the conversation untied. Every check runs before anything is written: a refusal writes nothing."""
+    the conversation untied. ``undo`` is the person taking their untie back: the page is as it was before
+    (:func:`_undone`). Every check runs before anything is written: a refusal writes nothing."""
     from api.services import evidence
 
     if not evidence.is_episode_id(episode):
@@ -600,7 +601,11 @@ def tie(memory_path: Path, stem: str, episode: str, *, remove: bool = False, by:
         removed = [x for x in (fm.get(REMOVED_KEY) or []) if _entry_episode(x)]
         untied = set(tied(fm, REMOVED_KEY))
         ours = set(episodes)
-        if remove:
+        if undo and person:
+            if not ours & untied:
+                return False
+            added, removed = _undone(added, removed, ours, _entry_episode)
+        elif remove:
             if not person:
                 mine = [x for x in added if _entry_episode(x) in ours and isinstance(x, dict) and x.get("by") == by]
                 if not mine:
@@ -610,8 +615,9 @@ def tie(memory_path: Path, stem: str, episode: str, *, remove: bool = False, by:
             else:
                 if ours <= untied and not any(_entry_episode(x) in ours for x in added):
                     return False
+                was = {_entry_episode(x): x for x in added if _entry_episode(x) in ours}
                 added = [x for x in added if _entry_episode(x) not in ours]
-                removed += [e for e in episodes if e not in untied]
+                removed += [{"episode": e, "was": was[e]} if e in was else e for e in episodes if e not in untied]
         else:
             if ours & untied and not person:
                 raise OwnershipError("The person untied that conversation from this project; it stays untied.")
@@ -725,12 +731,19 @@ def page_entries(fm: dict | None, key: str) -> list:
     return [x for x in raw if _entry_page(x)] if isinstance(raw, list) else []
 
 
+def _undone(added: list, removed: list, ours: set[str], entry) -> tuple[list, list]:
+    """``(added, removed)`` with the person's untie of ``ours`` taken back. A removal keeps the hand tie it replaced
+    (``was``), so a page an agent tied comes back as that agent's, never as the person's own word."""
+    back = [x["was"] for x in removed if entry(x) in ours and isinstance(x, dict) and x.get("was")]
+    return [x for x in added if entry(x) not in ours] + back, [x for x in removed if entry(x) not in ours]
+
+
 def pages(fm: dict | None, key: str) -> list[str]:
     return list(dict.fromkeys(e for e in (_entry_page(x) for x in page_entries(fm, key)) if e))
 
 
 @page_lock.locked
-def tie_page(memory_path: Path, stem: str, entity: str, *, remove: bool = False, by: str = "user",
+def tie_page(memory_path: Path, stem: str, entity: str, *, remove: bool = False, undo: bool = False, by: str = "user",
              session: str | None = None, trusted: bool = True, reason: str | None = None) -> list[str]:
     """Tie a page to the project by hand ("Add"), or say it is "Not part of it".
 
@@ -739,7 +752,9 @@ def tie_page(memory_path: Path, stem: str, entity: str, *, remove: bool = False,
     agent on the person's trust list (G198, ``page_editors``) ties at once; any other agent's tie is recorded as a
     PROPOSAL (``proposed: true``) the person takes or turns down on the panel — never drawn as part of the project
     until then. An agent removes only what it tied or proposed (the withdraw-only-what-it-wrote rail) and never marks a
-    page "Not part of it". Every check runs before anything is written: a refusal writes nothing."""
+    page "Not part of it". ``undo`` is the person taking their "Not part of it" back: the page is as it was before, an
+    agent's tie with its reason included (:func:`_undone`). Every check runs before anything is written: a refusal
+    writes nothing."""
     from api.services.id_utils import resolve_entity_file
 
     page = resolve_entity_file(memory_path, str(entity or "").strip())
@@ -772,13 +787,17 @@ def tie_page(memory_path: Path, stem: str, entity: str, *, remove: bool = False,
         removed = page_entries(fm, PAGES_REMOVED_KEY)
         untied = target in {_entry_page(x) for x in removed}
         mine = [x for x in added if _entry_page(x) == target]
-        if remove:
+        if undo and person:
+            if not untied:
+                return False
+            added, removed = _undone(added, removed, {target}, _entry_page)
+        elif remove:
             if person:
                 if untied and not mine:
                     return False
                 added = [x for x in added if _entry_page(x) != target]
                 if not untied:
-                    removed.append(target)
+                    removed.append({"entity": target, "was": mine[-1]} if mine else target)
             else:
                 own = [x for x in mine if isinstance(x, dict) and x.get("by") == by]
                 if not own:
@@ -843,7 +862,7 @@ def check_attachable(memory_path: Path, entity: str) -> str:
     return page.stem
 
 
-def attach(memory_path: Path, stem: str, entity: str, *, remove: bool = False) -> list[str]:
+def attach(memory_path: Path, stem: str, entity: str, *, remove: bool = False, undo: bool = False) -> list[str]:
     """The person attaches a page to their project, or takes it off — one door for every kind of page (owner
     2026-11-04: "selecting entity pages from different sources … that will be linked to a project"). A GitHub
     repository page becomes one of the project's repositories (ruling 53: ``github_repos.link``, the one writer of
@@ -853,7 +872,7 @@ def attach(memory_path: Path, stem: str, entity: str, *, remove: bool = False) -
     repo = repository_page(memory_path, entity)
     project = markdown_parser.parse(_page(memory_path, stem), ledger=False).frontmatter or {}
     if repo is None or str(project.get("type") or "") != "project":
-        return tie_page(memory_path, stem, entity, remove=remove)
+        return tie_page(memory_path, stem, entity, remove=remove, undo=undo)
     from api.services import github_repos
 
     try:
@@ -861,7 +880,7 @@ def attach(memory_path: Path, stem: str, entity: str, *, remove: bool = False) -
     except (LookupError, github_repos.LinkRefused) as exc:
         raise OwnershipError(f"Nothing changed: {exc}") from exc
     if remove or repo in pages(project, PAGES_REMOVED_KEY):
-        paths += tie_page(memory_path, stem, repo, remove=remove)
+        paths += tie_page(memory_path, stem, repo, remove=remove, undo=undo)
     return list(dict.fromkeys(paths))
 
 

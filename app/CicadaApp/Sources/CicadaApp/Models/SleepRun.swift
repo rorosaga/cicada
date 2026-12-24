@@ -62,6 +62,25 @@ struct SleepSpendStatus: Codable, Equatable, Hashable {
     }
 }
 
+/// `GET /sleep/engine`'s `batchApi` (G237, the Labs switch *Half-price Sleep*): whether a run is charged on a Claude
+/// API key (only then is the switch drawn), its state, and whether this computer's setup fixes it.
+struct SleepBatchApiStatus: Codable, Equatable, Hashable {
+    var available: Bool
+    var on: Bool
+    var locked: Bool
+
+    init(available: Bool = false, on: Bool = false, locked: Bool = false) {
+        self.available = available; self.on = on; self.locked = locked
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = ((try? c.decodeIfPresent(Bool.self, forKey: .available)) ?? nil) ?? false
+        on = ((try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? nil) ?? false
+        locked = ((try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? nil) ?? false
+    }
+}
+
 struct SleepReserveStatus: Codable, Equatable, Hashable {
     var pct: Int?
     var choices: [Int]
@@ -262,6 +281,8 @@ enum SleepRunOptionsChange: Equatable {
     case keepAwake(Bool)
     /// G243 (owner 2026-11-30): with the lid closed and an external display, let the display sleep while it holds.
     case keepAwakeScreenOff(Bool)
+    /// G237: Sleep's calls on a Claude API key go through the Message Batches API (*Half-price Sleep*).
+    case batchApi(Bool)
 
     var body: [String: Any] {
         switch self {
@@ -272,6 +293,7 @@ enum SleepRunOptionsChange: Equatable {
         case .scheduledUsePlan(let on): ["scheduledUsePlan": on]
         case .keepAwake(let on): ["keepAwake": on]
         case .keepAwakeScreenOff(let on): ["keepAwakeScreenOff": on]
+        case .batchApi(let on): ["batchApi": on]
         }
     }
 }

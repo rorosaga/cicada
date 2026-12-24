@@ -36,6 +36,7 @@ from api.models.schemas import (
     SleepEngineResponse,
     SleepReserveStatus,
     SleepSpendStatus,
+    SleepBatchApiStatus,
     SleepReserveWindow,
 )
 from api.services import (agent_engine, anthropic_credential, anthropic_models, cli_engines, codex_app_server,
@@ -475,6 +476,20 @@ def _reserve_status(settings: Settings, reg, manual_engine: str) -> SleepReserve
                               applies=applies, windows=windows)
 
 
+def _batch_api_status(settings: Settings, reg, previews: SleepEnginePreviews) -> SleepBatchApiStatus:
+    """The Labs switch: there only for someone whose runs are charged on a Claude API key (or its sign-in)."""
+    from api.services import anthropic_credential, direct_engines, sleep_run_prefs
+
+    env = byok.provider("anthropic").env
+    on_claude_key = any(p.billing == "charged" and direct_engines.for_model(p.model) is direct_engines.ANTHROPIC
+                        for p in (previews.manual, previews.scheduled))
+    pinned = "sleep_batch_api" in getattr(settings, "model_fields_set", ())
+    return SleepBatchApiStatus(
+        available=on_claude_key and (anthropic_credential.uses_signin() or secrets.has_secret(env)),
+        on=bool(settings.sleep_batch_api) if pinned else sleep_run_prefs.load(reg).batch_api,
+        locked=pinned)
+
+
 def _spend_status(reg, manual_billing: str | None) -> SleepSpendStatus:
     """The spending limit (ROR-102): what is set, and whether a run you start would be charged per use."""
     from api.services import sleep_run_prefs, sleep_spend
@@ -534,6 +549,7 @@ async def build_response(settings: Settings, reg) -> SleepEngineResponse:
         anthropic_credential=anthropic_credential.choice(),
         reserve=_reserve_status(settings, reg, preview.manual.engine),
         spend=_spend_status(reg, preview.manual.billing),
+        batch_api=_batch_api_status(settings, reg, preview),
         run_keeps_engine=run_keeps_engine(settings, preview),
         auto_local_kept_on=_auto_local_kept_on(reg),
     )

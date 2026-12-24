@@ -5,7 +5,6 @@ import Foundation
 extension Copy {
     public enum MemoryImport {
         public static let title = "Bring your memory"
-        public static let onboardingSubline = "Ask your other AI apps what they remember about you."
         public static let sourcesLine = "Ask another AI app for what it remembers about you, and keep it here."
         public static let other = "Another app"
 
@@ -54,6 +53,5 @@ extension Copy {
 
         public static let advanced = "Advanced: import full chat history"
         public static let advancedSummary = "A .zip export from Claude, ChatGPT or Gemini"
-        public static let chooseExport = "Choose an export…"
     }
 }

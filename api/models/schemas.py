@@ -2508,6 +2508,12 @@ class ProjectPageRow(CamelModel):
     qualifier: Optional[str] = None
     display_name: Optional[str] = None
     reason: Optional[str] = None    # ruling 56 (g141-10): an agent's one sentence on why it tied or proposed it
+    # g141-13 (ruling 119): the group it is listed in (people | pages | files | saves), the app a save or a file came
+    # from, and for a file of a watched folder its episode and the folder's name; ``by`` is then who last wrote it.
+    group: str = "pages"
+    origin: Optional[str] = None
+    episode_id: Optional[str] = None
+    folder: Optional[str] = None
 
 
 class ProjectInfluence(CamelModel):
@@ -2636,12 +2642,14 @@ class ProjectPatch(CamelModel):
 class ConversationTie(CamelModel):
     episode: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own untie back, as it was before
 
 
 class PageTie(CamelModel):
     """"Add" (a page id) or "Not part of it" (``remove``) on "Pages in this project"."""
     entity: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own "Take out" back, as it was before
 
 
 class InfluenceCreate(CamelModel):
@@ -4941,6 +4949,7 @@ class SleepEngineResponse(CamelModel):
     # run's observations; ``null`` = nothing could tell yet).
     reserve: Optional["SleepReserveStatus"] = None
     spend: Optional["SleepSpendStatus"] = None
+    batch_api: Optional["SleepBatchApiStatus"] = None
     # A run of this bank is reading on the engine it resolved at its start or Continue, and that is not
     # what the choice above resolves to now: the change applies from the next start or Continue.
     run_keeps_engine: bool = False
@@ -4961,6 +4970,15 @@ class SleepSpendStatus(CamelModel):
     limit_usd: Optional[float] = None
     choices: list[int] = Field(default_factory=list)
     applies: bool = False
+
+
+class SleepBatchApiStatus(CamelModel):
+    """G237, the Labs switch *Half-price Sleep*. ``available``: a run you start, or a scheduled one, is charged on a
+    Claude API key (no other engine can use it, so the app shows nothing otherwise). ``locked``: an operator's
+    ``CICADA_SLEEP_BATCH_API`` decides it."""
+    available: bool = False
+    on: bool = False
+    locked: bool = False
 
 
 class SleepRunOptions(CamelModel):
@@ -4986,6 +5004,9 @@ class SleepRunOptions(CamelModel):
     # G243 (owner 2026-11-30): with the lid closed and an external display, Caffeinate lets the display sleep after
     # 10 minutes without input while it holds the Mac awake. On by default.
     keep_awake_screen_off: bool = True
+    # G237 (owner 2026-12-22): Sleep's calls on a Claude API key go through the Message Batches API, half the price; a
+    # Sleep can take hours. Off by default.
+    batch_api: bool = False
 
 
 class CaffeinateManual(CamelModel):
@@ -5035,6 +5056,7 @@ class SleepRunOptionsUpdate(CamelModel):
     keep_awake: Optional[bool] = None
     light_old_saves: Optional[bool] = None
     keep_awake_screen_off: Optional[bool] = None
+    batch_api: Optional[bool] = None
 
 
 class SleepTriggerBody(BaseModel):
@@ -6153,6 +6175,7 @@ class SavesFilter(CamelModel):
     stream: str | None = Field(None, max_length=120)
     folder: str | None = Field(None, max_length=200)
     author: str | None = Field(None, max_length=80)
+    account: str | None = Field(None, max_length=80)
     group: str | None = Field(None, max_length=80)
     q: str | None = Field(None, max_length=200)
 

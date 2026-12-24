@@ -20,7 +20,7 @@ final class MenuBarManager: NSObject {
     /// intro are two inputs, and the item shows only when both allow it.
     var isVisible: Bool { MenuBarIntro.shows(preference: preference, phase: introPhase) }
     private var preference = true
-    /// `.waiting` from a fresh install's launch until onboarding's *Meet your bookworm* step is passed or skipped.
+    /// `.waiting` from a fresh install's launch until setup is finished or left.
     private(set) var introPhase: MenuBarIntro.Phase = .done
     @ObservationIgnored private var flight: MenuBarFlight?
     /// Onboarding v3 — the hello in progress (`greet()`): which of the pose's beats shows now.
@@ -87,7 +87,7 @@ final class MenuBarManager: NSObject {
                 flight.fly(image: cg, from: start, to: target) { [weak self] in
                     button.alphaValue = 1
                     self?.flight = nil
-                    // Onboarding v3's closing beat: it lands, and says hello in its own frames.
+                    // Setup's closing beat: it lands, and says hello in its own frames.
                     self?.greet()
                 }
             }
@@ -96,8 +96,7 @@ final class MenuBarManager: NSObject {
 
     /// Onboarding v3 (2026-10-24, after HeyClicky's live notch) — the real menu-bar worm says hello: the happy pose's
     /// frames after its key frame, each on its own sheet time (ruling 18), under the real state's overlay (a waiting
-    /// worm keeps its number), then back to its own animation. *Meet your bookworm* asks for it while it talks about the
-    /// worm (a rerun, where the item is already up), and the flight asks for it on landing. Nothing under Reduce
+    /// worm keeps its number), then back to its own animation. The flight asks for it on landing. Nothing under Reduce
     /// Motion, while hidden, or mid-flight (`MenuBarGreeting.greets`).
     func greet() {
         guard MenuBarGreeting.greets(isVisible: isVisible, reduceMotion: reduceMotion, flying: flight != nil),

@@ -17,6 +17,8 @@ enum ProjectChange: Equatable, Sendable {
     case withdrawInfluence(id: String, claimId: String?, page: String?, ref: String?, predicate: String?)
     /// Decision 10 (2026-10-28): Pages in this project — Add a page (`name` paints the row at once) or "Not part of it".
     case tiePage(id: String, entity: String, name: String?, type: String?, remove: Bool)
+    /// Undo after Take out: the page or file is as it was, an agent's tie included.
+    case giveBack(id: String, page: ProjectPageRow)
 
     /// Ruling 119: the calendars it shows, the whole list (`shown` paints them at once). Nothing is written to a calendar.
     case calendars(id: String, shown: [ProjectCalendar])
@@ -26,7 +28,7 @@ enum ProjectChange: Equatable, Sendable {
         case .create: return nil
         case .accept(let id, _), .dismiss(let id), .header(let id, _, _), .finish(let id, _), .tie(let id, _, _),
              .addInfluence(let id, _, _, _, _, _), .withdrawInfluence(let id, _, _, _, _),
-             .tiePage(let id, _, _, _, _), .calendars(let id, _):
+             .tiePage(let id, _, _, _, _), .giveBack(let id, _), .calendars(let id, _):
             return id
         }
     }
@@ -73,6 +75,9 @@ enum ProjectChange: Equatable, Sendable {
             return ("POST", APIClient.projectPath(id, "influences", "withdraw"), body)
         case .tiePage(let id, let entity, _, _, let remove):
             return ("POST", APIClient.projectPath(id, "pages"), ["entity": entity, "remove": remove])
+        case .giveBack(let id, let page):
+            return page.episodeId.map { ("POST", APIClient.projectPath(id, "conversations"), ["episode": $0, "undo": true]) }
+                ?? ("POST", APIClient.projectPath(id, "pages"), ["entity": page.id, "undo": true])
         case .calendars(let id, let shown):
             return ("PUT", APIClient.projectPath(id, "calendars"), ["ids": shown.map(\.id)])
         }

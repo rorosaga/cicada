@@ -38,9 +38,10 @@ enum HomeSetup {
 }
 
 /// Owner fix round (2026-10-22): after onboarding v2, Getting started never asks again what onboarding just covered.
-/// The rows already on or coming in fold into one line; only open rows (off, needs the person, failed) stay; the past
-/// chats and *Also on this Mac* offers — onboarding's Sources and Agents steps — go. Before onboarding (or on a bank it
-/// never ran for) everything shows as before.
+/// The rows already on or coming in fold into one line; only open rows (off, needs the person, failed) stay, and the past
+/// chats go: Home's first card asked for what another AI app knows. *Also on this Mac* stays, without its agents: setup
+/// lists those, but since ruling 124 it asks about no source, so this is where one is offered. Before onboarding (or on a
+/// bank it never ran for) everything shows as before.
 struct GettingStartedFold: Equatable {
     var openRows: [GettingStartedRow]
     /// How many rows folded into the one line (0: no line).
@@ -61,7 +62,13 @@ struct GettingStartedFold: Equatable {
             }
         }
         return GettingStartedFold(openRows: open, covered: rows.count - open.count, showsPastChats: false,
-                                  showsAlsoFound: false)
+                                  showsAlsoFound: showsAlsoFound)
+    }
+
+    /// What *Also on this Mac* offers: everything found, less the agents once setup has listed them.
+    static func offers(_ found: [FoundItem], onboarded: Bool) -> [FoundItem] {
+        guard onboarded else { return found }
+        return found.filter { if case .agent = $0.id { false } else { true } }
     }
 }
 
@@ -84,7 +91,7 @@ enum GettingStartedPresentation: Equatable {
 
 /// Home's blocks, in the order the person's state asks for (owner 2026-10-14).
 enum HomeBlockID: Equatable, CaseIterable {
-    case setup, today, needsYou, reminders, readingSites, lastRead, tour, tip
+    case start, setup, today, needsYou, reminders, readingSites, lastRead, tip
 }
 
 enum HomeArrangement: Equatable {
@@ -97,13 +104,12 @@ enum HomeArrangement: Equatable {
         setupVisible && !graduated ? .firstWeek : .returning
     }
 
-    /// *Make it yours* never sits above Needs you (DR-38, P-a "the work leads"). The tour offer leads the first week:
-    /// onboarding's last page asked for it, and below the tall setup card it would start off-screen; for a returning
-    /// person it follows Needs you.
+    /// *Make it yours* never sits above Needs you (DR-38, P-a "the work leads"). Onboarding's
+    /// one card leads while it is there (`HomeStart`).
     var order: [HomeBlockID] {
         switch self {
-        case .firstWeek: [.tour, .setup, .today, .needsYou, .reminders, .readingSites, .lastRead, .tip]
-        case .returning: [.needsYou, .reminders, .readingSites, .today, .lastRead, .tour, .tip, .setup]
+        case .firstWeek: [.start, .setup, .today, .needsYou, .reminders, .readingSites, .lastRead, .tip]
+        case .returning: [.start, .needsYou, .reminders, .readingSites, .today, .lastRead, .tip, .setup]
         }
     }
 }

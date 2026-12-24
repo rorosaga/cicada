@@ -53,6 +53,7 @@ from api.services import (
     saved_at,
     saved_lists,
     saved_posts,
+    save_accounts,
     save_folders,
     source_overview,
     substack_lists,
@@ -914,7 +915,16 @@ def build(memory_path: Path, *, channels: list[dict], connectors_connected: dict
                 stream["state"] = "on"
                 stream["lastReadAt"] = _z(eps.harness_last.get(spec.note))
             streams.append(stream)
-        out.append({"id": group.id, "label": group.label, "account": _account(group, memory_path), "streams": streams})
+        source = {"id": group.id, "label": group.label, "account": _account(group, memory_path), "streams": streams}
+        # G291: each of the person's accounts there, with its picture. The app draws them from two up.
+        if group.account_key:
+            accounts = save_accounts.known(memory_path, group.account_key)
+        else:
+            accounts = [a for origin in sorted(save_accounts.CHAT_ORIGINS) if group.id == "chat-exports"
+                        for a in save_accounts.several(memory_path, origin)]
+        if accounts:
+            source["accounts"] = accounts
+        out.append(source)
     return {"shape": SHAPE, "sources": out}
 
 

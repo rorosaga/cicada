@@ -2,80 +2,16 @@ import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
 
-/// 2026-10-26 (owner) — saved lists asked once in onboarding, pre-ticked, the answer the consent; every "Import a file"
+/// 2026-10-26 (owner) — a saved list's yes is one write; every "Import a file"
 /// source says where its file comes from; the Calendar row names the accounts it includes and how Google's joins.
 final class SourcesDefaultsCalendarTests: XCTestCase {
-    // MARK: Saved lists step
-
-    func testTheListsStartUntickedAndAnEarlierYesKeepsItsLists() {
-        XCTAssertEqual(SavedListsStepModel.initialTicks(nil), [], "owner 2026-12-03: nothing pre-ticked")
-        var settings = ReadingSettingsResponse()
-        XCTAssertEqual(SavedListsStepModel.initialTicks(settings), [], "no yes yet: nothing ticked")
-        settings.agentEnabled = true
-        settings.ackCurrent = true
-        settings.savedListsOff = ["instagram": true]
-        settings.youtubeListsOff = YouTubeListSwitches(watchLater: false, history: true)
-        XCTAssertEqual(SavedListsStepModel.initialTicks(settings),
-                       [.youtubeWatchLater, .x, .linkedin], "an off the person chose is never re-ticked")
-    }
-
-    func testTheAnswerTurnsTickedOnWithConsentAndRecordsTheRestOff() {
-        let write = SavedListsStepModel.write([.youtubeHistory, .x])
-        XCTAssertTrue(write.consent)
-        XCTAssertEqual(write.youtubeLists, ["watch_later": false, "history": true])
-        XCTAssertEqual(write.savedLists, ["x": true, "instagram": false, "linkedin": false])
-        let none = SavedListsStepModel.write([])
-        XCTAssertFalse(none.consent, "nothing ticked is no consent: nothing turns on")
-        XCTAssertEqual(none.savedLists.values.filter { $0 }.count, 0)
-        XCTAssertEqual(SavedListsStepModel.primaryTitle([]), Copy.onboardingContinue)
-        XCTAssertEqual(SavedListsStepModel.primaryTitle([.x]), Copy.savedListsKeep)
-    }
-
-    /// Prod tester pass: ticks nothing answered are an offer, so Skip clears them and says "Not now"; once agent reading
-    /// is allowed (a rerun) they describe lists that are on and stay.
-    func testSkipLeavesNothingTickedThatIsNotOn() {
-        XCTAssertEqual(SavedListsStepModel.ticksAfterSkip(Set(SavedListItem.allCases), consented: false), [])
-        XCTAssertEqual(SavedListsStepModel.ticksAfterSkip([.x], consented: true), [.x])
-        XCTAssertEqual(SavedListsStepModel.skipTitle(onSavedLists: true, consented: false), Copy.savedListsNotNow)
-        XCTAssertEqual(SavedListsStepModel.skipTitle(onSavedLists: true, consented: true), Copy.onboardingSkip)
-        XCTAssertEqual(SavedListsStepModel.skipTitle(onSavedLists: false, consented: false), Copy.onboardingSkip)
-    }
-
-    /// Review of #474 (blocker): Skip on *Saved lists* ran the consent button's PUT — everything pre-ticked, so agent
-    /// reading, its acknowledgement and all five lists turned on. Skip moves on and sends nothing.
-    func testSkipSendsNoWrite() throws {
-        XCTAssertFalse(SavedListsStepModel.writes(on: .skip))
-        XCTAssertTrue(SavedListsStepModel.writes(on: .primary))
-        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first {
-            $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift") })
-        let view = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(view.contains("consented: readingConsented)) { skip() }"),
-                      "the foot's Skip goes through skip(), never advance()")
-        let start = try XCTUnwrap(view.range(of: "private func skip() {"))
-        let body = String(view[start.upperBound...].prefix(700))
-        let end = body.range(of: "\n    }")?.lowerBound ?? body.endIndex
-        let skipBody = String(body[..<end])
-        XCTAssertFalse(skipBody.contains("saveLists"), "Skip never sends the step's answer")
-        XCTAssertFalse(skipBody.contains("advance("), "advance() sends Saved lists' answer")
-        XCTAssertFalse(skipBody.contains("setReadingSettings"))
-        XCTAssertTrue(skipBody.contains("go(next, .pointer)"))
-        XCTAssertTrue(view.contains("case .savedLists where SavedListsStepModel.writes(on: .primary): saveLists(input)"))
-    }
+    // MARK: Saved lists
 
     func testTheWriteRidesOnePutWithNoSiteGrant() {
-        let write = SavedListsStepModel.write(Set(SavedListItem.allCases))
         let body = APIClient.readingSettingsBody(agentEnabled: true, acknowledge: true,
-                                                 youtubeLists: write.youtubeLists, savedLists: write.savedLists)
+                                                 youtubeLists: ["watch_later": true], savedLists: ["x": true])
         XCTAssertNil(body["sites"], "a saved list is a standing ask for one page, never the site")
         XCTAssertEqual(body["acknowledge"] as? Bool, true)
-    }
-
-    func testTheStepsWordsStayInTheBudget() {
-        let step = OnboardingWords.steps.first { $0.name == "saved lists" }
-        XCTAssertNotNil(step)
-        XCTAssertLessThanOrEqual(OnboardingWords.count([step!.title]), OnboardingWords.titleCap)
-        XCTAssertLessThanOrEqual(OnboardingWords.count(step!.body), OnboardingWords.bodyCap)
-        XCTAssertTrue(Copy.savedListsSubline.contains("terms"), "the sites' terms are said before the answer")
     }
 
     func testReadingSettingsDecodesTheRecordedOffs() throws {

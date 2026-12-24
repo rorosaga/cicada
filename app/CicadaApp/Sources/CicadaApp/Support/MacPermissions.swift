@@ -1,6 +1,6 @@
 import Foundation
 
-// Onboarding's Permissions step (owner 2026-11-03, G92): every macOS permission Cicada's app can use, one row each, its
+// Settings → Privacy & data's Permissions (owner 2026-11-03, G92; out of setup since ruling 124): every macOS permission Cicada's app can use, one row each, its
 // state live and its one button doing the right thing for that kind. The decisions are here, pure, so the step and
 // Settings → Privacy & data render the same rows and the rules are tested without a window (`MacPermissionsTests`).
 //

@@ -7,15 +7,6 @@ import Foundation
 
 /// Where a permission was asked, so a relaunch comes back to the same step.
 enum PermissionPlace: Equatable {
-    /// Onboarding's Sources step on a first run; `browser` is the browser channel whose tick asked (Safari), started
-    /// again on return.
-    case onboarding(browser: String?)
-    /// The same step in a rerun (Settings → General's *Run setup again*). The bank may read as onboarded or hold pages
-    /// after the relaunch, so the first-run gate would not raise onboarding again: the app shell reopens the rerun
-    /// itself (`ContentView.evaluateFirstRun`).
-    case onboardingRerun(browser: String?)
-    /// Onboarding's Permissions step (owner 2026-11-03), first run or rerun.
-    case onboardingPermissions(rerun: Bool)
     /// Sources → Traces (Screen Recording, Accessibility).
     case traces
     /// Settings → Privacy & data's Permissions card.
@@ -25,9 +16,6 @@ enum PermissionPlace: Equatable {
 
     var word: String {
         switch self {
-        case .onboarding(let browser): browser.map { "onboarding:\($0)" } ?? "onboarding"
-        case .onboardingRerun(let browser): browser.map { "rerun:\($0)" } ?? "rerun"
-        case .onboardingPermissions(let rerun): rerun ? "rerun-permissions" : "permissions"
         case .traces: "traces"
         case .settings: "settings"
         case .sources: "sources"
@@ -38,47 +26,9 @@ enum PermissionPlace: Equatable {
         switch word {
         case "traces": self = .traces
         case "settings": self = .settings
-        case "permissions": self = .onboardingPermissions(rerun: false)
-        case "rerun-permissions": self = .onboardingPermissions(rerun: true)
         case "sources": self = .sources
-        case "onboarding": self = .onboarding(browser: nil)
-        case "rerun": self = .onboardingRerun(browser: nil)
-        default:
-            if word.hasPrefix("onboarding:") {
-                let browser = String(word.dropFirst("onboarding:".count))
-                self = .onboarding(browser: browser.isEmpty ? nil : browser)
-            } else if word.hasPrefix("rerun:") {
-                let browser = String(word.dropFirst("rerun:".count))
-                self = .onboardingRerun(browser: browser.isEmpty ? nil : browser)
-            } else {
-                return nil
-            }
-        }
-    }
-
-    /// Onboarding's own places, first run or rerun: onboarding consumes their marker, never the app shell.
-    var isOnboarding: Bool {
-        switch self {
-        case .onboarding, .onboardingRerun, .onboardingPermissions: true
-        case .traces, .sources, .settings: false
-        }
-    }
-
-    var isRerun: Bool {
-        switch self {
-        case .onboardingRerun, .onboardingPermissions(rerun: true): true
-        default: false
-        }
-    }
-
-    /// Onboarding's Permissions step asked (its relaunch lands there, not on Sources).
-    var isPermissionsStep: Bool { if case .onboardingPermissions = self { true } else { false } }
-
-    /// The browser whose tick asked, for either onboarding place.
-    var browser: String? {
-        switch self {
-        case .onboarding(let browser), .onboardingRerun(let browser): browser
-        case .onboardingPermissions, .traces, .sources, .settings: nil
+        // The places onboarding asked from until ruling 124 (a marker lives ten minutes, so an older build's is dropped).
+        default: return nil
         }
     }
 }
@@ -107,34 +57,12 @@ struct PermissionResume: Equatable {
 
     func save(_ defaults: UserDefaults = .standard) { defaults.set(encoded, forKey: Self.defaultsKey) }
 
-    /// The waiting marker if it is fresh, left in place (the app shell asks whether onboarding must reopen; onboarding
-    /// itself then takes it).
-    static func peek(now: Date = Date(), defaults: UserDefaults = .standard) -> PermissionResume? {
-        guard let raw = defaults.string(forKey: defaultsKey), let marker = decode(raw),
-              now.timeIntervalSince(marker.at) <= maxAge, now.timeIntervalSince(marker.at) >= -60 else { return nil }
-        return marker
-    }
-
-    /// After a relaunch, whether the app shell must raise onboarding itself, and in which mode: an onboarding marker
-    /// is waiting while the first-run gate (settled) will not raise it — always so for a rerun, whose bank keeps its
-    /// pages. Nil: nothing to reopen, or the gate already shows onboarding (a first run), which takes the marker.
-    static func reopensOnboarding(_ marker: PermissionResume?, gateShows: Bool) -> OnboardingMode? {
-        guard let marker, marker.place.isOnboarding, !gateShows else { return nil }
-        return marker.place.isRerun ? .rerun : .firstRun
-    }
-
-    /// The marker, if one is waiting and fresh, for a caller that handles `matching` places — removed once read. A
-    /// stale or unreadable marker is removed too; one for another caller's place is left for that caller.
-    static func take(matching: (PermissionPlace) -> Bool, now: Date = Date(),
-                     defaults: UserDefaults = .standard) -> PermissionResume? {
+    /// The marker, if one is waiting and fresh, removed once read. A stale or unreadable one is removed too.
+    static func take(now: Date = Date(), defaults: UserDefaults = .standard) -> PermissionResume? {
         guard let raw = defaults.string(forKey: defaultsKey) else { return nil }
-        guard let marker = decode(raw), now.timeIntervalSince(marker.at) <= maxAge,
-              now.timeIntervalSince(marker.at) >= -60 else {
-            defaults.removeObject(forKey: defaultsKey)
-            return nil
-        }
-        guard matching(marker.place) else { return nil }
         defaults.removeObject(forKey: defaultsKey)
+        guard let marker = decode(raw), now.timeIntervalSince(marker.at) <= maxAge,
+              now.timeIntervalSince(marker.at) >= -60 else { return nil }
         return marker
     }
 }

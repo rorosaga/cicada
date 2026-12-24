@@ -134,21 +134,8 @@ final class MacPermissionsTests: XCTestCase {
 
     // MARK: Where a relaunch comes back
 
-    func testTheStepsAndSettingsPlacesRoundTripAndComeBackToThemselves() {
-        for place in [PermissionPlace.onboardingPermissions(rerun: false), .onboardingPermissions(rerun: true), .settings] {
-            XCTAssertEqual(PermissionPlace(word: place.word), place)
-        }
-        XCTAssertTrue(PermissionPlace.onboardingPermissions(rerun: false).isOnboarding)
-        XCTAssertTrue(PermissionPlace.onboardingPermissions(rerun: false).isPermissionsStep)
-        XCTAssertFalse(PermissionPlace.onboardingPermissions(rerun: false).isRerun)
-        XCTAssertTrue(PermissionPlace.onboardingPermissions(rerun: true).isRerun)
-        XCTAssertNil(PermissionPlace.onboardingPermissions(rerun: true).browser)
-        XCTAssertFalse(PermissionPlace.settings.isOnboarding, "the app shell takes a Settings marker, never onboarding")
-        XCTAssertFalse(PermissionPlace.onboarding(browser: "safari").isPermissionsStep)
-        let marker = PermissionResume(kind: .fullDiskAccess, place: .onboardingPermissions(rerun: true),
-                                      at: Date(timeIntervalSince1970: 1_800_000_000))
-        XCTAssertEqual(PermissionResume.decode(marker.encoded), marker)
-        XCTAssertEqual(PermissionResume.reopensOnboarding(marker, gateShows: false), .rerun)
+    func testTheSettingsPlaceRoundTrips() {
+        XCTAssertEqual(PermissionPlace(word: PermissionPlace.settings.word), .settings)
     }
 
     // MARK: Words and rails, as source

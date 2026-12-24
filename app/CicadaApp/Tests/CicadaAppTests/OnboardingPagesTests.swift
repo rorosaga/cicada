@@ -3,52 +3,44 @@ import XCTest
 @testable import CicadaApp
 @testable import CicadaUI
 
-/// Onboarding v2 (2026-10-22) — six steps since *Meet your bookworm* (owner 2026-10-23), one frame, a visible Skip on
-/// the working steps and the worm's, and the keyboard never animates.
+/// Onboarding v2 (2026-10-22) — one frame, and the keyboard never animates; three screens since
+/// ruling 124 (2026-12-22).
 final class OnboardingPagesTests: XCTestCase {
-    /// D2 (owner 2026-12-03): six steps — Permissions joined Sources as Your Mac, Meet your bookworm's line is Done's
-    /// worm's, and Saved lists shows only once an agent is connected on this Mac (seven then).
-    func testSixStepsInTheFlowsOrderWithTheSplitFrameAndSkipOnTheWorkingSteps() {
-        XCTAssertEqual(OnboardingPage.shown(agentConnected: false), [.welcome, .intelligence, .agents, .sources, .memory,
-                                                                     .done])
-        XCTAssertEqual(OnboardingPage.shown(agentConnected: true), [.welcome, .intelligence, .agents, .sources, .memory,
-                                                                    .savedLists, .done])
-        XCTAssertEqual(OnboardingPage.stepCount(agentConnected: false), 6)
-        XCTAssertEqual(OnboardingPage.stepCount(agentConnected: true), 7)
-        XCTAssertEqual(OnboardingPage.shown(agentConnected: false).map { $0.step(agentConnected: false) },
-                       [1, 2, 3, 4, 5, 6])
-        XCTAssertEqual(OnboardingPage.done.step(agentConnected: true), 7)
-        XCTAssertEqual(OnboardingPage.agents.next(agentConnected: false), .sources, "Your Mac asks and reads on one page")
-        XCTAssertEqual(OnboardingPage.welcome.next(agentConnected: false), .intelligence)
-        XCTAssertEqual(OnboardingPage.sources.next(agentConnected: false), .memory,
-                       "another AI app's memory follows Your Mac (owner 2026-12-01)")
-        XCTAssertEqual(OnboardingPage.memory.next(agentConnected: false), .done, "no agent: no saved-lists step")
-        XCTAssertEqual(OnboardingPage.memory.next(agentConnected: true), .savedLists)
-        XCTAssertEqual(OnboardingPage.savedLists.next(agentConnected: true), .done)
-        XCTAssertEqual(OnboardingPage.done.previous(agentConnected: false), .memory)
-        XCTAssertEqual(OnboardingPage.done.previous(agentConnected: true), .savedLists)
-        XCTAssertNil(OnboardingPage.done.next(agentConnected: true))
-        XCTAssertEqual(OnboardingPage.allCases.filter(\.isSplit), [.intelligence, .agents, .sources, .memory, .savedLists])
-        XCTAssertEqual(OnboardingPage.allCases.filter(\.skippable), [.intelligence, .agents, .sources, .memory, .savedLists])
+    /// Ruling 124 ("as short and sweet as possible"): three screens, and only the middle one is the split frame.
+    func testThreeScreensInTheFlowsOrder() {
+        XCTAssertEqual(OnboardingPage.allCases, [.welcome, .agents, .notch])
+        XCTAssertEqual(OnboardingPage.allCases.map(\.number), [1, 2, 3])
+        XCTAssertEqual(OnboardingPage.allCases.map(\.next), [.agents, .notch, nil])
+        XCTAssertEqual(OnboardingPage.allCases.filter(\.isSplit), [.agents])
     }
 
-    /// Hyrum mode B — every step name either flow could have stored maps to a step that exists, and each new step
+    /// Hyrum mode B — every step name any build could have stored maps to a screen that exists, and each screen
     /// round-trips through its stored word.
     func testEveryStoredStepNameMapsToAStepThatExists() {
         for page in OnboardingPage.allCases { XCTAssertEqual(OnboardingPage(stored: page.storedName), page) }
-        XCTAssertEqual(OnboardingPage(stored: "import"), .sources)
-        XCTAssertEqual(OnboardingPage(stored: "whoReads"), .intelligence)
-        XCTAssertEqual(OnboardingPage(stored: "skills"), .sources)
-        XCTAssertEqual(OnboardingPage(stored: "keepRunning"), .done)
-        XCTAssertEqual(OnboardingPage(stored: "ready"), .done)
-        XCTAssertEqual(OnboardingPage(stored: "menuBar"), .done, "D2: the worm's step resumes on Done")
-        XCTAssertEqual(OnboardingPage(stored: "savedLists"), .savedLists)
-        XCTAssertEqual(OnboardingPage(stored: "memory"), .memory)
-        XCTAssertEqual(OnboardingPage(stored: "permissions"), .sources, "D2: Permissions is part of Your Mac")
-        XCTAssertEqual(OnboardingPage(stored: "sources"), .sources, "a stored Sources stays on Sources, never moves")
-        XCTAssertEqual(OnboardingPage(stored: "done"), .done, "a step stored before the worm's step still lands on Done")
+        for stored in ["intelligence", "whoReads"] { XCTAssertEqual(OnboardingPage(stored: stored), .agents, stored) }
+        for stored in ["sources", "import", "skills", "permissions", "memory", "savedLists", "done", "ready", "keepRunning",
+                       "menuBar"] {
+            XCTAssertEqual(OnboardingPage(stored: stored), .notch, stored)
+        }
         XCTAssertNil(OnboardingPage(stored: "3"), "a raw number is never a step")
         XCTAssertNil(OnboardingPage(stored: ""))
+    }
+
+    /// §9 2026-12-22 (8): the system draws a large control at one size, so at the largest text Continue stood small beside
+    /// a grown Back. The buttons follow the text size, by the same factor, and nothing moves at the default one.
+    @MainActor func testTheFootsButtonsFollowTheTextSize() throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("the older bezel has one height") }
+        let saved = CicadaTheme.uiScale
+        defer { CicadaTheme.uiScale = saved }
+        func heights() -> [CGFloat] {
+            [NSHostingView(rootView: PrimaryActionButton(title: "Continue", large: true) {}).fittingSize.height,
+             NSHostingView(rootView: OnboardingOutlinedButton(title: "Not now") {}).fittingSize.height]
+        }
+        CicadaTheme.uiScale = 1
+        let usual = heights()
+        CicadaTheme.uiScale = 1.4
+        for (now, was) in zip(heights(), usual) { XCTAssertEqual(now, was * 1.4, accuracy: 1.5) }
     }
 
     /// Owner 2026-10-16 — the study room is onboarding's one illustration: the worm's mood says what each step is about,
@@ -56,10 +48,7 @@ final class OnboardingPagesTests: XCTestCase {
     /// number of cells so the room runs edge to edge (ROR-118), and the Welcome's card is 800 pt over a 5 pt room.
     func testTheRoomIsOnboardingsIllustrationAtWholePoints() {
         XCTAssertEqual(OnboardingPage.welcome.roomMood, .awake)
-        XCTAssertEqual(OnboardingPage.intelligence.roomMood, .reading)
-        XCTAssertEqual(OnboardingPage.sources.roomMood, .reading)
         XCTAssertEqual(OnboardingPage.agents.roomMood, .happy)
-        XCTAssertEqual(OnboardingPage.done.roomMood, .happy)
         XCTAssertEqual(OnboardingRoomLayout.paneCell(windowWidth: 1440, scale: 1), 5, "112 columns at 5 pt, every prop whole")
         // Round 6: the original art cropped a little top and bottom, never more than the room has, worm rows whole.
         XCTAssertLessThanOrEqual(OnboardingRoomLayout.cropTopRows + OnboardingRoomLayout.cropRows, RoomLattice.rows)
@@ -100,9 +89,9 @@ final class OnboardingPagesTests: XCTestCase {
     }
 
     func testASegmentJumpsOnlyToAPageReachedAndNeverPastGetStarted() {
-        XCTAssertTrue(OnboardingNav.canJump(to: .intelligence, furthest: .sources, ownerSaved: true))
-        XCTAssertFalse(OnboardingNav.canJump(to: .done, furthest: .sources, ownerSaved: true))
-        XCTAssertFalse(OnboardingNav.canJump(to: .intelligence, furthest: .intelligence, ownerSaved: false), "R-OB2")
+        XCTAssertTrue(OnboardingNav.canJump(to: .agents, furthest: .notch, ownerSaved: true))
+        XCTAssertFalse(OnboardingNav.canJump(to: .notch, furthest: .agents, ownerSaved: true))
+        XCTAssertFalse(OnboardingNav.canJump(to: .agents, furthest: .agents, ownerSaved: false), "R-OB2")
         XCTAssertTrue(OnboardingNav.canJump(to: .welcome, furthest: .agents, ownerSaved: false))
     }
 
@@ -116,7 +105,6 @@ final class OnboardingPagesTests: XCTestCase {
             for width in [CGFloat(800), 1000, 1200, 1440, 1800] {
                 let pane = OnboardingLayout.paneWidth(windowWidth: width, scale: scale)
                 XCTAssertTrue(pane == 0 || width - pane >= OnboardingLayout.minColumn * scale - 0.5, "\(width)@\(scale)")
-                XCTAssertLessThanOrEqual(OnboardingLayout.cardWidth(windowWidth: width, scale: scale), width - 32 * scale)
                 XCTAssertLessThanOrEqual(OnboardingLayout.welcomeWidth(windowWidth: width, scale: scale), width - 32 * scale)
                 XCTAssertEqual(pane.truncatingRemainder(dividingBy: CGFloat(OnboardingRoomLayout.cropCols)), 0, "a whole cell wide, never ground beside the room")
             }

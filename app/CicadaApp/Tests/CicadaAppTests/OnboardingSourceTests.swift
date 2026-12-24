@@ -11,10 +11,9 @@ final class OnboardingSourceTests: XCTestCase {
 
     /// Ruling 58 — a new memory still starts from an export, and nothing in the app asks for another one or looks for it.
     func testANewMemoryIsOfferedAnImportAndExportsAreOneTime() throws {
-        // Owner 2026-12-01: a chat export is Bring your memory's Advanced fold.
-        let step = try source("Views/Onboarding/MemoryStep.swift")
-        XCTAssertTrue(step.contains("Copy.sourcesHowToExport"), "How to get an export")
-        XCTAssertTrue(step.contains("onSeeHow(.claude)"))
+        // Ruling 124: Home's one card brings another AI app's memory in; a dropped export still starts on Hello.
+        XCTAssertTrue(try source("Views/Home/HomeStartCard.swift").contains("MemoryImportFlow(model: model)"))
+        XCTAssertTrue(try source("Views/Onboarding/OnboardingView.swift").contains("runner.start(.dropped(id)"))
         for file in try ThemeTokenTests.swiftSources() {
             let text = try String(contentsOf: file, encoding: .utf8)
             for gone in ["ExportHabit", "ExportArrivalWatcher", "WeeklyReminderItems", "offerArrival"] {
@@ -47,15 +46,6 @@ final class OnboardingSourceTests: XCTestCase {
         XCTAssertFalse(try source("Views/Connect/ConnectView.swift").contains("bundleAutoRecall"))
     }
 
-    /// The Sources step opens the Sources page's own detail for Messages and the browser-read accounts, so every consent
-    /// and switch there is the page's (one source of words), and ticks go through the one turn-on.
-    func testTheSourcesStepReusesTheSourcesPagesRows() throws {
-        let text = try source("Views/Onboarding/SourcesStep.swift")
-        XCTAssertTrue(text.contains("SourceCatalogDetail(row:"))
-        XCTAssertTrue(text.contains("onTick(entry, !on)"))
-        XCTAssertTrue(try source("Views/Onboarding/OnboardingView.swift").contains("runner.start(entry.id"))
-    }
-
     /// Seam 1 — the one door opens the paged flow; the demo is still `SetupRunner.demoPlan` (seam 2).
     func testTheGateAndTheDoorsRaiseThePagedFlow() throws {
         let content = try source("/ContentView.swift")
@@ -68,8 +58,8 @@ final class OnboardingSourceTests: XCTestCase {
     func testGetStartedRunsTheOwnerSaveBeforeAnythingStarts() throws {
         let text = try source("Views/Onboarding/OnboardingView.swift")
         XCTAssertTrue(text.contains("OnboardingFlow.beginSteps(name:"))
-        let tick = try XCTUnwrap(text.range(of: "private func tick(")).upperBound
-        XCTAssertTrue(text[tick...].prefix(200).contains("guard ownerSaved"), "no tick before the owner is saved")
+        let tick = try XCTUnwrap(text.range(of: "private func startDrops(")).upperBound
+        XCTAssertTrue(text[tick...].prefix(200).contains("guard ownerSaved"), "no drop starts before the owner is saved")
     }
 
     /// DR-60 — ⏎ never animates.
@@ -79,32 +69,9 @@ final class OnboardingSourceTests: XCTestCase {
         XCTAssertTrue(text.contains("advance(.keyboard)"))
     }
 
-    /// R-OB15 / DR-18 / G153 — the quote is not the quote face and not a cited span.
-    func testTheQuoteIsNeverTheQuoteFace() throws {
-        let text = try source("Views/Onboarding/DonePage.swift")
-        XCTAssertFalse(text.contains("quoteFont"))
-        XCTAssertFalse(text.contains("CitedSpan"))
-    }
-
     /// Owner 2026-10-16 — onboarding's illustration is the study room, not a painting (R-OB20's pane retired).
     func testTheOnboardingIllustrationIsTheRoom() throws {
         XCTAssertTrue(try source("Views/Onboarding/OnboardingRoom.swift").contains("SceneryRoomArt("))
         XCTAssertFalse(try source("Views/Onboarding/OnboardingView.swift").contains("PaintedScene"))
-    }
-
-    /// Design-refs pattern 12 — the working steps show Skip beside the one primary.
-    func testTheWorkingStepsShowAVisibleSkip() throws {
-        let text = try source("Views/Onboarding/OnboardingView.swift")
-        XCTAssertTrue(text.contains("if page.skippable"))
-        // #725 (G92): the foot's title goes through `SavedListsStepModel.skipTitle`, which reads "Skip this step" on every
-        // step but a first run's saved lists (where it reads "Not now").
-        XCTAssertTrue(text.contains("SavedListsStepModel.skipTitle"))
-        XCTAssertTrue(try source("Support/OnboardingSteps.swift").contains(": Copy.onboardingSkip"))
-    }
-
-    /// QA 2026-10-16 — every step opens at its top: the frame's one ScrollView is identified by the step, so a step
-    /// never inherits the previous step's scroll offset.
-    func testEachStepOpensAtTheTop() throws {
-        XCTAssertTrue(try source("Views/Onboarding/OnboardingView.swift").contains(".id(page)"))
     }
 }

@@ -284,9 +284,6 @@ public enum CicadaMotion {
     public static func pageFade(reduceMotion: Bool) -> Animation {
         reduceMotion ? fade : CicadaCurve.out(pageFadeDuration)
     }
-    public static func cardFade(reduceMotion: Bool) -> Animation {
-        reduceMotion ? fade : CicadaCurve.out(cardFadeDuration)
-    }
     public static func rowLeave(reduceMotion: Bool) -> Animation {
         reduceMotion ? fade : CicadaCurve.out(rowLeaveDuration)
     }

@@ -72,6 +72,8 @@ struct OnboardingRowLine<Trailing: View, Below: View>: View {
     var detail: String? = nil
     var status: (word: String, on: Bool)? = nil
     var detailLines = 1
+    /// A list of agents is as long as the Mac has them: its rows are shorter, so the line under them stays in sight.
+    var minHeight: CGFloat = 92
     @ViewBuilder var trailing: () -> Trailing
     @ViewBuilder var below: () -> Below
 
@@ -98,18 +100,18 @@ struct OnboardingRowLine<Trailing: View, Below: View>: View {
             }
             below()
         }
-        .padding(.vertical, CicadaTheme.spacingSM)
+        .padding(.vertical, minHeight < 92 ? CicadaTheme.scaled(4) : CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.spacingMD)
-        .frame(maxWidth: .infinity, minHeight: CicadaTheme.scaled(92), alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: CicadaTheme.scaled(minHeight), alignment: .leading)
     }
 }
 
 extension OnboardingRowLine where Below == EmptyView {
     init(logo: String?, name: String, systemFallback: String = LogoTile.monogramFallback, prominentGlyph: Bool = false,
-         detail: String? = nil, status: (word: String, on: Bool)? = nil, detailLines: Int = 1,
+         detail: String? = nil, status: (word: String, on: Bool)? = nil, detailLines: Int = 1, minHeight: CGFloat = 92,
          @ViewBuilder trailing: @escaping () -> Trailing) {
         self.init(logo: logo, name: name, systemFallback: systemFallback, prominentGlyph: prominentGlyph, detail: detail,
-                  status: status, detailLines: detailLines, trailing: trailing, below: { EmptyView() })
+                  status: status, detailLines: detailLines, minHeight: minHeight, trailing: trailing, below: { EmptyView() })
     }
 }
 
@@ -220,7 +222,10 @@ struct OnboardingOutlinedButton: View {
 
     var body: some View {
         Button(action: action) {
-            if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
+            Group {
+                if let systemImage { Label(title, systemImage: systemImage) } else { Text(title) }
+            }
+            .largeControlLabel()
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
@@ -228,8 +233,7 @@ struct OnboardingOutlinedButton: View {
 }
 
 /// The way out of the whole flow (ROR-118 round 4): *Set up later* (*Close* on a rerun) with a close mark, in the
-/// window's top corner on every step that has one — the place a window's own exit lives — so it is never mistaken
-/// for *Skip this step*, which sits in the foot beside Continue and only moves on.
+/// window's top corner, the place a window's own exit lives, so it is never mistaken for the foot's way forward.
 struct OnboardingLeaveLink: View {
     let title: String
     let action: () -> Void

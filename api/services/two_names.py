@@ -56,6 +56,8 @@ from api.services import (engine_errors, full_name_join, given_names, person_dup
 RULE = "two_names_one"
 APART = "two_names_apart"
 DETECTED = "two_names"
+#: The step's own switch in ``$CICADA_HOME``: there is on, gone is off (:func:`on`).
+SWITCH = "two-names-on"
 #: Names one run asks the small model about, candidates each is shown beside, and pairs the main model reads. Names past
 #: the cap wait for the next runs, the newest :data:`MAX_TODO` of them: one said again comes back by itself.
 SCREEN = 60
@@ -1012,10 +1014,28 @@ async def _commit(memory_path: Path, paths: list[str]) -> None:
         logger.warning(f"Two names commit failed: {type(exc).__name__}")
 
 
+def switch_path() -> Path:
+    from api.services.auth import cicada_home
+
+    return cicada_home() / SWITCH
+
+
+def on(settings=None) -> bool:
+    """Is the step on, on this computer? Its own file (``api/scripts/two_names.py on|off``), read each time so off needs no
+    restart, or ``CICADA_TWO_NAMES``."""
+    if getattr(settings, "two_names", False):
+        return True
+    try:
+        return switch_path().is_file()
+    except OSError:
+        return False
+
+
 async def tend(memory_path: Path, settings, judge, screen, *, today: date | None = None, dry_run: bool = False,
-               trace=None, ids: list[str] | None = None) -> Report:
+               trace=None, ids: list[str] | None = None, still_on=lambda: True) -> Report:
     """One run. ``ids``: look at these instead of what changed (a dry run). ``dry_run`` writes and remembers nothing;
-    ``trace(row)`` is handed each pair read, for a private report."""
+    ``trace(row)`` is handed each pair read, for a private report. ``still_on``: asked before each pair is read and before
+    it is written, so turning the step off stops a run on its way; the pairs left wait."""
     from api.services import search_index, silence_close, same_name_tend
 
     memory_path, today, report = Path(memory_path), today or date.today(), Report()
@@ -1094,6 +1114,10 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
             if settled & set(pair):
                 again += pair                # one of them is another page now: read against it next time
                 continue
+            if not still_on():
+                report.skip("switched_off")
+                again += pair
+                continue
             a, b = ordered(all_[pair[0]], all_[pair[1]])
             case, why = await asyncio.to_thread(case_of, memory_path, a, b, None, account[pair])
             if case is None:
@@ -1119,6 +1143,10 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
             outcome = await assess(memory_path, case, a, b, judge, speaker=speaker, alone=alone, account=account[pair])
             report.read += 1
             report.calls += outcome.calls
+            if not still_on():
+                report.skip("switched_off")
+                again += pair
+                continue
             if trace is not None:
                 trace({"a": a, "b": b, "outcome": outcome, "alone": alone, "form": fit[pair]})
             # What the memory keeps of it: people whose names fit, or a pair that reads like one or like nothing either way.
@@ -1148,7 +1176,7 @@ async def tend(memory_path: Path, settings, judge, screen, *, today: date | None
                 if not outcome.quiet and alone:
                     waiting.append((a, b, outcome))
         room = MAX_OPEN - _open_questions(memory_path)
-        for a, b, outcome in waiting:
+        for a, b, outcome in waiting if still_on() else ():
             pair = tuple(sorted((a.id, b.id)))
             if (not (a.page and b.page) or settled & set(pair) or "asked" in same_name_doubts.names(memory_path).get(pair, {})
                     or silence_close.asked_and_quiet(memory_path, a.id, b.id)):
@@ -1188,7 +1216,9 @@ def _open_questions(memory_path: Path) -> int:
 
 def has_work(memory_path: Path) -> bool:
     """Did the last run leave names over its cap (`question_steps`)? What tonight changes is not known before tonight."""
-    return bool(_state(Path(memory_path)).get("todo"))
+    from api.config import get_settings
+
+    return on(get_settings()) and bool(_state(Path(memory_path)).get("todo"))
 
 
 async def run_tail(memory_path: Path, settings, *, user_triggered: bool, judge=None, screen=None,
@@ -1198,7 +1228,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, judge=N
 
     report, memory_path = Report(), Path(memory_path)
     try:
-        if demo_guard.is_demo(memory_path) or not getattr(settings, "two_names", False):
+        if demo_guard.is_demo(memory_path) or not on(settings):
             return report
         if judge is None:
             strong, why = await same_name_tend.main_engine(settings, user_triggered=user_triggered)
@@ -1213,7 +1243,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, judge=N
             async def screen(system: str, prompt: str) -> object:
                 return await entity_resolver._same_name_ask(small, system, prompt)
 
-        return await tend(memory_path, settings, judge, screen, today=today)
+        return await tend(memory_path, settings, judge, screen, today=today, still_on=lambda: on(settings))
     except (engine_errors.EngineThrottled, engine_errors.EngineExhausted, engine_errors.EngineOverage):
         report.skip("plan_limit")
     except Exception as exc:  # noqa: BLE001 - never fails a Sleep

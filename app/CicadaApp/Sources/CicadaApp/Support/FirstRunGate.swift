@@ -37,6 +37,8 @@ enum FirstRunGate {
     ///     through the Welcome's or Settings' demo plan, which marks it onboarded one step AFTER the switch. Between
     ///     the two, `Store.bank` already names the demo while `Store.graph` still holds the previous (empty) bank's
     ///     graph, so Settings → General's *Explore the demo* opened the Welcome inside the demo (QA 2026-10-16).
+    ///   - freshInstall: this app has never run here (`MenuBarIntro` is waiting), so a memory with pages was made by an
+    ///     agent before it: the Welcome says so and opens it (`FoundMemory`). Anyone who ran the app before never sees it.
     /// - Returns: `true` only when the bank is known, unonboarded, not the demo, and its
     ///   graph has loaded and is empty.
     static func shouldShow(
@@ -44,9 +46,10 @@ enum FirstRunGate {
         isOnboarded: Bool,
         graphLoaded: Bool,
         graphIsEmpty: Bool,
-        isDemo: Bool = false
+        isDemo: Bool = false,
+        freshInstall: Bool = false
     ) -> Bool {
-        bankResolved && !isOnboarded && !isDemo && graphLoaded && graphIsEmpty
+        bankResolved && !isOnboarded && !isDemo && graphLoaded && (graphIsEmpty || freshInstall)
     }
 }
 
