@@ -10,14 +10,17 @@ import CicadaUI
 struct BrowserIdentityArea: View {
     let site: String
     let browser: BrowserRead
+    /// G291: the person's accounts there. One: its picture stands before its name. Several: the tabs over the items name
+    /// them, so nothing is named here.
+    var accounts: [OwnAccount] = []
     let tryAgain: () -> Void
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
 
     private var signedOut: Bool { browser.state == .signedOut }
     /// "Couldn't read" pauses the same week, so it can be tried again the same way.
     private var retryable: Bool { signedOut || browser.state == .couldntRead }
-    private var handle: String? { BrowserIdentity.display(browser.handle) }
-    private var profile: URL? { BrowserIdentity.profileURL(browser.profileURL) }
+    private var handle: String? { BrowserIdentity.handle(browser, accounts: accounts) }
+    private var profile: URL? { accounts.count > 1 ? nil : BrowserIdentity.profileURL(browser.profileURL ?? accounts.first?.profileUrl) }
 
     var body: some View {
         if retryable || handle != nil || profile != nil {
@@ -32,10 +35,14 @@ struct BrowserIdentityArea: View {
 
     private var identity: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
-            Image(systemName: "person.crop.circle")
-                .font(CicadaTheme.icon(.inline))
-                .foregroundStyle(CicadaTheme.textTertiary)
-                .accessibilityHidden(true)
+            if let account = accounts.first, account.picturePath != nil {
+                OwnAccountPicture(account: account, side: 18)
+            } else {
+                Image(systemName: "person.crop.circle")
+                    .font(CicadaTheme.icon(.inline))
+                    .foregroundStyle(CicadaTheme.textTertiary)
+                    .accessibilityHidden(true)
+            }
             if let handle {
                 Text(handle)
                     .font(CicadaTheme.metaFont)
@@ -62,6 +69,11 @@ enum BrowserIdentity {
     static func profileURL(_ raw: String?) -> URL? {
         guard let raw, let url = ItemPlaceOpen.webURL(raw), url.scheme?.lowercased() == "https" else { return nil }
         return url
+    }
+
+    /// The one name the account's row shows: none with several accounts, whose tabs name them.
+    static func handle(_ browser: BrowserRead, accounts: [OwnAccount]) -> String? {
+        accounts.count > 1 ? nil : accounts.first?.name ?? display(browser.handle)
     }
 
     /// "@name", except a handle the site writes with its own prefix ("u/name") which is shown as it is.

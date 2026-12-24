@@ -1174,11 +1174,12 @@ def session_primer(memory_path: Path, harness: str) -> Injection:
     Cicada" header. It is the text MCP ``initialize`` sends, cached the same way
     (``handshake.load_or_build``), because Claude Code truncates an MCP server's
     instructions (R-H8) and a harness that never asks for ``cicada_handshake``
-    should still start informed. The handshake's ≤ 1,800-token budget keeps it
+    should still start informed. Claude Code gets the short text
+    (``handshake.session_contract``). The handshake's ≤ 1,800-token budget keeps it
     inside both harnesses' caps. ``handshake.record`` is not called: its row
     lands in the events file and would tick the app's consumption domain."""
     variant = harness if harness in handshake.VARIANTS else "generic"
-    text, _meta = handshake.load_or_build(Path(memory_path), variant=variant)
+    text, _meta = handshake.load_or_build(Path(memory_path), variant=variant, session=True)
     return Injection(f"{recall_text.PRIMER_HEADER}\n\n{text}", (), "primer")
 
 
@@ -1572,7 +1573,7 @@ def _slice(deadline: float, seconds: float) -> float:
 
 def _primer(memory_path: Path, harness: str, reserve: int) -> str:
     variant = harness if harness in handshake.VARIANTS else "generic"
-    return handshake.load_or_build(Path(memory_path), variant=variant, reserve=reserve)[0]
+    return handshake.load_or_build(Path(memory_path), variant=variant, reserve=reserve, session=True)[0]
 
 
 def _has_pointer(ctx) -> bool:

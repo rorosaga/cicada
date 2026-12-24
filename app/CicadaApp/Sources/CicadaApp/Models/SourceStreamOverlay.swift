@@ -108,6 +108,8 @@ struct ResolvedStream: Equatable, Identifiable, Sendable {
 struct ResolvedStreams: Equatable, Sendable {
     var sources: [String: [ResolvedStream]] = [:]
     var accounts: [String: StreamAccount] = [:]
+    /// G291: every account of the person's own there, by source.
+    var ownAccounts: [String: [OwnAccount]] = [:]
 
     var isEmpty: Bool { sources.isEmpty }
 
@@ -131,6 +133,7 @@ enum SourceStreamOverlay {
                 resolve(stream, of: source.id, entry: entry, app: app, readerKeys: readerKeys, now: now)
             }
             if let account = source.account { out.accounts[source.id] = account }
+            if !source.accounts.isEmpty { out.ownAccounts[source.id] = source.accounts }
         }
         return out
     }

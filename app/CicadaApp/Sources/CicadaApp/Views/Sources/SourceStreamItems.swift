@@ -14,6 +14,8 @@ import CicadaUI
 /// One item as a card. The whole card is one button; where it opens is the same hand-off as every captured list.
 struct SourceItemCard: View {
     let item: ChannelItem
+    /// G291: the person's own accounts it came from, last on the footer with their pictures.
+    var from: [OwnAccount] = []
     /// Whether the card names its site (a mark and the host): only away from the source's own page, where every item is
     /// from that site and saying so again is noise (DR-38). Never a letter: `SiteIcon` draws the family's real mark.
     var showsSite = false
@@ -65,6 +67,10 @@ struct SourceItemCard: View {
             }
             Text(SourceItemCardText.footer(item, today: today, showsSite: showsSite, omitting: omittingList).joined(separator: " · "))
                 .monospacedDigit()
+            if !from.isEmpty {
+                OwnAccountFaces(accounts: from, side: 14, ground: .clear)
+                Text(Copy.Accounts.from(from.map(\.name)))
+            }
         }
         .font(CicadaTheme.metaFont)
         .foregroundStyle(CicadaTheme.textTertiary)
@@ -73,7 +79,8 @@ struct SourceItemCard: View {
     }
 
     private var spoken: String {
-        ([item.title, SourceItemCardText.words(item)].compactMap { $0 } + SourceItemCardText.footer(item, today: today, showsSite: showsSite, omitting: omittingList))
+        ([item.title, SourceItemCardText.words(item)].compactMap { $0 } + SourceItemCardText.footer(item, today: today, showsSite: showsSite, omitting: omittingList)
+            + (from.isEmpty ? [] : [Copy.Accounts.from(from.map(\.name))]))
             .joined(separator: ", ")
     }
 }
@@ -84,6 +91,7 @@ struct SourceItemCard: View {
 /// never a button inside the card's own.
 struct SourceItemRow: View {
     let item: ChannelItem
+    var accounts: [OwnAccount] = []
     var omittingList: String?
     let today: ISODay
     let route: CapturedItemRoute?
@@ -91,7 +99,7 @@ struct SourceItemRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SourceItemCard(item: item, omittingList: omittingList, today: today, route: route, open: open)
+            SourceItemCard(item: item, from: OwnAccount.named(item.savedFrom, in: accounts), omittingList: omittingList, today: today, route: route, open: open)
             if SourceItemRow.offersKeep(item) { KeepAsPageControl(row: item.id, word: item.keep) }
         }
     }
@@ -176,6 +184,8 @@ struct SourceStreamCards: View {
     let key: String
     /// The page's one search: a list under a search is held beside the plain one (never blank while it is read).
     var query = ""
+    /// The person's own accounts a card may name; empty where nothing is told apart, or one is chosen already.
+    var accounts: [OwnAccount] = []
     var cap: Int? = SourceStreamItems.cap
     /// The open tab's list name, left off each card's footer.
     var omittingList: String?
@@ -215,7 +225,7 @@ struct SourceStreamCards: View {
                 let today = ISODay.today()
                 VStack(alignment: .leading, spacing: CicadaTheme.cardGap) {
                     ForEach(rows, id: \.self) { item in
-                        SourceItemRow(item: item, omittingList: omittingList, today: today,
+                        SourceItemRow(item: item, accounts: accounts, omittingList: omittingList, today: today,
                                       route: CapturedItemRoute.of(item),
                                       open: { SourcePageRouting.go($0, router: router, provenance: provenance) })
                     }
@@ -263,6 +273,8 @@ struct SourceStreamCards: View {
 struct SourceStreamItemsSection: View {
     let channel: String
     let streams: [ResolvedStream]
+    /// G291: the person's own accounts there; told apart from two up.
+    var accounts: [OwnAccount] = []
     var query = ""
     /// The channel the watched history's days are listed under, when the source has one (YouTube): the History tab's content.
     var historyChannel: String?
@@ -272,15 +284,17 @@ struct SourceStreamItemsSection: View {
 
     @State private var tab: String?
     @State private var folder: String?
+    @State private var account: String?
     @Environment(ChannelItemsCache.self) private var cache: ChannelItemsCache?
     @Environment(ProvenanceRouter.self) private var provenance: ProvenanceRouter?
     @Environment(AppRouter.self) private var router: AppRouter?
 
     /// `startTab` is the stream the page opens on (nil is All): a hand-off or a render names it.
-    init(channel: String, streams: [ResolvedStream], query: String = "", startTab: String? = nil,
+    init(channel: String, streams: [ResolvedStream], accounts: [OwnAccount] = [], query: String = "", startTab: String? = nil,
          historyChannel: String? = nil, onAll: @escaping (String) -> Void, onDrill: @escaping (SourceDrill) -> Void = { _ in }) {
         self.channel = channel
         self.streams = streams
+        self.accounts = accounts
         self.query = query
         self.historyChannel = historyChannel
         self.onAll = onAll
@@ -290,10 +304,13 @@ struct SourceStreamItemsSection: View {
 
     var body: some View {
         let selected = SourceStreamItems.effective(tab, streams: streams)
+        let several = OwnAccount.several(accounts)
         let history = SourceStreamItems.showsHistory(tab, streams: streams) && historyChannel != nil
         let folderStream = SourceStreamItems.folderStream(selected, streams: streams)
-        let key = SourceStreamItems.key(channel: channel, stream: history ? nil : selected, folder: folderStream == nil ? nil : folder)
+        let key = SourceStreamItems.key(channel: channel, stream: history ? nil : selected, folder: folderStream == nil ? nil : folder,
+                                         account: history || several.isEmpty ? nil : account)
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
+            if !several.isEmpty, !history { OwnAccountTabs(accounts: several, selection: $account) }
             SourceStreamTabsRow(tabs: SourceStreamItems.tabs(streams), selection: $tab,
                                 folders: folderStream == nil ? [] : folderNames, folder: $folder,
                                 page: SourceStreamItems.pageLink(tab, folder: folderStream == nil ? nil : folder, streams: streams),
@@ -302,7 +319,7 @@ struct SourceStreamItemsSection: View {
                 // The watched days, in the source's own rows (a day opens to its videos), under their own tab.
                 SourceItemsSection(channel: historyChannel, query: query, onDrill: onDrill)
             } else {
-                SourceStreamCards(key: key, query: query,
+                SourceStreamCards(key: key, query: query, accounts: account == nil ? several : [],
                                   omittingList: selected.flatMap { id in streams.first { $0.id == id }?.stream.label }, onAll: onAll)
             }
         }

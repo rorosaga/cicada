@@ -39,6 +39,10 @@ dependencies = [
     # Telegram chats on the person's own account (ruling 47a, G179): MTProto in pure Python, MIT; imported only once
     # the person connects (api/services/telegram_port.py).
     "telethon>=1.45,<2",
+    # The plain page reader's second extractor (services/page_text.py, G164): the main text of a page already fetched,
+    # where Cicada's own finder has none. Apache-2.0 since 1.8, never the GPL versions before it; about 25 MB with lxml.
+    # Only `extract` is used, never its fetcher.
+    "trafilatura>=2.4,<3",
     # Telethon's fast AES (a wheel); its pure-Python fallback pyaes is sdist-only, so a release carries it as source
     # (api/vendor/pyaes, #504 review B5).
     "cryptg>=0.6",

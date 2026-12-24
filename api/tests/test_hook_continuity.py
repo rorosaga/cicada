@@ -190,7 +190,7 @@ def test_near_the_deadline_with_a_held_lock_the_primer_goes_out_with_no_partial_
         os.close(fd)
     from api.services import handshake
 
-    primer, _meta = handshake.load_or_build(bank, variant="claude-code")
+    primer, _meta = handshake.load_or_build(bank, variant="claude-code", session=True)
     assert data["reason"] == "primer"
     assert data["additionalContext"] == f"{recall_text.PRIMER_HEADER}\n\n{primer}"
 
@@ -218,7 +218,7 @@ def test_a_late_look_at_the_folder_sends_the_pointer_from_the_kept_list(client, 
         hook_recall.keep_start_ready(bank, bank)
     _late(monkeypatch, continuity, "refresh_index")
     note = _start(client, session=sid(90))["additionalContext"]
-    assert "ep_2026-09-03_001" in note and "Search incomplete" in note and "## Contract" in note
+    assert "ep_2026-09-03_001" in note and "Search incomplete" in note and handshake.session_contract() in note
 
 
 def test_a_kept_pointer_never_names_a_conversation_that_is_gone(client, bank, monkeypatch):  # noqa: F811
@@ -227,7 +227,7 @@ def test_a_kept_pointer_never_names_a_conversation_that_is_gone(client, bank, mo
     (bank / "episodes" / "ep_2026-09-03_001.md").unlink()
     _late(monkeypatch, continuity, "refresh_index")
     note = _start(client, session=sid(90))["additionalContext"]
-    assert "ep_2026-09-03_001" not in note and "## Contract" in note, path
+    assert "ep_2026-09-03_001" not in note and handshake.session_contract() in note, path
 
 
 def _late_row(client, monkeypatch, cwd=CWD):
@@ -248,7 +248,7 @@ def test_a_late_start_says_whether_the_kept_list_answered(client, bank, monkeypa
         hook_recall.keep_start_ready(bank, bank)
     note, refs = _late_row(client, monkeypatch)
     assert refs["reason"] == "primer" and refs["continuity"] == expected
-    assert "ep_2026-09-03_001" not in note and "## Contract" in note
+    assert "ep_2026-09-03_001" not in note and handshake.session_contract() in note
 
 
 def test_a_late_start_keeps_its_registry_write_in_the_ledger(client, bank, monkeypatch):  # noqa: F811

@@ -653,10 +653,12 @@ struct MediaBlock: Codable, Equatable {
     var folders: [String] = []
     var posted: String?
     var savedDay: String?
+    /// G291: which of the person's own accounts it was saved from, only where they have several there.
+    var savedFrom: [String] = []
 
     enum CodingKeys: String, CodingKey {
         case url, mediaType, site, channel, thumbnail, preview, savedAt, urlHash
-        case provider, durationS, kind, fileId, recordedAt, folders, posted, savedDay
+        case provider, durationS, kind, fileId, recordedAt, folders, posted, savedDay, savedFrom
     }
 
     init(
@@ -703,6 +705,7 @@ struct MediaBlock: Codable, Equatable {
         folders = (try? c.decodeIfPresent([String].self, forKey: .folders)) ?? []
         posted = try? c.decodeIfPresent(String.self, forKey: .posted)
         savedDay = try? c.decodeIfPresent(String.self, forKey: .savedDay)
+        savedFrom = (try? c.decodeIfPresent([String].self, forKey: .savedFrom)) ?? []
     }
 
     var isPaper: Bool { kind == "paper" }

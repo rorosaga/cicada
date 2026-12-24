@@ -23,6 +23,25 @@ enum SourceListKey {
     /// rides after the collection and never occurs in a channel, a collection, a stream id or a folder's name.
     static let streamSeparator: Character = "\u{1D}"
 
+    /// G291: one of the person's own accounts, last on the key whatever else it names.
+    static let accountSeparator: Character = "\u{1C}"
+
+    static func make(_ channel: String, stream: String?, folder: String? = nil, account: String?) -> String {
+        let key = make(channel, stream: stream, folder: folder)
+        guard let account, !account.isEmpty else { return key }
+        return key + String(accountSeparator) + account
+    }
+
+    static func account(of key: String) -> String? {
+        guard let cut = key.firstIndex(of: accountSeparator) else { return nil }
+        let account = String(key[key.index(after: cut)...])
+        return account.isEmpty ? nil : account
+    }
+
+    private static func withoutAccount(_ key: String) -> String {
+        key.firstIndex(of: accountSeparator).map { String(key[..<$0]) } ?? key
+    }
+
     static func make(_ channel: String, stream: String?, folder: String? = nil) -> String {
         guard let stream, !stream.isEmpty else { return channel }
         let tail = String(streamSeparator) + stream
@@ -32,6 +51,7 @@ enum SourceListKey {
 
     /// The channel and, when the key names one, the collection.
     static func parts(_ key: String) -> (channel: String, collection: String?) {
+        let key = withoutAccount(key)
         let head = key.split(separator: streamSeparator, maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? key
         guard let cut = head.firstIndex(of: separator) else { return (head, nil) }
         let collection = String(head[head.index(after: cut)...])
@@ -40,7 +60,7 @@ enum SourceListKey {
 
     /// The stream a key names and, inside it, the folder — nil for a plain list.
     static func streamParts(_ key: String) -> (stream: String, folder: String?)? {
-        let pieces = key.split(separator: streamSeparator, maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
+        let pieces = withoutAccount(key).split(separator: streamSeparator, maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
         guard pieces.count >= 2, !pieces[1].isEmpty else { return nil }
         let folder = pieces.count > 2 && !pieces[2].isEmpty ? pieces[2] : nil
         return (pieces[1], folder)

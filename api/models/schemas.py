@@ -549,6 +549,8 @@ class EntityMedia(CamelModel):
     folders: list[str] = Field(default_factory=list)
     posted: Optional[str] = None
     saved_day: Optional[str] = None
+    # G291: which of the person's own accounts it was saved from, only where they have several there.
+    saved_from: list[str] = Field(default_factory=list)
 
 
 class EntityDecay(CamelModel):
