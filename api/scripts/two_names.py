@@ -15,6 +15,7 @@ this computer.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import difflib
 import json
 import os
@@ -24,6 +25,7 @@ import sys
 import tempfile
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
+from typing import Iterator
 
 
 #: Lines shown of what is not as it was, for each file.
@@ -123,22 +125,40 @@ def show_joins(memory: Path, day: date) -> int:
 
 
 def _copy(memory: Path, dest: Path) -> None:
-    if sys.platform == "darwin" and subprocess.run(["cp", "-cR", str(memory), str(dest)], capture_output=True).returncode == 0:
-        return
-    shutil.rmtree(dest, ignore_errors=True)
-    shutil.copytree(memory, dest, symlinks=True)
+    """The whole memory as bytes, through the door (`private_store`), whichever way this system copies."""
+    from api.services import private_store
+
+    private_store.check(memory)
+    with private_store.raw("copies a whole memory as bytes, never reading what a file says"):
+        if sys.platform == "darwin" and subprocess.run(["cp", "-cR", str(memory), str(dest)], capture_output=True).returncode == 0:
+            return
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(memory, dest, symlinks=True)
+
+
+@contextlib.contextmanager
+def _scratch() -> Iterator[Path]:
+    """A folder for the copy, deleted whole afterwards."""
+    from api.services import private_store
+
+    tmp = Path(tempfile.mkdtemp(prefix="two-names-undo-"))
+    try:
+        yield tmp
+    finally:
+        with private_store.raw("removes the copy it made"):
+            shutil.rmtree(tmp, ignore_errors=True)
 
 
 def undo_check(memory: Path, item: str) -> int:
     """0 when Undo put the join's files back in a copy, 1 when it refused or something is not as it was."""
-    from api.services import inbox_tend
+    from api.services import inbox_tend, private_store
 
-    with tempfile.TemporaryDirectory(prefix="two-names-undo-") as tmp:
-        copy = Path(tmp) / "memory"
+    with _scratch() as tmp:
+        copy = tmp / "memory"
         _copy(memory, copy)
         if copy.is_symlink() or copy.resolve() == memory.resolve():
             raise SystemExit("The copy is not a copy; nothing was done.")
-        os.environ["CICADA_HOME"] = str(Path(tmp) / "home")
+        os.environ["CICADA_HOME"] = str(tmp / "home")
         sha = _git(copy, "log", "-1", "--diff-filter=A", "--format=%H", "--", f"inbox/settled/{item}.md").strip()
         if not sha:
             raise SystemExit("No such settled question.")
@@ -154,7 +174,7 @@ def undo_check(memory: Path, item: str) -> int:
                 continue
             before, now = inbox_tend._git_bytes(copy, f"{sha}^:{rel}"), None  # noqa: SLF001
             if (copy / rel).is_file():
-                now = (copy / rel).read_bytes()
+                now = private_store.read_bytes(copy / rel)
             same = now == before
             ok = ok and (same or now is not None)
             print(f"  {rel}: " + ("as it was before the join" if same else
