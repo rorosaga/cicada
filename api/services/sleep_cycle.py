@@ -3491,7 +3491,7 @@ async def _drain(
         """`run_finish`: what the batches left for the end, over all the run touched, one committed slice at a time. A line
         the person set, a pause or a limit ends it between two slices, and the pages still marked wait for the next run.
         ``first``: what an earlier run left, before this one reads anything; the once-per-run work stays for its end."""
-        out, seen, n = last, set(), 0
+        out, seen, failed, n = last, set(), {}, 0
         pages = await asyncio.to_thread(run_finish.waiting, memory_path, settings)
         while True:
             line = ds.guard or ds.spend
@@ -3499,7 +3499,7 @@ async def _drain(
             decays, links = not first and not ds.decay_ran, not first and not ds.links_ran
             policy = False
             if pages and (decays or not reached):
-                part = run_finish.Slice(seen=seen, limit=0 if reached else run_finish.SLICE)
+                part = run_finish.Slice(seen=seen, failed=failed, limit=0 if reached else run_finish.SLICE)
             else:
                 # After the pages: the run's habits and open questions, read once, then the small stuff assumed. A line
                 # reached leaves the reading to the next run and still settles what needs none.
@@ -3528,9 +3528,9 @@ async def _drain(
             if out.breaker:
                 return out, sleep_drain.DrainStop("plan_limit", out.breaker, out.breaker_resets_at,
                                                   out.breaker_kind or "unknown")
-            if not pages:
+            if not pages and not part.habits_left:
                 return out, None
-            pages = part.full and not reached
+            pages = pages and part.more and not reached
             if _state.cancel_requested:
                 return out, sleep_drain.DrainStop("cancelled")
 
@@ -4687,7 +4687,14 @@ async def _run_stages(
         from api.services import run_habits
 
         ids = [i for ids in await asyncio.to_thread(run_finish.reads, memory_path, run_finish.HABITS) for i in ids]
-        habits = await run_habits.find(memory_path, ids, existing, settings) if ids else run_habits.Found()
+        # One whose call gave nothing usable earlier in this pass waits for the next run.
+        missed = [i for i in ids if i in batch.finish.seen]
+        ids = [i for i in ids if i not in batch.finish.seen]
+        habits = (await run_habits.find(memory_path, ids, existing, settings, max_calls=batch.finish.calls)
+                  if ids else run_habits.Found())
+        batch.finish.seen.update(habits.unread)
+        batch.finish.habits_left = bool(habits.later)
+        habits.unread = [*missed, *habits.unread, *habits.later]
         skills = habits.skills
         logger.info(f"Stage 4: habits looked for over {len(ids)} conversation(s) of the run, {habits.calls} call(s)")
     elif decay_only or later or grouped_save_read.saves_only_batch(batch):

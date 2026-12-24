@@ -84,8 +84,11 @@ def _facts(memory, page=HOT) -> list[str]:
 
 @pytest.fixture
 def run(tmp_path, monkeypatch):
+    return wire(tmp_path, monkeypatch, Engine())
+
+
+def wire(tmp_path, monkeypatch, engine):
     """``run(per_episode, once=…)``: a drain of one conversation a batch, each bringing ``per_episode(i)``'s updates."""
-    engine = Engine()
     rig = h.install(monkeypatch)
     monkeypatch.setattr(cr.litellm, "acompletion", engine.text)
 

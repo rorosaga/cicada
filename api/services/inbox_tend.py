@@ -3325,17 +3325,24 @@ def touched_in_run(memory_path: Path, batches: list[list[str]], items: list[tupl
 async def run_pass(memory_path: Path, settings, batches: list[list[str]], report: Report, *, llm_fn,
                    engine: str | None = None) -> None:
     """Move 1 once for a whole run: each question its conversations touched is read once, over all of them.
-    ``report.run_read`` says it got to the end, so what is still owed is known."""
+    ``report.run_read`` says it got to the end, so what is still owed is known. A pass that was stopped goes on where it was:
+    a question it had read, over the same lines, is not read again (`run_finish.note_asked`)."""
+    from api.services import run_finish
+
     if llm_fn is None:
         return
+    asked = await asyncio.to_thread(run_finish.asked, memory_path)
 
     def _touched():
         return touched_in_run(memory_path, batches, pending(memory_path))[:CONVERSATION_CAP * len(batches)]
     for path, fm, rows in await asyncio.to_thread(_touched):
         kind = str(fm.get("kind") or "")
-        report.read += 1
         try:
             fingerprint = path.read_bytes()
+            reading = run_finish.asked_hash(fingerprint, rows)
+            if asked.get(path.stem) == reading:
+                continue
+            report.read += 1
             with training_record.about(questions=[path.stem], episodes=list(dict.fromkeys(eid for _t, eid, _l in rows))):
                 d, why = await _off_loop(_read_rows, memory_path, path, fm, rows, llm_fn)
         except Exception as exc:  # noqa: BLE001
@@ -3346,6 +3353,8 @@ async def run_pass(memory_path: Path, settings, batches: list[list[str]], report
             d, why = None, "read_failed"
         if d is None:
             report.count(kind, f"conversation:{why}")
+            if why != "read_failed":
+                await asyncio.to_thread(run_finish.note_asked, memory_path, path.stem, reading)
             continue
         d.fingerprint = fingerprint
         await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False)

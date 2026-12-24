@@ -85,6 +85,8 @@ class Found:
     skills: list[dict] = field(default_factory=list)
     extracted: list[dict] = field(default_factory=list)
     unread: list[str] = field(default_factory=list)
+    #: Conversations past ``max_calls``, not asked about yet.
+    later: list[str] = field(default_factory=list)
     calls: int = 0
 
 
@@ -187,8 +189,9 @@ def _known_text(known: dict[str, tuple[str, str]]) -> str:
     return "\n".join(rows) or "(none)"
 
 
-async def find(memory_path: Path, ids: list[str], existing: list[dict], settings) -> Found:
-    """The run's habits. An engine that fails or meets its limit raises, and the conversations stay owed."""
+async def find(memory_path: Path, ids: list[str], existing: list[dict], settings, *, max_calls: int | None = None) -> Found:
+    """The run's habits. An engine that fails or meets its limit raises, and the conversations stay owed. Past ``max_calls``
+    the rest are ``later``: read in a next go, which is shown what this one found."""
     import asyncio
 
     from api.services.price_supplement import load_litellm
@@ -206,7 +209,9 @@ async def find(memory_path: Path, ids: list[str], existing: list[dict], settings
     gone = {sanitize_id(name) for name in removed}
     llm_fn = resolve_llm_fn(settings, model=settings.effective_consolidation_model,
                             completion=load_litellm().acompletion, stage="skills")
-    for call in _calls(convos):
+    calls = _calls(convos)
+    found.later = [c.id for call in calls[max_calls:] for _t, c, _b in call] if max_calls else []
+    for call in calls[:max_calls or None]:
         prompt = INPUT.format(known=_known_text(known), removed="\n".join(f"- {n}" for n in removed) or "(none)",
                               conversations="\n\n".join(block for _t, _c, block in call))
         found.calls += 1

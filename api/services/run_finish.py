@@ -12,23 +12,33 @@ apart (a page's text may wait until someone reads the page, ruling 70; a check f
   text is written from all of the run's lines in the order they were said, not from the last few.
 * ``repeats_owed``: a short hash of each fact the run added that has not been held against the page's other facts yet.
 
-**In slices** (:class:`Slice`): the pass writes at most :data:`SLICE` pages, commits, and goes on, so a plan limit late in a
-long pass loses one slice of calls and never the whole pass. A page is taken once per run even when its call failed.
+**In slices** (:class:`Slice`): the pass makes about :data:`CALLS` model calls, over at most :data:`SLICE` pages, commits, and
+goes on, so a plan limit, a crash or a Mac that shuts down late in a long pass loses one slice of calls and never the whole
+pass. Calls are what is counted, not pages: they are what a stop costs, and one page may need one or a hundred. A page is
+taken once per run even when its call failed. A page the calls run out on is committed as far as it got: ``repeats_owed``
+keeps the facts not reached, ``repeats_checked`` the ones that were (only until its check is through, so the rest is judged as
+if in one go), and its text waits for the end of its check.
 
 **Habits and open questions** rest on conversations, not on a page, so what they owe is a list of conversation ids, by batch,
 beside the bank (:data:`OWED_FILE`). One commit after the last page slice looks for the run's habits (`run_habits`) and
-reads each open question once (`inbox_tend.run_pass`).
+reads each open question once (`inbox_tend.run_pass`). Past :data:`CALLS` calls the habits go on in a commit of their own, and
+each question read is noted in that file as it is read (:func:`note_asked`), so a stop there does not ask them all again.
 
 Holds hashes, days and ids, never text.
 """
 from __future__ import annotations
 
+import hashlib
+import threading
 from dataclasses import dataclass, field
 from datetime import date
 
 #: Pages one committed slice of the finishing pass may take.
 SLICE = 80
+#: Model calls it may make before it commits: the most a stop throws away. On a night of fewer the pass is one commit, as before.
+CALLS = 50
 REPEATS_KEY = "repeats_owed"
+CHECKED_KEY = "repeats_checked"
 
 
 def on(settings) -> bool:
@@ -37,19 +47,74 @@ def on(settings) -> bool:
 
 @dataclass
 class Slice:
-    """One committed part of the finishing pass: ``seen`` is the run's (a page is taken once), ``took`` this slice's."""
+    """One committed part of the finishing pass: ``seen`` is the run's (a page is taken once), ``took`` this slice's.
+
+    Pages are worked on side by side, so a call is held for before it is made (:meth:`hold`): together they never pass
+    ``calls``. A page left short is given back (:meth:`give_back`) for the next slice."""
 
     seen: set[str] = field(default_factory=set)
     limit: int = SLICE
     took: list[str] = field(default_factory=list)
+    calls: int = field(default_factory=lambda: CALLS)
+    #: The run's, like ``seen``: a page's facts whose call failed, and are not asked about again before the next run.
+    failed: dict[str, set[str]] = field(default_factory=dict)
+    made: int = 0
+    back: set[str] = field(default_factory=set)
     #: The pass's last commit: the run's habits and open questions, after every page.
     reads: bool = False
+    #: Its habits need another go: more conversations than one commit's calls read.
+    habits_left: bool = False
     #: The small stuff assumed (`inbox_tend.policy_pass`), after those words were read, so words come before silence.
     policy: bool = False
+    _held: dict[str, int] = field(default_factory=dict)
+    _texts: int = 0
+    _lock: threading.Lock = field(default_factory=threading.Lock)
 
     @property
     def full(self) -> bool:
         return len(self.took) >= self.limit
+
+    @property
+    def more(self) -> bool:
+        """Another slice has pages to take: this one was full, or gave some back (and got somewhere, so the pass ends)."""
+        return self.full or bool(self.back and (self.made or self._texts))
+
+    @property
+    def spent(self) -> bool:
+        with self._lock:
+            return self.made + self._texts + sum(self._held.values()) >= self.calls
+
+    def hold(self, page_id: str, n: int) -> bool:
+        """Room for the ``n`` calls this page makes next, in place of what it held before."""
+        with self._lock:
+            self._held.pop(page_id, None)
+            if self.made + self._texts + sum(self._held.values()) + n > self.calls:
+                return False
+            self._held[page_id] = n
+            return True
+
+    def called(self, page_id: str) -> None:
+        with self._lock:
+            self.made += 1
+            self._held[page_id] = max(0, self._held.get(page_id, 0) - 1)
+
+    def let_go(self, page_id: str) -> None:
+        with self._lock:
+            self._held.pop(page_id, None)
+
+    def text_or_later(self, change: dict) -> None:
+        """The one call of a page's text, counted now and made after the checks; with none left the page is given back."""
+        with self._lock:
+            if self.made + self._texts + sum(self._held.values()) < self.calls:
+                self._texts += 1
+                return
+        change.pop("prose_owed_write", None)
+        self.give_back(change["id"])
+
+    def give_back(self, page_id: str) -> None:
+        with self._lock:
+            self.seen.discard(page_id)
+            self.back.add(page_id)
 
     def take(self, page_id: str) -> bool:
         if page_id in self.seen or self.full:
@@ -85,6 +150,8 @@ def waiting(memory_path, settings) -> bool:
 HABITS, QUESTIONS = "habits", "questions"
 #: Beside the bank, never in it (`sleep_local`): ``{step: [[conversation ids of a batch], …]}``, batches in the order read.
 OWED_FILE = "finish_owed.json"
+#: In the same file: ``{question id: hash}`` of the questions a pass that was stopped had read already (`asked_hash`).
+ASKED = "asked"
 
 
 def _owed_path(memory_path):
@@ -93,13 +160,15 @@ def _owed_path(memory_path):
     return sleep_local.bank_dir(memory_path, create=False) / OWED_FILE
 
 
-def _read_owed(memory_path) -> dict[str, list[list[str]]]:
+def _read_owed(memory_path) -> dict:
     from api.services import sleep_local
 
     raw = sleep_local.read_json(_owed_path(memory_path))
     raw = raw if isinstance(raw, dict) else {}
-    return {step: [[str(i) for i in batch if i] for batch in raw.get(step) or [] if isinstance(batch, list)]
-            for step in (HABITS, QUESTIONS)}
+    asked = raw.get(ASKED)
+    return {**{step: [[str(i) for i in batch if i] for batch in raw.get(step) or [] if isinstance(batch, list)]
+               for step in (HABITS, QUESTIONS)},
+            **({ASKED: {str(k): str(v) for k, v in asked.items()}} if isinstance(asked, dict) and asked else {})}
 
 
 def owe_reads(memory_path, ids, steps=(HABITS, QUESTIONS)) -> None:
@@ -133,10 +202,30 @@ def reads_paid(memory_path, step: str, *, left=()) -> None:
 
     owed = _read_owed(memory_path)
     owed[step] = [list(left)] if left else []
+    if step == QUESTIONS:
+        owed.pop(ASKED, None)
     if any(owed.values()):
         sleep_local.write_json(_owed_path(memory_path), owed)
     else:
         sleep_local.remove(_owed_path(memory_path))
+
+
+def asked_hash(question: bytes, rows) -> str:
+    """One reading of a question: its file and the lines it was read against. Either one new, and it is read again."""
+    return hashlib.sha256(question + repr([tuple(r) for r in rows]).encode("utf-8")).hexdigest()[:16]
+
+
+def asked(memory_path) -> dict[str, str]:
+    return _read_owed(memory_path).get(ASKED) or {}
+
+
+def note_asked(memory_path, question_id: str, reading: str) -> None:
+    from api.services import sleep_local
+
+    owed = _read_owed(memory_path)
+    if owed[QUESTIONS]:   # nothing owed, nothing to go on with
+        owed[ASKED] = {**(owed.get(ASKED) or {}), question_id: reading}
+        sleep_local.write_json(_owed_path(memory_path), owed)
 
 
 # --------------------------------------------------------------------------- facts not checked for repeats yet
@@ -158,9 +247,20 @@ def owe_repeats(frontmatter: dict, texts) -> None:
         frontmatter[REPEATS_KEY] = list(rows)
 
 
-def settle_repeats(frontmatter: dict, left) -> None:
-    """Keep only the hashes ``left`` (a call that failed); none left takes the mark off."""
-    kept = [h for h in repeats_list(frontmatter) if h in set(left or ())]
+def checked(frontmatter: dict | None) -> frozenset[str]:
+    raw = (frontmatter or {}).get(CHECKED_KEY)
+    return frozenset(str(h) for h in raw if h) if isinstance(raw, list) else frozenset()
+
+
+def settle_repeats(frontmatter: dict, left, *, partly: bool = False) -> None:
+    """Keep only the hashes ``left`` (a call that failed, or one not made yet); none left takes the mark off. ``partly``: the
+    check goes on in another slice, and the ones it went through are remembered until then."""
+    had, left = repeats_list(frontmatter), set(left or ())
+    kept = [h for h in had if h in left]
+    if partly:
+        frontmatter[CHECKED_KEY] = [*sorted(checked(frontmatter)), *(h for h in had if h not in left)]
+    else:
+        frontmatter.pop(CHECKED_KEY, None)
     if kept:
         frontmatter[REPEATS_KEY] = kept
     else:

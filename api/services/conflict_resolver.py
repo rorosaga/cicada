@@ -217,7 +217,14 @@ async def resolve_and_prune(
     checking = [c for c in owed_changes if c.get(run_finish.REPEATS_KEY)]
     if checking:
         # Before any page's text is written from its facts, as a batch's own check is.
-        await _fold_owed(checking, existing_by_id, fact_judge, settings, names, cancel_check=cancel_check)
+        await _fold_owed(checking, existing_by_id, fact_judge, settings, names, finish, cancel_check=cancel_check)
+    if finish is not None:
+        for change in owed_changes:
+            if change.get("prose_owed_write") and not change.get(run_finish.REPEATS_KEY):
+                finish.text_or_later(change)
+        # A page this slice had no calls left for is not written at all: the next slice takes it.
+        owed_changes = [c for c in owed_changes if c.get("prose_owed_write") or "repeats_left" in c]
+        total_pages = len(update_changes) + len(create_jobs) + len(owed_changes)
     for change in [*update_changes, *(c for c in owed_changes if c.get("prose_owed_write"))]:
         job = await asyncio.to_thread(_page_job, change, existing_by_id, settings, context)
         if job == "reread":
@@ -572,10 +579,13 @@ def _edited_page(page: dict) -> bool:
 
 
 async def _fold_owed(owed: list[dict], existing_by_id: dict[str, dict], judge, settings: Settings,
-                     names: "link_names.Names", *, cancel_check=None) -> None:
+                     names: "link_names.Names", finish: "run_finish.Slice", *, cancel_check=None) -> None:
     """The finishing pass's check for repeats (`run_finish`): every fact the run added to a page, held once against all the
     page says, a few at a time (`fact_fold_heal.plan_page`, the shape the judge does best on). The folds ride the page's own
-    change to the one writer; a fact whose call failed stays marked for the next run."""
+    change to the one writer; a fact whose call failed stays marked for the next run.
+
+    Only while ``finish`` has calls left. A page they run out on keeps the facts not reached yet marked and its text owed,
+    and the next slice goes on from there: a page's text is never written before its check is through."""
     from api.services import fact_fold_heal, owner_identity
 
     try:
@@ -584,9 +594,10 @@ async def _fold_owed(owed: list[dict], existing_by_id: dict[str, dict], judge, s
         owner = None
     down = {"in_a_row": 0}
 
-    def ask(prompt: str) -> dict:
+    def ask(page_id: str, prompt: str) -> dict:
         if down["in_a_row"] >= 3:   # the engine is gone: the rest stays marked, without a call each to find that out
             raise fact_fold_heal.EngineDown("no answer")
+        finish.called(page_id)
         try:
             reply = judge(prompt)
         except Exception:
@@ -596,18 +607,41 @@ async def _fold_owed(owed: list[dict], existing_by_id: dict[str, dict], judge, s
         return reply
 
     def check(change: dict) -> dict | None:
-        page = existing_by_id[change["id"]]
+        page_id = change["id"]
+        page = existing_by_id[page_id]
         fm = page.get("frontmatter") or {}
-        read = fact_fold_heal.read_page(change["id"], fm, page.get("body") or "", max_bullets=sys.maxsize)
-        hashes = run_finish.repeats(fm)
-        only = frozenset(b for b in read.bullets if prose_owed.said_hash(b) in hashes)
-        if read.skip or not only:
-            return None   # edited by a person since, or nothing left of what was added: nothing to check
-        with training_record.about(pages=[change["id"]]):
-            return fact_fold_heal.plan_page(read, names, owner, ask, fact_fold_heal.Meter(), only=only, passes=1,
-                                            max_calls=2 * len(only) + 2)
+        read = fact_fold_heal.read_page(page_id, fm, page.get("body") or "", max_bullets=sys.maxsize)
+        hashes = {b: prose_owed.said_hash(b) for b in read.bullets}
+        owed_now, failed = run_finish.repeats(fm), finish.failed.get(page_id, set())
+        only = frozenset(b for b, h in hashes.items() if h in owed_now and h not in failed)
+        row = None
+        if not read.skip and only:   # else edited by a person since, or nothing left of what was added: nothing to check
+            try:
+                with training_record.about(pages=[page_id]):
+                    row = fact_fold_heal.plan_page(
+                        read, names, owner, lambda prompt: ask(page_id, prompt), fact_fold_heal.Meter(), only=only, passes=1,
+                        fresh=frozenset(b for b, h in hashes.items() if h in run_finish.checked(fm)),
+                        may_ask=lambda: finish.hold(page_id, 2), max_calls=2 * len(only) + 2)
+            finally:
+                finish.let_go(page_id)
+        later = {hashes[t] for t in (row or {}).get("unreached") or []}
+        missed = {hashes[t] for t in (row or {}).get("unasked") or []} - later
+        if missed:
+            finish.failed[page_id] = failed = failed | missed   # asked again by the next run, not by this one's next slice
+        change["repeats_left"] = [] if read.skip else sorted(later | (failed & set(hashes.values())))
+        if later:
+            change["repeats_partly"] = True
+            change.pop("prose_owed_write", None)
+            finish.give_back(page_id)
+        elif change.get("prose_owed_write"):
+            finish.text_or_later(change)
+        return row
 
     async def run(change: dict):
+        if finish.spent:
+            change.pop("prose_owed_write", None)
+            finish.give_back(change["id"])
+            return None
         return await asyncio.to_thread(check, change)
 
     concurrency = max(1, int(getattr(settings, "agent_max_concurrency", 1) or 1))
@@ -615,15 +649,16 @@ async def _fold_owed(owed: list[dict], existing_by_id: dict[str, dict], judge, s
     folded = 0
     for index, row in decided.items():
         change = owed[index]
-        change["repeats_left"] = [prose_owed.said_hash(t) for t in (row or {}).get("unasked") or []]
         folds = {f["drop"]: f["into"] for f in (row or {}).get("folds") or []}
         # A fact this run added and folded keeps no row of its own, as one folded before it was written never did; an older
         # bullet does (`fact_fold.apply` tells them apart by what is incoming).
-        hashes = run_finish.repeats(existing_by_id[change["id"]].get("frontmatter"))
+        fm = existing_by_id[change["id"]].get("frontmatter")
+        hashes = run_finish.repeats(fm) | run_finish.checked(fm)
         change["entity"]["key_facts"] = [t for t in folds if prose_owed.said_hash(t) in hashes]
         folded += fact_fold.apply(change, folds, getattr(judge, "model", None))
         change["entity"]["key_facts"] = []
-    logger.info(f"Stage 3: {len(owed)} page(s) checked for facts the run said twice, {folded} fact(s) folded")
+    logger.info(f"Stage 3: {sum('repeats_left' in c for c in owed)} page(s) checked for facts the run said twice, "
+                f"{folded} fact(s) folded")
 
 
 def _article_context(existing: list[dict], settings: Settings, today: str, memory_path=None) -> dict:
@@ -1508,7 +1543,7 @@ def _apply_changes(changes: list[dict], memory_path, scans: dict) -> None:
             if change.get("prose_owed_write") and not (change.get("prose_failed") and prose_owed.retry(fm)):
                 prose_owed.clear(fm)
             if "repeats_left" in change:
-                run_finish.settle_repeats(fm, change["repeats_left"])
+                run_finish.settle_repeats(fm, change["repeats_left"], partly=bool(change.get("repeats_partly")))
             markdown_parser.write(filepath, fm, final_body)
 
         elif action in ("decay", "decay_nudge", "archive") and filepath.exists():
