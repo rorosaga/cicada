@@ -969,8 +969,10 @@ the click builds the rows on screen. The held answer's ⌘Z moved off its (possi
 `UndoShortcutKeeper` (R-DI4/R-DI25: one owner, none while a field has focus, none when DR-27 hides the list).
 `FullListSheet` is lazy too (pass a `ForEach` straight in; the settled groups' 895 rows do), as are a page's *Where to
 check* popover, the Sleep queue's *Show all*, a run card's groups and Traces' timeline. Budgets at 2,000 rows, always
-run: derivations first build < 600 ms and a kept read < 15 ms, the list's first frame < 400 ms, the sheet's < 300 ms
-(measured 65 / 1 / 38 / 6 ms, debug). The click changes no Store rule: the list still draws the disk-hydrated snapshot,
+run: derivations first build < 600 ms and a kept read < 15 ms (measured 65 / 1 ms, debug). A first frame is judged against
+a plain list of the same rows, every one built, timed in turns in the same test (`FirstFrame`), so a slow machine never
+decides: the list < 4 times it, the sheet < 0.25, the wiki page < 1 (healthy 0.95 / 0.07 / 0.25 at most, every row built
+19 / 0.93 / 5 at least). The click changes no Store rule: the list still draws the disk-hydrated snapshot,
 never blank.
 
 **Answers on the row (ruling 120 (3), owner 2026-12-21 and 2026-12-22; §9 2026-12-22; DR-31, 38, 40, 42, 45, 54, 60).**

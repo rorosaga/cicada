@@ -6,7 +6,8 @@ import SwiftUI
 /// Owner 2026-10-29: "In home when i click All 465 questions the app gets stuck for a bit." What an "All N" list costs
 /// the main thread on the click, at ~2,000 rows: the Inbox page's derived lists (built once per change, not once per
 /// read), each row's words, and laying the list out (lazy: the rows on screen, not every row). The budget tests always
-/// run, with generous margins for a debug build on a loaded Mac; `CICADA_APP_BENCH=1` also prints the `BENCH` lines
+/// run: the lists with generous margins for a debug build on a loaded Mac, a first frame against a plain list timed in
+/// the same test (`FirstFrame`); `CICADA_APP_BENCH=1` also prints the `BENCH` lines
 /// (best of N, ms) the report quotes. Before this change, at 465 questions: page derivations 2,397 ms, one sort 478 ms,
 /// laying the list out 1,510 ms; at 2,000: 14,379 / 2,858 / 8,265 ms (debug build).
 @MainActor
@@ -119,26 +120,25 @@ final class InboxAllListBenchTests: XCTestCase {
     }
 
     /// The click's first frame: the grouped list laid out at full width with ~2,000 questions builds only the rows a
-    /// window shows.
-    func testTheFullListsFirstFrameAtTwoThousandQuestionsIsUnderBudget() {
+    /// window shows, so it costs about what a plain list that builds all of them does, or less.
+    func testTheFullListsFirstFrameBuildsOnlyTheRowsAWindowShows() {
         let vm = InboxViewModel(store: store(Self.items(Self.rows)))
         pageDerivations(vm)
-        let first = once { layOut(list(vm)) }
-        let again = ms("[\(Self.rows)] lay out the full list", runs: 2) { layOut(list(vm)) }
-        print(String(format: "BENCH %-44@ %9.2f ms", "[\(Self.rows)] lay out the full list, first" as NSString, first))
-        XCTAssertLessThan(again, 400, "the list's first frame at \(Self.rows) questions (was ~8 s, every row built)")
+        let cost = FirstFrame.cost("[\(Self.rows)] the full list", list(vm), against: vm.visible.map(\.title),
+                                   size: CGSize(width: 1_100, height: 800))
+        // 0.4 to 0.5 on a Mac alone, 0.95 inside a whole run on GitHub; every row built was 19 and 71.
+        XCTAssertLessThan(cost.ratio, 4, "the list's first frame at \(Self.rows) questions: \(cost)")
     }
 
     /// Every other "All N" opens in `FullListSheet`; its rows are lazy too.
-    func testTheFullListSheetsFirstFrameAtTwoThousandRowsIsUnderBudget() {
+    func testTheFullListSheetsFirstFrameBuildsOnlyTheRowsAWindowShows() {
         let rows = (0..<Self.rows).map { "Row \($0) — a placeholder line long enough to wrap at the sheet's width" }
         let sheet = FullListSheet(title: "All") {
             ForEach(rows, id: \.self) { Text($0).font(CicadaTheme.bodyFont).lineLimit(2) }
         }
-        let time = ms("[\(Self.rows)] lay out FullListSheet", runs: 2) {
-            layOut(sheet, size: CGSize(width: 640, height: 560))
-        }
-        XCTAssertLessThan(time, 300, "the sheet's first frame at \(Self.rows) rows")
+        let cost = FirstFrame.cost("[\(Self.rows)] FullListSheet", sheet, against: rows, size: CGSize(width: 640, height: 560))
+        // 0.05 to 0.07; every row built is the plain list itself, about 1.
+        XCTAssertLessThan(cost.ratio, 0.25, "the sheet's first frame at \(Self.rows) rows: \(cost)")
     }
 
     // MARK: - The kept lists follow every change
