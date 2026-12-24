@@ -58,7 +58,9 @@ from api.services import sensitive_titles
 #: items-5 (owner 2026-11-24): pages say `change` and `episodes`, conversations `pages`, `device`, `site`, `meeting`; the body gains `archived` and `removed`.
 #: items-6 (owner 2026-11-24): a page changed by bookkeeping alone is in no list; `faded` is its own list; every row says its `steps`; the counts are real changes.
 SHAPE = "items-6"
-CAP = 200
+#: High enough that the largest Sleep on record lists every page (owner 2026-12-22: "what things in memory changed"); 200
+#: until then. The app draws eight and the rest on a press.
+CAP = 2000
 
 _EPISODE = re.compile(r"^episodes/(?P<name>[^/]+\.md)$")
 _ENTITY = re.compile(r"^entities/(?P<name>[^/]+)\.md$")
@@ -552,12 +554,51 @@ async def figures(memory_path: Path, commits: list[str], start: str | None = Non
     return out
 
 
-async def apply_figures(memory_path: Path, entries: list, run_commit_ids: dict[str, list[str]]) -> None:
+async def remembered(memory_path: Path, commit: str) -> bool:
+    """Whether what a batch commit and its decay commit did is already classified, so a survey costs no patch."""
+    async def held(sha: str) -> dict | None:
+        hit = await asyncio.to_thread(commit_changes.cache_get, memory_path, sha)
+        return hit if hit is not None and "pages" in hit else None
+
+    hit = await held(commit)
+    return hit is not None and "decay" in hit and (not hit["decay"] or await held(hit["decay"]) is not None)
+
+
+async def remember(memory_path: Path, commit: str) -> None:
+    """Classify a batch commit and its decay commit ahead of anyone asking (``sleep_days.warm``)."""
+    await _commit(memory_path, commit)
+    if decay := await _decay_commit_of(memory_path, commit):
+        await _commit(memory_path, decay)
+
+
+async def apply_figures(memory_path: Path, entries: list, run_commit_ids: dict[str, list[str]], *,
+                        remembered_only: bool = False) -> None:
     """Make every history entry's page counts the opened card's (owner 2026-11-24): a plain cycle's
     ``entities_created`` / ``entities_updated`` (and archived, removed, faded) and a run's ``run.created`` /
     ``run.updated`` are :func:`figures` — pages really changed, never the manifest's file lines (a decay stamp is not an
     update) and never Stage 2's resolver tally. ``run_commit_ids`` is each run's batch commits from the ledger.
-    Concurrent and bounded; an answer git cannot give leaves the entry's own number."""
+    Concurrent and bounded; an answer git cannot give leaves the entry's own number. ``remembered_only`` (a day someone
+    just clicked): a run with a commit not classified yet carries no page counts (its card says what it read, and its items
+    bring the counts), never a wait."""
+    if remembered_only:
+        known: dict[str, bool] = {}
+
+        async def ready(commits: list[str]) -> bool:
+            for c in commits:
+                if c not in known:
+                    known[c] = await remembered(memory_path, c)
+                if not known[c]:
+                    return False
+            return True
+
+        kept = []
+        for e in entries:
+            run = e.run
+            if await ready((run_commit_ids.get(run.id) if run is not None else None) or [e.commit_hash]):
+                kept.append(e)
+            elif run is not None:
+                run.created = run.updated = run.archived = run.removed = run.faded = None
+        entries = kept
     gate = asyncio.Semaphore(3)
     shared: dict[tuple, asyncio.Task] = {}
 
@@ -604,12 +645,15 @@ def run_window(memory_path: Path, drain_id: str) -> tuple[str | None, str | None
     return summary.get("started_at"), summary.get("finished_at")
 
 
-def run_commits(memory_path: Path, drain_id: str) -> list[str]:
-    """A run's batch commits, oldest batch first, from its ``sleep_run`` ledger rows (``refs.commit``)."""
-    from api.services import cycle_usage, sleep_run_detail, sleep_runs, telemetry
+def run_commits(memory_path: Path, drain_id: str, commits=()) -> list[str]:
+    """A run's batch commits, oldest batch first, from its ``sleep_run`` ledger rows (``refs.commit``). ``commits``
+    (``sleep_days.sleep_commits``' rows) finds the ones a rewritten history renamed (``sleep_history.rejoin``)."""
+    from api.services import cycle_usage, sleep_history, sleep_run_detail, sleep_runs, telemetry
 
     summary = sleep_runs.get(memory_path, drain_id)
     events = telemetry.read_events(start=sleep_run_detail._ledger_start(summary))
+    if commits:
+        events = sleep_history.rejoin(events, commits, Path(memory_path).name)
     rows = cycle_usage.Ledger.build(events).runs_by_drain.get(drain_id, [])
     rows = sorted(rows, key=lambda r: int((r.refs or {}).get("batch") or 0))
     out: list[str] = []

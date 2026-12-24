@@ -9,13 +9,19 @@ import CicadaUI
 /// sign-in, who else sees what is read, never posts, how to stop) are its hover and the first-use sheet's, never a
 /// standing paragraph (DESIGN_RULES §9 2026-11-04 (1)).
 enum SourceHeadLine {
+    /// The account the line names: none where the page names it already, in the account's own row (its picture, its name and
+    /// its profile link) or, with several, in the tabs over the items. A name is said once on a page.
+    static func account(_ account: StreamAccount?, own: [OwnAccount], browser: BrowserRead?) -> StreamAccount? {
+        if own.count > 1 { return nil }
+        if let browser, BrowserIdentity.handle(browser, accounts: own) != nil { return nil }
+        return own.first.map { StreamAccount(handle: $0.name, profileUrl: account?.profileUrl) } ?? account
+    }
+
     /// "@handle · Read in your browser by Claude Code, about once a day". `app` is the person's own AI app on this Mac,
     /// named only when one is connected here (it is their own current choice).
     static func text(account: StreamAccount?, streams: [ResolvedStream], app: String?) -> String? {
         var parts: [String] = []
-        if let handle = account?.handle?.trimmingCharacters(in: .whitespacesAndNewlines), !handle.isEmpty {
-            parts.append(handle.hasPrefix("@") ? handle : "@" + handle)
-        }
+        if let handle = BrowserIdentity.display(account?.handle) { parts.append(handle) }
         let ways = ways(streams)
         // One sentence of phrases: a phrase after the first is joined by a comma, so it starts in lower case.
         if !ways.isEmpty {
@@ -349,8 +355,8 @@ enum SourceStreamItems {
     }
 
     /// The list key the cards read: the channel, narrowed by stream and folder.
-    static func key(channel: String, stream: String?, folder: String?) -> String {
-        SourceListKey.make(channel, stream: stream, folder: stream == nil ? nil : folder)
+    static func key(channel: String, stream: String?, folder: String?, account: String? = nil) -> String {
+        SourceListKey.make(channel, stream: stream, folder: stream == nil ? nil : folder, account: account)
     }
 }
 

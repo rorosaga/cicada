@@ -847,6 +847,13 @@ final class BrowserWatcher {
         // consent, R-IA2), so another memory never reads as "turned off" for lacking one.
         let legacy = Self.legacySignatureKey(channel)
         guard let data = defaults.data(forKey: legacy) else { return nil }
+        // Spent once any memory has a signature of its own: the first one that asked took it. Its removal is not the
+        // proof (2026-12-23: a removed one was read back, and a quit between the copy and the removal leaves it too);
+        // counted again, it told the next memory it had bookmarks it never read.
+        guard !anyMemoryHasSynced(channel) else {
+            defaults.removeObject(forKey: legacy)
+            return nil
+        }
         // Until the Store knows which memory is active (`Store.bank` is its placeholder "default" until `hydrate()`
         // reads the roster, which runs after `start(store:)`), the old signature is only read, never moved: moving it
         // then would hand it to "default" and leave the memory that really had it to read every bookmark again.
@@ -857,6 +864,16 @@ final class BrowserWatcher {
             defaults.set(true, forKey: BrowserWatchPolicy.enabledKey(channel))
         }
         return try? JSONDecoder().decode(BrowserFileSignature.self, from: data)
+    }
+
+    /// Whether any memory on this connection has its own signature for this browser. Asked only while an old one is
+    /// stored. Signatures are `Data`, so a consent flag under the same prefix is never one.
+    private func anyMemoryHasSynced(_ channel: String) -> Bool {
+        let suffix = ServerConnection.current.scoped(".\(channel)")
+        let legacy = Self.legacySignatureKey(channel)
+        return defaults.dictionaryRepresentation().contains { key, value in
+            key != legacy && key.hasPrefix("cicada.browserWatch.") && key.hasSuffix(suffix) && value is Data
+        }
     }
 
     private func record(_ signature: BrowserFileSignature, for channel: String, bank: String) {

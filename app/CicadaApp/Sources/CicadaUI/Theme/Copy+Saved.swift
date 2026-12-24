@@ -30,9 +30,9 @@ extension Copy {
         public static let openSourceHelp = "Open this source's own page: connect, streams, pause"
         // G245 (2026-12-21): who and where on a card, the account filter, and acting on many.
         public static func andMore(_ folder: String, _ more: Int) -> String { "\(folder) +\(more)" }
-        public static let account = "Account"
-        public static let allAccounts = "All accounts"
-        public static let accountHelp = "Show one account's saves"
+        public static let account = "Posted by"
+        public static let allAccounts = "Posted by anyone"   // whose post, never whose save (G291)
+        public static let accountHelp = "Show what one account posted"
         public static let postedBy = "Posted by"
         public static let postedOn = "Posted"
         public static let savedOn = "Saved"

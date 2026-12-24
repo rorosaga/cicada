@@ -26,6 +26,10 @@ final class CycleUsageTextTests: XCTestCase {
         XCTAssertEqual(UsageFormat.currency(1234.5, locale: us), "$1,234.50")
         XCTAssertEqual(UsageFormat.currency(0.004, locale: us), "< $0.01")
         XCTAssertEqual(UsageFormat.currency(0, locale: us), "$0.00")
+        for region in ["en_VE", "en_ES", "en_GB"] {
+            XCTAssertEqual(UsageFormat.currency(1234.5, locale: Locale(identifier: region)), "$1,234.50", "English says a price one way: \(region)")
+        }
+        XCTAssertEqual([5, 2.5].map { UsageFormat.currency($0, whole: true, locale: us) }, ["$5", "$2.50"])
         let es = UsageFormat.currency(1234.5, locale: Locale(identifier: "es_ES"))
         XCTAssertTrue(es.contains("1234,50"), es)
         XCTAssertTrue(es.contains("US$") || es.contains("$"), "the code is pinned to USD, not the locale's: \(es)")
@@ -168,17 +172,6 @@ final class CycleUsageTextTests: XCTestCase {
         XCTAssertEqual(CycleUsageText.detailLines(nil).empty, "Usage not recorded")
         XCTAssertEqual(CycleUsageText.detailLines(CycleUsage()).empty, "No model calls")
         XCTAssertNil(CycleUsageText.detailLines(nil, kind: "decay").empty)
-    }
-
-    func testLastCycleGainsAUsageRowOnlyWhenOneWasRecorded() {
-        XCTAssertFalse(lastCycleSectionIsVisible(pageError: nil, cancelled: false, capped: false, indexWarning: nil))
-        XCTAssertTrue(lastCycleSectionIsVisible(pageError: nil, cancelled: false, capped: false, indexWarning: nil,
-                                                usageLine: "$0.42 charged · OpenRouter"))
-        let rows = LastCycleRow.rows(pageError: nil, cancelled: false, capped: false, indexWarning: nil, status: nil,
-                                     usageLine: "$0.42 charged · OpenRouter")
-        XCTAssertEqual(rows.map(\.kind), [.usage])
-        XCTAssertEqual(rows.first?.text, "$0.42 charged · OpenRouter")
-        XCTAssertFalse(rows.first?.needsYou ?? true)
     }
 
     // MARK: The engine menu

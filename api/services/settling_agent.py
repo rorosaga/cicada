@@ -278,9 +278,9 @@ async def _default_fetch(url: str) -> tuple[str, str, str]:
 
 
 def _page_of(url: str, html: str, final: str) -> Page | None:
-    from api.services import link_enrichment
+    from api.services import link_enrichment, page_text
 
-    if link_enrichment.classify_page(link_enrichment._html_title(html), "") is not None:
+    if link_enrichment.classify_page(link_enrichment._html_title(html), "") is not None or page_text.sign_in(html):
         return None
     text = link_enrichment._extract_visible_text(html, KEPT_CHARS)
     title = link_enrichment._html_title(html)

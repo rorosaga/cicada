@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import re
+from datetime import date, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
@@ -18,6 +19,8 @@ from api.models.schemas import (
     SleepCancelResponse,
     SleepConsolidated,
     SleepCycleDetail,
+    SleepDay,
+    SleepDays,
     SleepKept,
     SleepKeptSource,
     SleepDebtResponse,
@@ -54,6 +57,7 @@ from api.services import (
     episode_waiting,
     folder_source,
     git_service,
+    handshake,
     history_index,
     last_cycle,
     meeting_transcripts,
@@ -62,6 +66,7 @@ from api.services import (
     sleep_autocontinue,
     sleep_consolidated,
     sleep_cycle,
+    sleep_days,
     sleep_page_change,
     sleep_debt,
     sleep_drain,
@@ -74,6 +79,8 @@ from api.services import (
     sleep_runs,
     sleep_scheduler,
     sync_service,
+    telemetry,
+    when,
 )
 from api.services import private_store
 from api.services import sleep_queue as sleep_queue_service
@@ -433,7 +440,8 @@ async def sleep_run_items_route(drain_id: str, request: Request, response: Respo
     etag = await run_in_threadpool(_items_etag, settings.memory_path, f"run|{drain_id}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
-    commits = sleep_consolidated.run_commits(settings.memory_path, drain_id)
+    commits = sleep_consolidated.run_commits(settings.memory_path, drain_id,
+                                             (await sleep_days.sleep_commits(settings.memory_path))[0])
     if not commits:
         raise HTTPException(status_code=404, detail="Not a run")
     start, end = sleep_consolidated.run_window(settings.memory_path, drain_id)
@@ -453,7 +461,8 @@ async def sleep_run_page_change_route(drain_id: str, entity_id: str, request: Re
     etag = _items_etag(settings.memory_path, f"run|{drain_id}|page|{entity_id}")
     if (early := sync_service.conditional(request, response, etag)) is not None:
         return early
-    commits = sleep_consolidated.run_commits(settings.memory_path, drain_id)
+    commits = sleep_consolidated.run_commits(settings.memory_path, drain_id,
+                                             (await sleep_days.sleep_commits(settings.memory_path))[0])
     if not commits:
         raise HTTPException(status_code=404, detail="Not a run")
     start, end = sleep_consolidated.run_window(settings.memory_path, drain_id)
@@ -500,6 +509,70 @@ async def sleep_cycle_page_change_route(commit: str, entity_id: str, request: Re
     if found is None:
         raise HTTPException(status_code=404, detail="The cycle did not touch that page")
     return found
+
+
+def _day_zone():
+    """The machine's zone and its name: a day here is the person's own, as on a project's page."""
+    name = handshake.local_timezone() or "UTC"
+    return when.zone(name), name
+
+
+def _a_day(value: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        raise HTTPException(400, "a day is YYYY-MM-DD")
+
+
+@router.get("/sleep/days", response_model=SleepDays)
+async def sleep_days_route(request: Request, response: Response, end: str | None = Query(None),
+                           weeks: int = Query(53, ge=1, le=54), settings: Settings = Depends(get_settings)):
+    """The Sleep page's year (owner 2026-12-22): per day, how much came in, from where, and whether Sleep ran. Ends today
+    unless ``end`` names another day. Engine-free; counts only."""
+    mp = settings.memory_path
+    tz, name = _day_zone()
+    last = _a_day(end) if end else datetime.now(tz).date()
+    etag = await sync_service.etag_for_async(mp, "episodes", "git_head", extra=f"{sleep_days.SHAPE}|{last}|{weeks}|{name}")
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+    sleep_days.start_warm(mp)
+    return await sleep_days.year(mp, end=last, weeks=weeks, tz=tz)
+
+
+@router.get("/sleep/days/{day}", response_model=SleepDay)
+async def sleep_day_route(day: str, request: Request, response: Response, settings: Settings = Depends(get_settings)):
+    """One day of it: what came in by source, the consolidations that wrote that day (the history's own entries) and what
+    Sleep's calls cost that day."""
+    mp, at = settings.memory_path, _a_day(day)
+    tz, name = _day_zone()
+    etag = await sync_service.etag_for_async(mp, "episodes", "git_head", "telemetry", "sleep",
+                                             extra=f"{sleep_days.SHAPE}|{at}|{name}")
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+    return await sleep_days.one(mp, at, tz, telemetry.bank_name(settings))
+
+
+@router.get("/sleep/days/{day}/items", response_model=list[EpisodeQueueItem])
+async def sleep_day_items_route(day: str, request: Request, response: Response,
+                                origin: list[str] = Query(..., min_length=1), offset: int = Query(0, ge=0),
+                                limit: int = Query(20, ge=1, le=200),
+                                settings: Settings = Depends(get_settings)):
+    """What one source (its one or more origins) brought in that day, newest first, as the Sleep page's own rows; only
+    the rows sent are read. ``X-Total-Count`` is the total."""
+    mp, at = settings.memory_path, _a_day(day)
+    tz, name = _day_zone()
+    etag = await sync_service.etag_for_async(mp, "episodes",
+                                             extra=f"{sleep_days.SHAPE}|{EPISODES_SHAPE}|{at}|{sorted(origin)}|{offset}|{limit}|{name}")
+    if (early := sync_service.conditional(request, response, etag)) is not None:
+        return early
+
+    def build() -> tuple[int, list[EpisodeQueueItem]]:
+        found = sleep_days.episodes_on(mp, at, tz, frozenset(origin))
+        return len(found), _episode_items(mp, found[offset:offset + limit])
+
+    total, rows = await run_in_threadpool(build)
+    response.headers["X-Total-Count"] = str(total)
+    return rows
 
 
 @router.get("/sleep/queue", response_model=SleepQueueResponse)

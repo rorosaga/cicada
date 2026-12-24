@@ -641,7 +641,9 @@ struct SleepView: View {
                            items: sleepVM.consolidated, itemsFailed: sleepVM.consolidatedFailed,
                            onLoadItems: { key in Task { @MainActor in await sleepVM.loadConsolidated(key) } },
                            machineId: selectedMachine?.id, machineName: selectedMachine.map(MachinesStrip.displayName),
-                           machines: sleepVM.machines)
+                           machines: sleepVM.machines, year: sleepVM.year,
+                           width: min(plan.list, SleepLayout.pageWidth) - 2 * plan.gutter,
+                           onOpenDay: { scrollToTabs = true })
                 // What a click on a page's chip loads: the read's change on that page, ready to draw (the page never calls the API).
                 .environment(\.runPageChangeLoader, { key, page in
                     try await sleepVM.pageChange(key, page: page)
@@ -1291,7 +1293,7 @@ struct SleepView: View {
 
 /// 2026-10-16 — the Sleep page's refetch when the Store's newest Sleep time moves. A drain moves it every batch, so
 /// while a run reads the page refetches at most once per `interval`; with no run reading (a visit, or the run ending
-/// as Sleep's state flips) it always refetches. Pure, so `LastCycleFiguresTests` holds it.
+/// as Sleep's state flips) it always refetches. Pure, so `SleepPageRefreshTests` holds it.
 enum SleepPageRefresh {
     static let interval: TimeInterval = 30
 

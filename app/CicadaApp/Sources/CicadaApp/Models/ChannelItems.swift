@@ -63,6 +63,8 @@ struct ChannelItem: Codable, Hashable, Identifiable, Sendable {
     /// Who wrote the post, when the list showed one (the item card leads its footer with it). The backend sends none
     /// today; a row without one simply says less.
     var author: String? = nil
+    /// G291: which of the person's own accounts it came from, sent only where they have several there.
+    var savedFrom: [String]? = nil
     /// G246 (ruling 81) — what "Keep as a page" may offer on this row: `row` (a post drawn under its list) or `kept` (the
     /// person's own click holds its page). Nil for every other row, from an older backend and while the posts-as-rows
     /// switch is off — so a row draws no control it was not told to.
@@ -76,7 +78,7 @@ struct ChannelItem: Codable, Hashable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case kind, id, title, day, left, host, site, why, chat, videos, sittings, video, received, messages, group
-        case ticked, pinned, book, cover, place, lists, folders, depth, posted, author, keep, snippet, modifiedAt
+        case ticked, pinned, book, cover, place, lists, folders, depth, posted, author, savedFrom, keep, snippet, modifiedAt
         case lastAt = "last_at"
         case syncedAt = "synced_at"
         case durationS = "duration_s"
@@ -121,6 +123,7 @@ struct ChannelItem: Codable, Hashable, Identifiable, Sendable {
         depth = try? c.decodeIfPresent(String.self, forKey: .depth)
         posted = try? c.decodeIfPresent(String.self, forKey: .posted)
         author = try? c.decodeIfPresent(String.self, forKey: .author)
+        savedFrom = Self.words(try? c.decodeIfPresent([String].self, forKey: .savedFrom))
         keep = try? c.decodeIfPresent(String.self, forKey: .keep)
         snippet = try? c.decodeIfPresent(String.self, forKey: .snippet)
         modifiedAt = try? c.decodeIfPresent(String.self, forKey: .modifiedAt)

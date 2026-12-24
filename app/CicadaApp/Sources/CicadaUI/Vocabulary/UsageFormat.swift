@@ -50,15 +50,17 @@ public enum UsageFormat {
         return f.string(from: NSNumber(value: fraction)) ?? percent(fraction: fraction)
     }
 
-    /// US dollars in the reader's locale, two decimals (R-S17: the locale is a parameter). The
-    /// currency code is pinned, never the symbol: litellm and OpenRouter both bill in USD. Below a
-    /// cent it reads "< $0.01" rather than a rounded zero, and only an exact zero reads "$0.00".
-    public static func currency(_ value: Double, locale: Locale = .autoupdatingCurrent) -> String {
+    /// US dollars, two decimals: the one place the app writes a price (`MoneyLintTests`). English says it one way
+    /// whatever the region, as it does a day (`DayWords`): "$0.99", never "0,99 US$"; another language keeps its own
+    /// form. The currency code is pinned, never the symbol: litellm and OpenRouter both bill in USD. Below a cent it
+    /// reads "< $0.01" rather than a rounded zero, and only an exact zero reads "$0.00". `whole`: a round amount someone
+    /// chose drops its cents ("$5").
+    public static func currency(_ value: Double, whole: Bool = false, locale: Locale = .autoupdatingCurrent) -> String {
         let f = NumberFormatter()
         f.numberStyle = .currency
         f.currencyCode = "USD"
-        f.locale = locale
-        f.minimumFractionDigits = 2
+        f.locale = locale.language.languageCode?.identifier == "en" ? Locale(identifier: "en_US") : locale
+        f.minimumFractionDigits = whole && value == value.rounded() ? 0 : 2
         f.maximumFractionDigits = 2
         if value > 0, value < 0.005 {
             return "< " + (f.string(from: NSNumber(value: 0.01)) ?? "$0.01")

@@ -12,10 +12,10 @@ Every kind comes from a stamp the fetchers already write (``fetch_status``),
 plus the closed host set:
 
 * ``walled``  — a host the backend never requests (``reading_hosts.is_walled``);
-* ``refused`` — ``fetch_status: blocked`` (401/403/407/451, or a redirect onto a
-  login or consent host);
+* ``refused`` — ``fetch_status: blocked`` (401/403/407/451, a redirect onto a
+  login or consent host, or a refusal or captcha answered with status 200);
 * ``consent`` — ``interstitial`` / ``skipped:interstitial`` (a cookie or consent page);
-* ``login``   — ``skipped:login_wall``.
+* ``login``   — ``login_wall`` (the page read was a sign-in page) / ``skipped:login_wall``.
 
 ``js`` is reserved for G164/G167 (a page that needs JavaScript). Never a wall
 page: ``failed:*`` (a timeout, a 500, an empty body), an archived or dropped
@@ -109,7 +109,7 @@ def wall_kind(url: str, fm: dict) -> str | None:
         kind = "refused"
     elif status in ("interstitial", "skipped:interstitial"):
         kind = "consent"
-    elif status == "skipped:login_wall":
+    elif status in ("login_wall", "skipped:login_wall"):
         kind = "login"
     else:
         return None

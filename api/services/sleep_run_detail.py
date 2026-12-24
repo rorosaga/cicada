@@ -87,7 +87,10 @@ def _corrections(memory_path: Path, summary: dict) -> SleepRunCorrections | None
 
 async def build(memory_path: Path, drain_id: str) -> SleepRunDetail | None:
     summary = sleep_runs.get(memory_path, drain_id)
-    events = telemetry.read_events(start=_ledger_start(summary))
+    from api.services import sleep_days, sleep_history
+
+    commits, _ = await sleep_days.sleep_commits(memory_path)
+    events = sleep_history.rejoin(telemetry.read_events(start=_ledger_start(summary)), commits, Path(memory_path).name)
     ledger = cycle_usage.Ledger.build(events)
     rows = sorted(ledger.runs_by_drain.get(drain_id, []), key=lambda r: int((r.refs or {}).get("batch") or 0))
     if summary is None and not rows:

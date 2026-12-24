@@ -549,6 +549,8 @@ class EntityMedia(CamelModel):
     folders: list[str] = Field(default_factory=list)
     posted: Optional[str] = None
     saved_day: Optional[str] = None
+    # G291: which of the person's own accounts it was saved from, only where they have several there.
+    saved_from: list[str] = Field(default_factory=list)
 
 
 class EntityDecay(CamelModel):
@@ -4516,6 +4518,51 @@ class SleepConsolidatedQuestion(CamelModel):
     kind: Optional[str] = None
     entity_id: Optional[str] = None
     status: Optional[str] = None
+
+
+class SleepDaySource(CamelModel):
+    origin: str
+    count: int
+
+
+class SleepDaySquare(CamelModel):
+    """One day of the Sleep page's year: how much came in, from where, and how many times Sleep ran."""
+    day: str
+    count: int = 0
+    runs: int = 0
+    sources: dict[str, int] = Field(default_factory=dict)
+
+
+class SleepDays(CamelModel):
+    """``GET /sleep/days`` (``sleep_days``). Days with nothing on them are left out. ``began`` is the day this memory's
+    history starts: before it, whether Sleep ran is not known. ``first`` is the earliest day anything is from."""
+    start: str
+    end: str
+    began: Optional[str] = None
+    first: Optional[str] = None
+    sources: list[SleepDaySource] = Field(default_factory=list)
+    days: list[SleepDaySquare] = Field(default_factory=list)
+
+
+class SleepDayCost(CamelModel):
+    """What the day's Sleep calls cost, from the ledger's rows alone: the money charged, whether a plan covered some
+    (a plan has no price per call, so none is sent) and whether some ran on this Mac. ``unpriced`` calls were billed by
+    use with no price on record: the figure is then partial."""
+    charged_usd: Optional[float] = None
+    on_plan: bool = False
+    on_this_mac: bool = False
+    unpriced: int = 0
+
+
+class SleepDay(CamelModel):
+    """``GET /sleep/days/{day}``. ``known`` is false for a day before this memory began."""
+    day: str
+    count: int = 0
+    sources: list[SleepDaySource] = Field(default_factory=list)
+    known: bool = False
+    began: Optional[str] = None
+    history: list[SleepHistoryEntry] = Field(default_factory=list)
+    cost: Optional[SleepDayCost] = None
 
 
 class SleepConsolidated(CamelModel):

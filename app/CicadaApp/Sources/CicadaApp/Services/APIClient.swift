@@ -4310,6 +4310,22 @@ actor APIClient {
         try await getConditional(key.path, etag: etag)
     }
 
+    /// `GET /sleep/days` (owner 2026-12-22): the Sleep page's year ending on `end`. Not a Store domain: `SleepYearModel`
+    /// holds the answer and its ETag, as it does for a day (`GET /sleep/days/{day}`).
+    func fetchSleepDays(end: String, etag: String?) async throws -> Conditional<SleepDays> {
+        try await getConditional("/sleep/days?weeks=54&end=\(end)", etag: etag)
+    }
+
+    func fetchSleepDay(_ day: String, etag: String?) async throws -> Conditional<SleepDay> {
+        try await getConditional("/sleep/days/\(day)", etag: etag)
+    }
+
+    /// `GET /sleep/days/{day}/items`: one source's conversations and saves of that day, newest first.
+    func fetchSleepDayItems(_ day: String, origins: [String], offset: Int, limit: Int) async throws -> [EpisodeQueueItem] {
+        let wanted = origins.map { "&origin=" + ($0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0) }.joined()
+        return try await get("/sleep/days/\(day)/items?offset=\(offset)&limit=\(limit)\(wanted)")
+    }
+
     /// `GET /sleep/runs/{id}/pages/{page}/change` or `GET /sleep/history/{commit}/pages/{page}/change` — what one
     /// consolidation changed on one page, ready to draw (items-6): why, its facts, its prose in blocks, the rest.
     func fetchSleepPageChange(_ key: SleepConsolidatedKey, page: String) async throws -> SleepPageChange {

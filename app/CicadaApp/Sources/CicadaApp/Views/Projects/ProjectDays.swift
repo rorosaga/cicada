@@ -187,7 +187,7 @@ struct ProjectDayMark: View {
     let side: CGFloat
 
     var body: some View {
-        let shape = CicadaTheme.shape(side * 0.27)
+        let shape = CicadaTheme.shape(side * DaySquare.corner)
         ZStack {
             switch mark {
             case .none:
@@ -195,7 +195,7 @@ struct ProjectDayMark: View {
                     shape.fill(CicadaTheme.workDay(0).opacity(0.5))
                     shape.strokeBorder(CicadaTheme.border, lineWidth: 1)
                 } else {
-                    shape.fill(CicadaTheme.workDay(level))
+                    DaySquare(level: level, side: side)
                 }
             case .goal, .late:
                 shape.fill(mark == .late ? CicadaTheme.warning : CicadaTheme.textPrimary)

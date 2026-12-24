@@ -29,6 +29,8 @@ struct BringInHistoryRows: View {
                     .padding(.horizontal, CicadaTheme.scaled(10))
             }
         }
+        // Its gap to what follows is its own, so nothing brought in leaves no hole.
+        .padding(.bottom, rows.isEmpty && problem == nil ? 0 : CicadaTheme.spacingCard)
         .task {
             if let initial { rows = initial; return }
             await load()

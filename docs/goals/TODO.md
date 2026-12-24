@@ -1938,6 +1938,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
+| 122 | The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened | In force |
 
 ### The rulings
 
@@ -4625,6 +4626,15 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    relatives of 74, three runs, all six pairs apart. What it misses is left apart: a thing written in two languages
    whose names are still waiting for a page has nothing to join yet. *Revisit when:* the person undoes a join of this
    rule (`inbox/settled`, `two_names_one`).
+122. **The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened (owner, 2026-12-22, via main and the orchestrator; G125; adds to ruling 12's one home for prices, amends the run items' cap of 200).**
+   His words: "a git contribution like graph where at a glance i could see in the year what days stuff was captured and from where, and if sleep ran that day, and i can go into specific days and see the stuff form that day, what things in memory changed, what was the cost of consolidation".
+   **Which day (he was asked, and said yes, 2026-12-22):** the day a conversation or save is from, not the day it reached Cicada, so an old export fills the days it speaks of; a save with no date of its own carries the day it arrived. The person's own day, in the machine's zone.
+   **Nothing is made up:** Sleep's runs are known only since the memory's history begins, so an earlier day says "not known", never "did not run". A day's cost is what was charged that day; a Sleep on a plan says "On your plan" and no price; a call billed by use with no price on record makes it "partly recorded".
+   **Last cycle is news alone:** what the last Sleep cost left it, since its day and its card say it; a failure, a stop, a pause or a warning still stands there, over the year.
+   **Money has one form:** "$0.99" in English whatever the Mac's region, as a day has one form (G136); one helper writes it.
+   **All of it:** an opened day reaches every page of its Sleep (a card listed at most 200 of a kind).
+   **A click never waits:** day counts come from the header index; what a Sleep did to the pages is two seconds of work a save, done once ahead in the background, newest first, and a day opened before that says what was read and claims nothing about pages. A run whose commits were renamed by a hard delete finds them again by save number and instant.
+   **Revisit** if he looks for what arrived on a day rather than what is from it.
 120. **An open question comes up under an answer about its own subject, one at a time, and weighs less everywhere else (owner, 2026-12-22 12:45, via main and the orchestrator; G115, G98, G224; amends ruling 48's questions on Home and ruling 116 (3)'s Questions row; rulings 70, 86, 92 and 105 stand).**
    On 21 December he asked for open questions to weigh less in the app and come up in conversation instead. Of three
    directions drawn on made-up data he took the recommended one: "go with recommended". A question shows under an answer

@@ -206,6 +206,12 @@ from api.services import svg_raster
 _svg = b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#c33"/></svg>'
 assert svg_raster.png_is_icon(asyncio.run(svg_raster.svg_to_png(_svg)) or b""), "the SVG icon renderer did not draw"
 print("    svg icon renderer ok")
+# The page reader's second extractor answers "" when it cannot load, so a bundle without it would only read less.
+from api.services import page_text
+_said = "The harbour council met on Tuesday to agree the new timetable for the island ferry. " * 3
+assert _said.strip() in page_text._second(f"<html><body><main></main><div><p>{_said}</p></div></body></html>"), \
+    "the page extractor did not read"
+print("    page extractor ok")
 PYCHECK
 rm -rf "$CHECK_HOME"
 # No bytecode in the app (see the header); the check above wrote its own under CHECK_HOME.

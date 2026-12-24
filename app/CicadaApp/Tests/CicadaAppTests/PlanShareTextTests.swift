@@ -74,6 +74,15 @@ final class PlanShareTextTests: XCTestCase {
 
     // MARK: Placement — rows, Last cycle, an opened run
 
+    func testARunContinuedOnAnotherEngineKeepsItsRealChargeAndDropsTheEstimate() {
+        let mixed = CycleUsageSummary(basis: "mixed", costUsd: 0.9, equivCostUsd: 3.1, engine: "claude-cli",
+                                      connection: "claude-plan",
+                                      plan: CycleUsageSummaryPlan(window: "five_hour", before: 0.1, after: 0.2))
+        let line = CycleUsageText.summaryLine(kind: "sleep", summary: mixed, locale: us) ?? ""
+        XCTAssertTrue(line.contains("0.90"), line)
+        XCTAssertFalse(line.contains("3.10"), "a list-price estimate beside a plan is dropped: \(line)")
+    }
+
     func testARowLeadsWithTheShareAndKeepsDollarsInItsHelp() throws {
         let s = CycleUsageSummary(basis: "list", equivCostUsd: 0.49, engine: "claude-cli", connection: "claude-plan",
                                   plan: CycleUsageSummaryPlan(window: "seven_day", before: 0.27, after: 0.27),
@@ -81,7 +90,6 @@ final class PlanShareTextTests: XCTestCase {
         let line = try XCTUnwrap(CycleUsageText.summaryLine(kind: "sleep", summary: s, locale: us))
         XCTAssertEqual(line, "Claude plan · under 1% of your weekly limit · reading unchanged")
         XCTAssertFalse(line.contains("$") || line.contains("0%"), line)
-        XCTAssertEqual(CycleUsageText.lastCycleLine(s, locale: us), line, "Last cycle says the same short figure")
         let help = try XCTUnwrap(CycleUsageText.summaryHelp(s, locale: us))
         XCTAssertTrue(help.contains("about 2% of the 5-hour window"), "the help holds every window: \(help)")
         XCTAssertTrue(help.contains("Would have cost about $0.49 on an API key."), help)

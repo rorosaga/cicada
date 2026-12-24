@@ -446,12 +446,10 @@ in the app") for those two surfaces only: no cost tiles, no `$`/token columns an
 the `/consumption/*` endpoints are unchanged, except that a cost bucket no call priced is `null` (unknown), never
 `0.0` (2026-10-16). Every figure states its basis in words ("charged", "at list price", a
 plan window's share) and a plan's before → after carries the honest limit that it covers all use of the plan
-(`CycleUsageText`, `UsageFormat.currency`). Past reads' Last cycle describes the latest *finished* cycle from one history
-record the backend finds, `/sleep/status`'s `lastFinishedCycle` (`LastCycleFigures.resolve`, 2026-10-16): a drain is
-one cycle — its run's reading time, the engine its commits name, and the whole run's cost — and a run still reading or
-paused is skipped; a plan run's line is its window and no price
-(`CycleUsageText.lastCycleLine`); past nights' rows keep each batch's own figures. **A plan run leads with how much of
-the plan it used, not dollars (owner 2026-10-16):** a row, Last cycle and the engine menu's last line ("Last run: under
+(`CycleUsageText`). A price is written by `UsageFormat.currency` alone (`MoneyLintTests`): "$0.99" in English whatever
+the region, as a day is. Past sleeps' *Last cycle* is news alone, over the year: a failure, a stop, a pause, a
+warning. What the last Sleep cost left it on 2026-12-22 (ruling 122): its day and its card say it. Past nights' rows keep each batch's own figures. **A plan run leads with how much of
+the plan it used, not dollars (owner 2026-10-16):** a row and the engine menu's last line ("Last run: under
 1% of your weekly limit · reading unchanged") say the backend's `planShare` with its basis in words — measured (only
 when the reading moved), reading unchanged (an "under 1%"), or estimated, never an estimate presented as a reading and never "0%" (`CycleUsageText.shareLine`/`shareFigure`); the help states
 each basis in full and the list-price equivalent, "Would have cost about $0.49 on an API key". An opened plan run (Past
@@ -1168,6 +1166,15 @@ A preview line or the Sleep page's button that runs on an `openrouter/` model na
 
 **Sources › Saved is the saves themselves (G260 S2, owner 2026-12-05: "SAVED becomes an extension of SOURCES"; `SavedSourcesView.swift`, `Models/SavedItems.swift`, `SavedItemsModel`).** On the root, choosing the Saved kind swaps the column of cards for the page's whole width (the kinds row stays where it was, `SourcesKindTabs`, beside a find for saves): at the left the sources holding saves as narrow DR-34 rows with their counts, *All saves* first (`SavedSourceRail`); picking a row is the filter, ⏎ on it (or *Open <source>* over the grid, or its context menu) opens the source's own page. In the middle "What you saved on <source>" with its count and newest day, the source's streams as text tabs with counts (one on at a time, All first, an overflow menu past the width), its own folders as cards over the saves (`SavedFolderCards`, 2026-12-21: four of its newest pictures, or one, or the source's mark on a quiet ground; two rows, then *Show all*; a press opens the folder, whose name then stands there with *All folders* as the way back; no cards while a find, an account or a group narrows the list), the order menu (Newest, Oldest), then the grid of saves (`SavedTile`: the stored preview, else a saved video's still, else the source's mark on a quiet ground; the title and one line, the source named only on the grid of every source; the selected tile's ring is the text ink, never the accent) and Show more. Selecting a save opens DS-3a's `EntityDetailCard` as the rightmost column through `ProjectEntityColumn`; Esc closes it, then clears the find, then leaves the open folder, then the source filter (DR-28). One filter model, `SavedFilter` (source, stream, folder, order, query), read through `GET /saved/items`; Graph › Grid (S4) shares it. `SavedItemsModel` is app-level and in memory, never a Store domain: each filter's answer is kept and revalidated with its ETag, the last answer stays on screen (dimmed) while a new filter is read, a failure keeps what is held, a bank switch forgets it all. A saved source page's "All N" under its cards (`SourceCatalogDetail.allSaves`) sets the same filter (`SavedFilter.from(listKey:source:)`) and asks for the tab (`wantsTab`); the page closes the open source and shows that grid, so there is one saves grid, not two. Sleep's own Saved and Videos tabs are untouched. Not in this slice: groups (S5), look-alikes (S3), sort by look.
 
+**Several accounts of the person's on one source (G291, ruling 123, 2026-12-22; `OwnAccount`, `OwnAccountTabs`,
+`OwnAccountPicture`, `OwnAccountFaces`).** With one account nothing is added; its picture stands where the plain person glyph
+stood beside its name on the source's page. From two up: tabs with the accounts' pictures and counts over the saves (Sources ›
+Saved with a source chosen, and the source's own page; All first, wrapping onto the next line when the row is narrow, never folded into a menu), a small
+picture on each tile and "from @name" on each card until an account is chosen, the pictures overlapping (three, then +N) on the
+source's card, and "Saved from" on a save's own page; the page's head and connect area then name no single account. No picture
+is the plain glyph and the name, never a letter. Pictures come from Cicada's own route alone (`OwnAccount.picturePath`). The
+filter rides `account` (`SavedFilter.account`, `SourceListKey.accountSeparator`); a source change drops it, a list or folder
+keeps it, and Select all may take it. The menu of who posted reads "Posted by anyone", so the two are never confused.
 **Who, where and when on a save, and acting on many (G245, owner 2026-12-21; `SavedGrid.who`/`tileLine`, `SaveFactsRows`, `SavedAccountMenu`, `SavedPickBar`, `SavedSelection`).** A tile says, under its title, the account and the site's folder ("+2" for more; a long account gives way to the folder), leaving out what the filter or the title already says (DR-38), then **one day**: the day it was saved when that is known, else "Posted …", else none. It never shows the day a list was read. The save's own page says the same as rows over its Group (*Posted by*, *Folder*, *Saved* or *Posted*), from the page's `media` block (`folders`, `posted`, `savedDay`). Bookmark and Sleep page rows follow the same rule through `MediaFeedItem.savedDate`; ordering uses `recencyDate` (the server's `savedSort`). Under one source an account menu (`authors`, most saves first) narrows the grid, beside the order menu; the find reads accounts past the menu's sixty. **Select** (or ⌘-click, or the tile's context menu) turns a press into a pick; a bar pinned under the grid carries the count, *Select all N*, *Remove…* and *Done*. *Select all* means every save the filter keeps, not only those on screen, and needs a filter narrower than a source (a folder, an account, a list, a group or a find). *Remove…* asks the server for the number, then the person once with that number; if it moved in between, they are asked again. It removes from Cicada only, and the bar then offers Undo until it is dismissed. Another filter drops the picks; another order keeps them. Esc ends the picking first (DR-28).
 
 **Look-alikes on a save's card (G260 S3; `LookAlikesRow.swift`, `Models/LookAlikes.swift`).** On Sources › Saved the
@@ -1548,7 +1555,9 @@ bound to the memory it read for (`BankScope.bound`) and its signature is recorde
 never read for. The old per-connection signature moves, once, to the active memory at the first launch after the
 upgrade — only once the roster has loaded and `Store.bank` names it (before `hydrate()` it is the placeholder `default`,
 and the old signature is then only read, never moved) — and the consent it implied is written down explicitly so no other memory reads as
-turned off. *Nothing is read before the memory is known* (2026-11-03): `start(store:)` runs before `hydrate()`, so the
+turned off. It counts only while no memory has a signature of its own (2026-12-23): one left behind by a quit between
+the copy and the removal, or by a removal the settings did not keep, was taken by the next memory switched to, which
+then read no bookmarks until the browser's file next changed (`testAnOldSignatureLeftBehindIsNeverTakenByTheNextMemory`). *Nothing is read before the memory is known* (2026-11-03): `start(store:)` runs before `hydrate()`, so the
 launch catch-up used to ask the placeholder `default` what was synced, find nothing, and read the whole file for a
 memory nobody had open (the server refuses that write, and the light read "Sync failed" until the next save). A
 catch-up or a watch event before the roster names the active memory is owed instead (`catchUpOwed`) and runs once it
@@ -3676,6 +3685,15 @@ Past reads otherwise (`SleepTab.resolve`), and a tab switch is instant and close
 (not a Store domain; a 304 keeps them, a bank switch drops both); **Saved** and
 **Videos** are the Feed's lists (above, *Clusters and Sleep's saved lists*); **Past reads** (`SleepPastReads`) is Last
 cycle · Readout · Past nights; Last cycle's rows in words, "Rested" as a sentence, the readout as key–value rows.
+**Past sleeps opens on a year** (owner 2026-12-22, ruling 122; `SleepYearModel`, `SleepYearView`): one `DaySquare` a day,
+53 weeks, greener the more came in, a dot in it when Sleep ran. The steps are equal ratios up to a busy day
+(`SleepYearGrid.level`), since most days hold a handful and an import holds thousands. A row of sources over it, each
+app once (`SleepYearSource`), narrows the squares to one; Sleep's dots stay. *Last 12 months* is a menu of the years anything is from. A press, or the arrow keys,
+opens a day in the cards' place: *Came in* by source, each opening to its rows twenty at a time, and *Sleep*: that day's own
+cards, every page inside, with what the day cost (`Copy.SleepYear.cost`: the charge, "On your plan" with no price, "partly
+recorded", "Cost not recorded"). Before this memory began the day says so and never "did not run". A machine filter hides
+the year: it is the whole memory's. The answers live in memory with their ETags (not a Store domain) and are emptied on a
+bank switch.
 **Past nights is one card per consolidation** (owner 2026-10-26, `RunCardModel` / `RunCardView`; redesigned 2026-11-23,
 DESIGN_RULES §9): a run that read in batches is one card, a plain cycle one card, a decay pass or an inbox resolution
 none. The card says when it ran and who started it ("You started it" / "On schedule"; a catch-up's missed time on hover),
