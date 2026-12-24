@@ -814,9 +814,13 @@ def test_undoing_two_pages_that_share_an_account_takes_the_account_off_both_and_
     assert out.count("not the same in these lines") == 2 and "@kitmor9" in out and "MISSING" not in out
 
 
-def test_undo_is_tried_on_a_copy_and_the_memory_stays_as_it_is(memory, monkeypatch, capsys):
+@pytest.mark.parametrize("system", ["darwin", "linux"])      # each copies its own way: both are tried everywhere
+def test_undo_is_tried_on_a_copy_and_the_memory_stays_as_it_is(memory, monkeypatch, capsys, system):
+    from types import SimpleNamespace
+
     from api.scripts import two_names as cli
 
+    monkeypatch.setattr(cli, "sys", SimpleNamespace(platform=system))
     memo(memory)
     tend(memory, script(fact()))
     item, = settled_items(memory)
@@ -826,3 +830,14 @@ def test_undo_is_tried_on_a_copy_and_the_memory_stays_as_it_is(memory, monkeypat
     out = capsys.readouterr().out
     assert "entities/memo.md: as it was before the join" in out and "MISSING" not in out
     assert _git(memory, "rev-parse", "HEAD") == head and pages(memory) == {"guillermo-ibarra"} and settled_items(memory) == [item]
+
+
+def test_a_memory_in_a_format_this_cicada_does_not_know_is_not_copied(memory, tmp_path):
+    from api.scripts import two_names as cli
+    from api.services import private_store
+
+    (memory / private_store.FORMAT_FILE).write_text('{"format": 99}', encoding="utf-8")
+    private_store.forget_checks()
+    with pytest.raises(private_store.UnknownFormat):
+        cli._copy(memory, tmp_path / "copy")
+    assert not (tmp_path / "copy").exists()
