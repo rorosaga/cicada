@@ -1096,6 +1096,9 @@ GET_ROUTES: dict[str, tuple[str, str]] = {
     "GET /saved/groups/of/{save_id}": (NONE, "G260 S5: reads one save's group from `saved_groups.placements`; "
                                              "writes nothing"),
     "GET /sources/save-folders": (NONE, "G221: reads a site's folders and their reasons; writes nothing"),
+    "GET /saved/items": (NONE, "G291: names `save_accounts` for the ETag; reads which account each save came from"),
+    "GET /sources/channels/{channel_id}/items": (NONE, "G291: names `save_accounts` for the ETag; writes nothing"),
+    "GET /sources/accounts/picture": (NONE, "G291: serves an account's picture kept outside every bank; writes nothing"),
     "GET /sleep/kept": (NONE, "ruling 80: names `history_index.save_state` — reads a save's state from the cached header"),
     "GET /entities/{entity_id}/history": (NONE, "reads commits"),
     "GET /entities/{entity_id}/history/{commit_hash}/diff": (NONE, "reads a commit"),

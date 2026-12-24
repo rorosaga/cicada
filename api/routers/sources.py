@@ -88,6 +88,7 @@ from api.services import (
     saved_groups,
     saved_items,
     saved_posts,
+    save_accounts,
     save_folders,
     saved_why,
     site_captures,
@@ -1125,8 +1126,17 @@ class SavedTile(BaseModel):
     image: str = Field(..., max_length=800_000)
 
 
+class AccountPicture(BaseModel):
+    #: A saved list's platform (`instagram`, `x-likes`) and the signed-in account's name on it.
+    platform: str = Field(..., max_length=40)
+    account: str = Field(..., max_length=80)
+    image: str = Field(..., max_length=800_000)
+
+
 class SavedTilesRequest(BaseModel):
-    items: list[SavedTile] = Field(..., max_length=50)
+    items: list[SavedTile] = Field(default_factory=list, max_length=50)
+    #: G291: the pictures of the accounts the lists were read from, as those pages showed them.
+    accounts: list[AccountPicture] = Field(default_factory=list, max_length=20)
 
 
 @router.post("/sources/saved/tiles", dependencies=_DEMO_GATE)
@@ -1134,7 +1144,8 @@ async def saved_tiles(request: SavedTilesRequest, settings: Settings = Depends(g
     """G260 S1: the tiles a walled saved list showed (X, Instagram, TikTok, LinkedIn, Reddit, Pinterest), sent by the
     person's own agent, kept as those saves' pictures outside every bank (``media_preview.store_posted``). The backend
     fetches nothing: it finds each post's save by its link and keeps the bytes it was given (raster, at most 512 KB).
-    Counts only in the answer, never a link or a title."""
+    Counts only in the answer, never a link or a title. ``accounts`` (G291): the signed-in account's own picture, the
+    newest over the last (``save_accounts.store_picture``), counted in ``accountCounts``."""
     import base64
     import binascii
 
@@ -1142,25 +1153,49 @@ async def saved_tiles(request: SavedTilesRequest, settings: Settings = Depends(g
 
     memory_path = settings.memory_path
 
-    def work() -> dict:
+    def decoded(image: str) -> bytes:
+        try:
+            return base64.b64decode(image, validate=True)
+        except (binascii.Error, ValueError):
+            return b""
+
+    def work() -> tuple[dict, dict]:
         counts: dict[str, int] = {}
+        kept: dict[str, int] = {}
+        for person in request.accounts:
+            outcome = save_accounts.store_picture(memory_path, person.platform, person.account, decoded(person.image))
+            kept[outcome] = kept.get(outcome, 0) + 1
         for item in request.items:
             entity_id = media_preview.entity_for_url(memory_path, item.url)
             if entity_id is None:
                 outcome = "not_a_save"
             else:
-                try:
-                    data = base64.b64decode(item.image, validate=True)
-                except (binascii.Error, ValueError):
-                    data = b""
-                outcome = media_preview.store_posted(memory_path, entity_id, data)
+                outcome = media_preview.store_posted(memory_path, entity_id, decoded(item.image))
             counts[outcome] = counts.get(outcome, 0) + 1
-        return counts
+        return counts, kept
 
-    counts = await run_in_threadpool(work)
+    counts, kept = await run_in_threadpool(work)
     if counts.get("stored"):
         media_preview._picture_stored(memory_path)
-    return {"counts": counts}
+    return {"counts": counts, **({"accountCounts": kept} if kept else {})}
+
+
+@router.get("/sources/accounts/picture")
+async def account_picture(request: Request, site: str = Query(..., max_length=40), handle: str = Query(..., max_length=80),
+                          settings: Settings = Depends(get_settings)):
+    """G291: one of the person's own accounts' picture, as its page last showed it to their agent (`save_accounts`,
+    outside every bank). Nothing is fetched. 404 = none kept: draw the account's name."""
+    from api.services import private_store
+
+    found = await run_in_threadpool(save_accounts.picture, settings.memory_path, site, handle)
+    if found is None:
+        raise HTTPException(404, "no picture for this account")
+    data = await run_in_threadpool(private_store.read_bytes, found[0])
+    etag = f'"{hashlib.sha256(data).hexdigest()[:12]}"'
+    headers = {"ETag": etag, "Cache-Control": "private, max-age=86400"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=data, media_type=f"image/{'jpeg' if found[1] == 'jpg' else found[1]}", headers=headers)
 
 
 @router.post("/sources/saved-why/suggest", response_model=SavedWhySuggestResponse)
@@ -1414,8 +1449,8 @@ async def remove_saves(request: SavesRemoveRequest, settings: Settings = Depends
     narrow = request.filter
     if (request.ids is None) == (narrow is None):
         raise HTTPException(status_code=422, detail="Send ids or a filter")
-    if narrow is not None and not (narrow.source and any((narrow.stream, narrow.folder, narrow.author, narrow.group,
-                                                          narrow.q))):
+    if narrow is not None and not (narrow.source and any((narrow.stream, narrow.folder, narrow.author, narrow.account,
+                                                          narrow.group, narrow.q))):
         raise HTTPException(status_code=422, detail="Name a source and a folder, an account, a list or words")
 
     def work() -> SavesRemoveResponse:
@@ -2186,12 +2221,16 @@ async def list_channel_items(
     collection: str | None = Query(None, max_length=200),
     stream: str | None = Query(None, max_length=120),
     folder: str | None = Query(None, max_length=200),
+    account: str | None = Query(None, max_length=80),
     settings: Settings = Depends(get_settings),
 ):
     """What a channel brought in, by name (G161): each item's title and day, newest first, a page at a time.
 
     G245: `stream` (an id from `GET /sources/streams`) keeps the items that list holds, and `folder` one of the site's own
     folders by name; an unknown stream answers 404. A saved-list row carries `lists`, `folders`, `depth` and `posted`.
+
+    G291: `account` keeps what came from one of the person's own accounts on that source; a row carries `savedFrom` only
+    where they have several.
 
     `collection` (2026-11-04) narrows the page to one calendar, Reminders list or Notes folder — an id from
     `GET /sources/channels/{id}/collections`.
@@ -2217,7 +2256,8 @@ async def list_channel_items(
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities", "photos",
             extra=(f"{channel_items.SHAPE}|{episode_ids.zone_tag()}|{channel_id}|{offset}|{limit}|{q or ''}|{collection or ''}"
-                   f"|{stream or ''}|{folder or ''}|{mention_asks.stamp(memory_path)}"
+                   f"|{stream or ''}|{folder or ''}|{account or ''}|{save_accounts.stamp(memory_path)}"
+                   f"|{mention_asks.stamp(memory_path)}"
                    # G246: a row's `keep` word follows the earned set, which a graph edge can move with no file of these
                    # folders changing; empty (so the digest is what it was) until the posts-as-rows flip.
                    + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
@@ -2227,7 +2267,8 @@ async def list_channel_items(
         # Off the event loop: a cold `bank_index` re-parses every frontmatter (the `/sources/channels` reason).
         try:
             page = await run_in_threadpool(channel_items.items, memory_path, channel_id, offset=offset, limit=limit,
-                                           q=q, collection=collection, stream=stream, folder=folder)
+                                           q=q, collection=collection, stream=stream, folder=folder,
+                                           account=account)
         except channel_items.UnknownStream:
             raise HTTPException(status_code=404, detail="Unknown stream")
     if page is None:
@@ -2246,12 +2287,13 @@ async def list_saved_items(
     q: str | None = Query(None, max_length=channel_items.Q_MAX),
     group: str | None = Query(None, max_length=80),
     author: str | None = Query(None, max_length=80),
+    account: str | None = Query(None, max_length=80),
     offset: int = Query(0, ge=0),
     limit: int = Query(saved_items.LIMIT_DEFAULT, ge=1, le=saved_items.LIMIT_MAX),
     settings: Settings = Depends(get_settings),
 ):
     """G260 S2 (owner 2026-12-05: "SAVED becomes an extension of SOURCES") — every save from every source, one filter
-    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `author`, `order` newest|oldest|look, `q`) that Sources › Saved and
+    (`saved_items.SavedFilter`: `source`, `stream`, `folder`, `author`, the person's own `account`, `order` newest|oldest|look, `q`) that Sources › Saved and
     Graph › Grid share. A source's saves are the rows its own page lists, so its "All N" and this grid filtered
     to it agree. The body carries the sources holding saves (the filter's rows), a chosen source's stream and folder
     chips, and one page of rows, each naming its `source`. An unknown source, stream or order answers 404.
@@ -2260,14 +2302,15 @@ async def list_saved_items(
     which rides the items route's components and inputs plus the filter and the page (the find rides only the digest)."""
     memory_path = settings.memory_path
     flt = saved_items.SavedFilter(source=source or None, stream=stream or None, folder=folder or None,
-                                  order=order or "newest", q=q or None, group=group or None, author=author or None)
+                                  order=order or "newest", q=q or None, group=group or None, author=author or None,
+                                  account=account or None)
     # "By look" rides the picture space; read off the loop (a cold space reads the vectors once).
     look = await run_in_threadpool(saved_items.order_stamp, memory_path, flt.order, flt.q)
     with sync_ticker.request_scans(memory_path):
         etag = await sync_service.etag_for_async(
             memory_path, "sources", "episodes", "entities",
             extra=(f"{saved_items.SHAPE}|{channel_items.SHAPE}|{episode_ids.zone_tag()}|{flt.key()}|{offset}|{limit}"
-                   f"|{look}"
+                   f"|{look}|{save_accounts.stamp(memory_path)}"
                    f"|{mention_asks.stamp(memory_path)}|{saved_groups.stamp(memory_path)}"
                    + (f"|earned:{earned}" if (earned := saved_posts.stamp(memory_path)) else "")),
         )

@@ -21,7 +21,7 @@ import CicadaUI
 ///
 /// Owner 2026-12-05 (option A): the Intelligence page folded in. Top to bottom: *Reads with* (the engine in use and
 /// its model), *When* (Runs, and the scheduled-plan switch ruling 4c words), *Plans*, *Your agent tools*, *API (pay per
-/// use)*, then the scenery. The parts are `IntelligenceView(part:)`'s.
+/// use)*, *Labs* (only on a Claude API key), then the scenery. The parts are `IntelligenceView(part:)`'s.
 struct SettingsSleepView: View {
     @Environment(SleepViewModel.self) private var sleepVM
     @Environment(Store.self) private var store
@@ -94,6 +94,7 @@ struct SettingsSleepView: View {
             IntelligenceView(part: .plans)
             IntelligenceView(part: .ownTools)
             IntelligenceView(part: .api)
+            IntelligenceView(part: .labs)
             // The study room closes the page (option A): its preview, then where its scenery comes from.
             ScenerySettings(mood: mood, lampLit: sleepVM.schedule.enabled, part: .preview)
             ScenerySettings(mood: mood, lampLit: sleepVM.schedule.enabled, part: .source)

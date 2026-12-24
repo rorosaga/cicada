@@ -460,13 +460,14 @@ def file_save(memory_path: Path, episode_id: str, origin: str, *, add=(), remove
 
 # ---- a site's folders as they are now (owner 2026-12-21) ---------------------------------------------------------------
 
-def held_in(memory_path: Path, origin: str) -> dict[str, list[str]]:
+def held_in(memory_path: Path, origin: str, whose=None) -> dict[str, list[str]]:
     """``{folder name: [episode id, ...]}`` for every folder of ``origin`` a save says it is filed in, a folder in any case
-    once. A save the person removed is not in one."""
+    once. A save the person removed is not in one. ``whose`` keeps one account's saves (``save_accounts.only``): two accounts
+    may each have a folder of one name."""
     out: dict[str, list[str]] = {}
     for f in bank_index.files(Path(memory_path), "episodes"):
         fm = f.frontmatter or {}
-        if fm.get("source_deleted_at"):
+        if fm.get("source_deleted_at") or (whose is not None and not whose(fm)):
             continue
         for name in explicit_of(fm).get(origin, []):
             out.setdefault(_find(out, name) or name, []).append(str(fm.get("id") or f.path.stem))
@@ -484,10 +485,11 @@ def take_out(memory_path: Path, episode_ids, origin: str, name: str, *, now: str
     return paths
 
 
-def rename(memory_path: Path, origin: str, names: dict[str, str], *, now: str | None = None) -> list[str]:
+def rename(memory_path: Path, origin: str, names: dict[str, str], *, now: str | None = None, whose=None) -> list[str]:
     """The site's folders have new names (``{old: new}``, all at once, so two that swapped names do not merge): every save
     filed in one is filed under its new name, and the person's reason for the folder, which is about the folder and not its
-    name, moves with it. Returns the memory-relative files that changed."""
+    name, moves with it. ``whose`` renames one account's folders alone; a reason stays too where another account's saves are
+    still filed under the old name. Returns the memory-relative files that changed."""
     memory_path = Path(memory_path)
     now = now or episode_ids.utc_now_seconds()
 
@@ -501,11 +503,15 @@ def rename(memory_path: Path, origin: str, names: dict[str, str], *, now: str | 
         moved: dict[str, dict] = {}
         for name, record in sorted(bucket.items(), key=lambda kv: new_of(kv[0]) != kv[0]):   # a name that stays keeps its own
             moved.setdefault(new_of(name), record)
+        if whose is not None:
+            for name in held_in(memory_path, origin, lambda fm: not whose(fm)):
+                if (key := _find(bucket, name)) is not None:
+                    moved.setdefault(key, bucket[key])
         if moved != bucket:
             table[origin] = moved
             _write(memory_path, table)
             paths.append(STORE)
-    held = [i for name, ids in held_in(memory_path, origin).items() if new_of(name) != name for i in ids]
+    held = [i for name, ids in held_in(memory_path, origin, whose).items() if new_of(name) != name for i in ids]
 
     def edit(fm: dict) -> bool:
         mapping = explicit_of(fm)

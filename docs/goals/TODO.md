@@ -1934,6 +1934,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 120 | An open question comes up under an answer about its own subject, one at a time; it weighs less everywhere else | In force |
 | 124 | The first launch is three screens and one card on Home; a memory that was here first is opened, and *Not now* on the notch means all it opens by itself | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
+| 123 | Several accounts of the person's on one source are told apart: the save names its account, its picture is the last its page showed, nothing is guessed | In force |
 | 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
@@ -4658,6 +4659,14 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    phone shows; `GET /inbox/catchup/queue` says what is stopped until the person says (text held back as private before an
    app's request), as a word and never a number, for the one line Home may show. The screens are in cicada-app.
    *Revisit when:* a question under an answer is not about what he asked, or he misses questions on Home.
+
+123. **Several accounts on one source are told apart (owner, 2026-12-22, via main; G291; amends ROR-114's "never a bank").** He
+   asked for several accounts per source: "at least know from what account it came, and showcase it with the latest pfp of
+   that account". My readings, marked as mine: the account is what the page he opened, the export he gave or the sign-in he
+   made says, never a cookie and never a new sign-in; the name goes on the save itself, in the memory; its picture stays
+   outside every memory, the last one its page showed, never fetched; what has no account stays unlabelled; with one account
+   nothing extra is shown. One account's list never takes anything from another's.
+   *Revisit when:* he wants a save's account guessed, or accounts of different sites joined as one person's.
 119. **A project's page shows the work as it comes in, its days, his calendars and its memories, on one page (owner, 2026-12-22, via main and the orchestrator; G141, G110, G224; amends ruling 45 Q6 and Q7, and ruling 48's five rows a section for this page's Work).**
    His words: "a better view for the project page would be one where i can see what conversations/agents have been working on it, as they come in, a deadlines/simplified calendar view, maybe small rounded corner squares per days like a github contribution graph with days lit up that have deadlines or smth, can sync my calendars, i can see what memories are part of the project, stuff like this". On the drawings: "yeah go ahead build it".
    **The page:** one strip of days, today where the two columns meet; behind it Work, newest first, every conversation and line of his with its app's mark; ahead of it Next, To do and Memories. A lit day and the list it opens come from one rule. Amount is green, a deadline and an event differ by shape and by words, never by colour alone.
@@ -5915,7 +5924,15 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     pins on the stand-in. **Check that first on the owner's capped run**, since nothing here has reached the real API.
     **Decided against, for now:** the Message Batches API (50% off, but 29-day retention and no zero-retention option for
     a person's words, up to 24 hours a stage, and no pause; worth cents a batch on Haiku 5.5. **Revisit** for a large first
-    import on Sonnet, on the owner's word). **Plan-only steps stay plan-only, on the owner's ruling:** ruling 44's web
+    import on Sonnet, on the owner's word).
+    **Amended 2026-12-22 (the owner):** *"maybe the bulk thing can be smth hidden as a lab beta feature or smth but i
+    wouldnt have it as default"*. The batches get a switch, Settings → Sleep → Labs, *Half-price Sleep*: off by default,
+    drawn only when a run would be charged on a Claude API key (a plan or another provider never sees it), never turned on
+    from the phone, and saying before it is on that a Sleep can take hours (in one trial, 9 to 10 December on the earlier
+    build, calls took 64 to 140 s and one night 39 hours), that agents can't change your memory's pages while it runs, and that Anthropic keeps the text for up to 29 days (its batch
+    store; a batch is not covered by zero data retention). ``CICADA_SLEEP_BATCH_API`` still pins it. It names a ratio and
+    never a figure, so ruling 12's price places are unchanged. **Revisit** when a measured night on batches finishes by
+    morning. **Plan-only steps stay plan-only, on the owner's ruling:** ruling 44's web
     context (`web_context.py`, the `metered_only` branch) and proposed ruling 54's handle settling (`web_lookup.py`'s
     `why != "plan"`); each is a one-line change, costed in G237. Changed-source reads need no engine at all (`source_refresh`).
     **Not yet proved:** no call has reached the real API; G237 names the one small run that does. **Revisit** if that run

@@ -43,7 +43,7 @@ from api.models.schemas import (
 from api.routers import conversations as conv
 from api.services import (bank_registry, claude_artifacts, demo_guard, episode_staging, import_choices, intake_jobs, media_ingestor,
                           notion_export, saved_exports)
-from api.services import private_store
+from api.services import private_store, save_accounts
 
 router = APIRouter()
 
@@ -266,6 +266,19 @@ def _parse_json(content: bytes, base: str) -> ParsedExport:
                         counts={key: len(projects) if projects else len(episodes)}, claude_projects=projects)
 
 
+def _account_of(data: bytes) -> str | None:
+    """The one account an export's own account file names, by its email; nothing else in it is kept. None for a file that
+    names nobody, or a team's."""
+    try:
+        body = json.loads(data)
+        rows = body if isinstance(body, list) else [body]
+        found = {str(r.get("email") or r.get("email_address") or "").strip().lower() for r in rows if isinstance(r, dict)}
+    except (ValueError, UnicodeDecodeError):
+        return None
+    email = next(iter(found)) if len(found) == 1 else ""
+    return email if re.fullmatch(r"[^@\s]{1,64}@[^@\s]{1,120}", email) else None
+
+
 def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedExport:
     """Every member a parser knows, not just the first (design §9.1 item 2; the
     G76-disclosed gap: a Claude zip's memories.json and projects.json were
@@ -282,6 +295,7 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
     others = 0
     pictures = 0
     artifacts: list[zipfile.ZipInfo] = []
+    accounts: set[str | None] = set()
     for info in sorted(zf.infolist(), key=lambda i: i.filename):
         if info.is_dir():
             continue
@@ -291,6 +305,8 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
             continue
         if low in SKIPPED_MEMBERS:
             out.ignored.append({"name": base, "reason": SKIPPED_MEMBERS[low]})
+            if low in ("user.json", "users.json"):
+                accounts |= {_account_of(zf.read(info))}
             continue
         if claude_artifacts.is_artifact_member(member.parts):
             # Claude's `frames` zip: `artifacts/<id>/artifact.json` and each version's files (G190), read as
@@ -335,6 +351,9 @@ def _parse_zip(content: bytes, *, owner_names: tuple[str, ...] = ()) -> ParsedEx
         out.absorb(part)
     if artifacts:
         out.absorb(_parse_artifacts(zf, artifacts))
+    if len(accounts) == 1 and (account := next(iter(accounts))) and out.origin in save_accounts.CHAT_ORIGINS:
+        for episode in out.episodes:
+            episode["account"] = account   # G291: whose export it is, as its own account file says
     if pictures:
         out.ignored.append({"name": "pictures",
                             "reason": f"{pictures} picture{'' if pictures == 1 else 's'} from your chats: each chat "
@@ -507,7 +526,7 @@ def import_bytes(content: bytes, filename: str, settings: Settings, *, bank: str
         # `turn_extras`) gets them in the job, after its writes, frontmatter only: its words did not move, so it
         # stays out of the job's count and the request returns as fast as before.
         extras_only = [e for e in staging.skip if id(e) not in legacy
-                       and (e.get("unsent") or any(m.get("extras") for m in e.get("messages") or []))]
+                       and (e.get("account") or e.get("unsent") or any(m.get("extras") for m in e.get("messages") or []))]
         after = None
         if parsed.claude_projects:
             from api.services import provider_projects

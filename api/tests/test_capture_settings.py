@@ -75,6 +75,9 @@ def test_the_schedule_and_the_run_options_are_written_from_the_phone(phone):
     assert opts.status_code == 200 and opts.json()["lightOldSaves"] is False
     assert client.get("/sleep/run-options", headers=_auth(master)).json()["lightOldSaves"] is False
     assert client.put("/sleep/run-options", headers=_auth(token), json={"batchSize": 7}).status_code == 422
+    # G237: the phone has no screen saying what half price costs, so it may turn the switch off and never on.
+    assert client.put("/sleep/run-options", headers=_auth(token), json={"batchApi": True}).status_code == 403
+    assert client.put("/sleep/run-options", headers=_auth(token), json={"batchApi": False}).status_code == 200
 
 
 def test_the_engine_may_be_auto_but_not_one_that_is_not_connected_nor_extra_usage(phone, monkeypatch):

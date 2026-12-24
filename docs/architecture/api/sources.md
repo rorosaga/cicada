@@ -45,6 +45,13 @@ only: no file name or path. `POST /storage/refresh` (202) measures now; `POST /s
 `PUT /storage/app` `{caches, support}` is the app's own totals, which only the app measures. The server's own token only
 (`auth.MASTER_ONLY_PREFIXES`): a device's token and the remote connector never reach it; no MCP tool reads it.
 
+**The person's own accounts (G291, ruling 123).** `GET /sources/streams` gives a source `accounts`: `[{handle, name, count,
+profileUrl, lastReadAt, picture}]`, most saves first, absent when none is known (for chat exports, the emails the exports
+name, only where one app has two). `GET /saved/items` and the items route take `account` (the person's own; `author` is who
+posted), `/saved/items` answers `accounts` for a chosen source, counted before that filter, and a row carries `savedFrom`
+(`["@name"]`). `accounts` there is `[]` and `savedFrom` absent while there is one account: nothing to tell apart.
+`POST /sources/saves/remove` takes the filter too. `picture` is a path to `GET /sources/accounts/picture?site=&handle=&v=`;
+`POST /sources/saved/tiles` takes `accounts: [{platform, account, image}]` and answers `accountCounts`.
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,
 lastReadAt, pausedUntil, checkRequestedAt, count, folderCount, depth, switch, why, channel}]}]}` — the plan's section 2.1
@@ -93,7 +100,7 @@ lists' `due` serves it first, inside the daily bound, never lifting a pause — 
 (`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked
 about plus `checked: [{stream, result}]`, `result` one of `requested`, `signed_out`, `couldnt_read`, `paused`, `app`,
 `read`, `failed`, `off`, `not_connected`, `noted`.
-**Every save, one filter (G260 S2, shape `saved-items-5`).** `GET /saved/items` takes `source` (a `/sources/overview`
+**Every save, one filter (G260 S2, shape `saved-items-6`).** `GET /saved/items` takes `source` (a `/sources/overview`
 id holding saves), `stream` (one of that source's stream ids), `folder` (a name, any case), `order` (`newest` |
 `oldest`), `q` (the find, as the items route's), `offset` and `limit` (≤ 200); an unknown source, stream or order is
 404, and a stream without a source is 404 (a stream is always one source's). A source's saves are exactly the rows its

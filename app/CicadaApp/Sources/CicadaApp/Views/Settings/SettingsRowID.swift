@@ -79,6 +79,8 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let enginePreview = SettingsRowID("enginePreview")
     static let engineAsk = SettingsRowID("engineAsk")
     static let engineAutoClaude = SettingsRowID("engineAutoClaude")
+    // Sleep → Labs (G237); drawn only on a Claude API key, so never in `staticIDs`
+    static let halfPriceSleep = SettingsRowID("halfPriceSleep")
     // Integrations (round-4 D2)
     static let calendarApp = SettingsRowID("calendarApp")
     // Integrations → Browsers (G191): ask why when a bookmark is made

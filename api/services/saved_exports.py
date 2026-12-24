@@ -19,6 +19,8 @@ What this module decides, and nothing more:
   URL column" and "any JSON list of URLs" parsers that a single dropped file
   may fall back to are never used inside an archive: a LinkedIn
   ``Connections.csv`` has a URL column too, and it holds other people.
+* **Whose export it is.** The one file of an export that names its account is read for that name alone
+  (``save_accounts.from_export``): never the email, phone number or birthday beside it.
 * **History is not a save.** Watch and browse history (YouTube's
   ``watch-history.json`` or ``.html``, TikTok's browsing history) is read only
   when the caller opts in (G69/G71 §3: ambient exhaust, not saves); otherwise
@@ -52,7 +54,7 @@ from typing import Callable, Iterable
 
 from loguru import logger
 
-from api.services import episode_scrub, media_ingestor, saved_at
+from api.services import episode_scrub, media_ingestor, save_accounts, saved_at
 from api.services.media_ingestor import RawItem
 
 #: A member larger than this (uncompressed) is skipped with a warning instead of
@@ -259,12 +261,14 @@ def parse_members(members: Iterable[tuple[str, int, Reader]], *, include_history
     history: list[RawItem] = []
     read = 0
     oversized = 0
+    accounts: dict[str, set[str]] = {}
     for path, size, reader in members:
         parts = PurePosixPath(path.replace("\\", "/")).parts
         base = parts[-1] if parts else ""
         if not base or base.startswith(".") or "__MACOSX" in parts:
             continue
-        if base.lower().endswith(_UNREAD_EXT) or not is_save_list(path):
+        whose = save_accounts.is_account_member(path)   # G291: read for the account's name alone
+        if base.lower().endswith(_UNREAD_EXT) or not (whose or is_save_list(path)):
             out.skipped += 1
             continue
         if size > MAX_MEMBER_BYTES:
@@ -276,6 +280,8 @@ def parse_members(members: Iterable[tuple[str, int, Reader]], *, include_history
         read += 1
         try:
             data = reader()
+            if (said := save_accounts.from_export(path, data)) is not None:
+                accounts.setdefault(said[0], set()).add(said[1])
             items, platform, excluded = parse_member(path, data, include_history=include_history)
         except Exception as exc:  # noqa: BLE001 - one bad member never sinks the archive
             # The class only: a message could quote the member's own text.
@@ -296,6 +302,10 @@ def parse_members(members: Iterable[tuple[str, int, Reader]], *, include_history
             else:
                 _merge(merged, item)
     out.items = list(merged.values()) + history
+    for item in out.items:
+        named = accounts.get(save_accounts.site_of_origin(item.origin) or "") or ()
+        if len(named) == 1:   # two exports of two accounts dropped as one folder: nothing says which row is whose
+            item.account = next(iter(named))
     if oversized:
         out.warnings.append(f"Skipped {oversized} file(s) over {MAX_MEMBER_BYTES // (1024 * 1024)} MB inside the archive.")
     if out.history_excluded:
