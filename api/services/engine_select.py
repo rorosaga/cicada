@@ -555,6 +555,21 @@ def _one_provider_key(settings, updates: dict) -> dict:
     return out
 
 
+def _batch_api(settings, registry) -> dict:
+    """G237 (owner 2026-12-22): the person's *Half-price Sleep* switch, for a run on a key. An operator's
+    ``CICADA_SLEEP_BATCH_API`` outranks it. Read once with the engine, so a run keeps what it started with."""
+    if "sleep_batch_api" in getattr(settings, "model_fields_set", ()):
+        return {}
+    try:
+        from api.services import sleep_run_prefs
+        from api.services.connections.registry import get_registry
+
+        on = sleep_run_prefs.load(registry or get_registry(settings)).batch_api
+    except Exception:  # noqa: BLE001 — unreadable prefs read as off, never as a longer Sleep
+        return {}
+    return {"sleep_batch_api": True} if on else {}
+
+
 def _prefs_allow_overage(registry) -> bool:
     """R-E13: the Settings → Sleep "Keep going on extra usage" choice.
     Defensive like ``_prefs_mode`` — an unreadable prefs file reads as "not
@@ -997,6 +1012,7 @@ async def resolve_settings(
     if mode == "byok":
         updates.update(_one_provider_key(settings, updates))
         updates.update(role_models_for(settings, updates))
+        updates.update(_batch_api(settings, registry))
         locked = _key_out_of_reach(str(updates.get("litellm_model") or getattr(settings, "litellm_model", "") or ""))
         if locked:
             updates["no_engine_reason"] = locked

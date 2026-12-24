@@ -18,7 +18,7 @@ struct ContentView: View {
     @AppStorage(TracesPageVisibility.key) private var tracesPage = false
     @Environment(TraceRecorder.self) private var traceRecorder: TraceRecorder?
     // G117 / G145 (round 4 phase B) — the onboarding flow: six pages (Welcome,
-    // Import, Agents, Who reads, Keep it running, You're set) replacing Track I's
+    // three screens since ruling 124) replacing Track I's
     // one-screen Welcome and, before it, the four-step first-run sheet. Still gated per-bank (`OnboardingState`, R5)
     // rather than the old machine-global `hasSeenConnectGuide` flag: switching
     // to a fresh bank must show it again even on a Mac that already onboarded
@@ -436,9 +436,9 @@ struct ContentView: View {
 
     /// Onboarding v3 (2026-10-24) — Cicada was reopened from the drag helper's *Reopen Cicada* (Screen Recording or Full
     /// Disk Access waiting for a fresh process): back to the same step, and the helper looks again by preflight — it
-    /// closes at once when the grant took, or asks again. Onboarding's own marker waits for onboarding (`OnboardingView`).
+    /// closes at once when the grant took, or asks again.
     private func resumePermissionStep() {
-        guard let marker = PermissionResume.take(matching: { !$0.isOnboarding }) else { return }
+        guard let marker = PermissionResume.take() else { return }
         switch marker.place {
         case .traces: router.routeToSourceDetail(SourceCatalog.tracesId)
         case .settings: router.open(.settings(.privacy, .permissions))
@@ -451,7 +451,7 @@ struct ContentView: View {
     @ViewBuilder
     private var welcomeLayer: some View {
         if showFirstRun {
-            OnboardingView(mode: welcomeMode, dropTargeted: dropTargeted,
+            OnboardingView(mode: welcomeMode,
                            onShowHome: {
                                withAnimation(CicadaMotion.morph(reduceMotion: reduceMotion)) {
                                    selectedTab = .home
@@ -482,16 +482,11 @@ struct ContentView: View {
             isOnboarded: OnboardingState.isOnboarded(bank: store.bank),
             graphLoaded: store.graph.value != nil,
             graphIsEmpty: store.graph.value?.nodes.hasNoContentBeyondOwner ?? false,
-            isDemo: DemoMode.isActive(store.banks.value)
+            isDemo: DemoMode.isActive(store.banks.value),
+            freshInstall: MenuBarIntro.phase() == .waiting
         )
         if shows {
             welcomeMode = .firstRun
-            showFirstRun = true
-        } else if store.banks.value != nil, store.graph.value != nil,
-                  let mode = PermissionResume.reopensOnboarding(PermissionResume.peek(), gateShows: false) {
-            // v3 — reopened from the drag helper mid-setup (a rerun, or a first run whose memory already has pages):
-            // back to onboarding's Sources step, which takes the marker and ticks the browser again.
-            welcomeMode = mode
             showFirstRun = true
         } else if MenuBarIntro.settlesWithoutStep(bankResolved: store.banks.value != nil,
                                                   graphLoaded: store.graph.value != nil,

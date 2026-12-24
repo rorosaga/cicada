@@ -1,13 +1,10 @@
 import SwiftUI
 import CicadaUI
 
-/// G141 PJ-5, v2 (owner 2026-10-19; DESIGN_RULES §9, §10) — the Projects page: a list page in progressive columns
-/// (§5.3). STATE 0 is Current — the projects in motion as calm two-line rows, sub-projects indented under them, then
-/// *Gone quiet* under a static label (no folds; ruling 56: nothing suggested) — or Past,
-/// searchable and paged; a click opens the project in the page's place (`ProjectPageView`, ruling 119); its evidence
-/// opens the Reader beside it, which this page hosts itself (`AppTab.hostsOwnReader`, R-DL7). Projects
-/// clicked again in the rail comes back here (`AppRouter.reselect`). Its data is `ProjectsCache` — not a Store
-/// domain (R-PJ7, R-PP3).
+/// G141, ruling 119 — the Projects page: the person's projects in motion, quiet and finished (`ProjectsHome`); a click opens
+/// one in the page's place (`ProjectPageView`); its evidence opens the Reader beside it, which this page hosts itself
+/// (`AppTab.hostsOwnReader`, R-DL7). Projects clicked again in the rail comes back here (`AppRouter.reselect`). Its data is
+/// `ProjectsCache` — not a Store domain (R-PJ7, R-PP3).
 struct ProjectsPage: View {
     @Environment(Store.self) private var store
     @Environment(ProjectsCache.self) private var cache
@@ -18,11 +15,8 @@ struct ProjectsPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var columns = ListColumns<String>()
-    @State private var tab: ProjectsTab = .current
-    /// Until the viewer picks a tab, the page follows `defaultTab` as the list arrives.
-    @State private var tabChosen = false
-    /// How much of Past is drawn.
-    @State private var pastLimit = ProjectsModel.pageSize
+    /// The one shelf the person asked for in full; nil shows all three.
+    @State private var shelf: ProjectsShelf?
     @State private var query = ""
     @State private var findOpen = false
     /// R-PP5 — the viewer's today; `.NSCalendarDayChanged` moves it and every word re-derives with no network.
@@ -42,45 +36,33 @@ struct ProjectsPage: View {
     /// R-PP20 — Sleep is writing: the list's writes wait, their reason in `.help`.
     private var blocked: Bool { ProjectWriteGate.blocked(store.status.value) }
 
-    /// Past's field is always there; Current finds only while ⌘F's row is open.
-    private var activeQuery: String { tab == .past || findOpen ? query : "" }
-
-    private var options: ProjectsListOptions { ProjectsListOptions(pastLimit: pastLimit) }
+    private var activeQuery: String { findOpen ? query : "" }
 
     /// Owner 2026-11-04 — New project opens in the page's place under this id (a slug never starts with a space).
     static let newColumn = " new"
 
-    /// DR-45 — a tab switch is instant; a project the new tab does not hold closes (R-DL6: a tab is navigation).
-    /// Tapping the selected tab keeps it: there is no All to fall back to.
-    private var tabSelection: Binding<ProjectsTab?> {
-        Binding(get: { tab }, set: { newTab in
-            guard let newTab, newTab != tab else { return }
-            Instant.run {
-                tab = newTab
-                tabChosen = true
-                pastLimit = ProjectsModel.pageSize
-                if let id = columns.openId, let row = rows.first(where: { $0.id == id }),
-                   ProjectsModel.group(row, today: today).tab != newTab {
-                    columns.close()
-                }
-            }
-        })
+    private func tabs(_ all: ProjectShelves) -> [TextTab<ProjectsShelf>] {
+        let words = Copy.ProjectPages.self
+        return [TextTab(id: nil, label: words.everyShelf, count: all.count), TextTab(id: .moving, label: words.inMotion, count: all.moving.count),
+                TextTab(id: .quiet, label: words.quiet, count: all.quiet.count), TextTab(id: .finished, label: words.finished, count: all.finished.count)]
     }
 
     var body: some View {
-        let entries = ProjectsModel.entries(rows, tab: tab, query: activeQuery, today: today, options: options)
-        let lines = entries.compactMap(\.line)
-        let counts = ProjectsModel.counts(rows, today: today)
+        let all = ProjectsModel.shelves(rows, today: today)
+        let shelves = activeQuery.isEmpty ? all : ProjectsModel.shelves(rows, query: activeQuery, today: today)
         let openId = columns.openId
         // Ruling 119: an open project takes the page. The sidebar lists the projects already, so a list is never beside one.
         ProgressiveColumns(panel: "projects", hasDetail: false, hasTrailing: provenance.isPresented || trailing != nil,
                            navWidth: ShellMetrics.navWidth(labelled: labelledSidebar)) { plan in
             if openId == nil {
-                EyebrowRow(eyebrow: cache.list.map { ProjectsModel.eyebrow(partial: $0.partial) } ?? Copy.Projects.page,
+                EyebrowRow(eyebrow: Eyebrow.text(Copy.Projects.page, cache.list?.partial == true ? Copy.Projects.stillIndexing : ""),
                            horizontalPadding: provenance.isPresented ? CicadaTheme.spacingXL : plan.gutter) {
                     HStack(spacing: CicadaTheme.spacingXS) {
-                        AdaptiveTextTabs(tabs: ProjectsModel.tabs(counts), selection: tabSelection,
-                                         menuTitle: Copy.Projects.tabMenu)
+                        if all.count > ProjectShelves.many {
+                            AdaptiveTextTabs(tabs: tabs(all), selection: Binding(get: { shelf }, set: { new in
+                                Instant.run { shelf = new; cursor = nil }
+                            }), menuTitle: Copy.Projects.tabMenu)
+                        }
                         PageFindButton(isOpen: $findOpen).padding(.leading, CicadaTheme.spacingSM)
                         // DR-75 — the page adds through one labelled button: New project.
                         PageAddButton(title: Copy.ProjectsMine.newProject, help: Copy.ProjectsMine.newProjectHelp) {
@@ -110,17 +92,27 @@ struct ProjectsPage: View {
                         .id(id)
                         .tourAnchor(.projectDetail)
                 } else {
-                    ProjectsListColumn(
-                        entries: entries, style: plan.listStyle, today: today,
-                        state: ProjectsListState.of(phase: cache.listPhase, hasList: cache.list != nil, rows: rows.count,
-                                                    lines: entries.count,
-                                                    finding: !activeQuery.trimmingCharacters(in: .whitespaces).isEmpty),
-                        tab: tab, query: query, findOpen: $findOpen, findText: $query, openId: cursor,
-                        tap: { openProject($0.id) },
-                        showMore: { Instant.run { pastLimit += ProjectsModel.pageSize } },
-                        move: { move($0) }, side: { side($0, in: lines) },
-                        focusDetail: { if let cursor { openProject(cursor) } }, escape: { escape() },
-                        retry: { Task { await cache.refreshList() } })
+                    VStack(alignment: .leading, spacing: 0) {
+                        if findOpen {
+                            PageFindRow(text: $query, isOpen: $findOpen, prompt: Copy.Projects.find)
+                                .padding(.horizontal, plan.gutter).padding(.bottom, CicadaTheme.spacingSM)
+                        }
+                        ProjectsHome(shelves: shelves,
+                                     state: ProjectsListState.of(phase: cache.listPhase, hasList: cache.list != nil, rows: rows.count,
+                                                                 shown: shelves.count),
+                                     today: today, query: query, width: plan.list, cursor: cursor, shelf: $shelf,
+                                     isNew: { row in
+                                         row.last.map { ProjectSeen.isNew($0, since: ProjectSeen.shared.last(row.id, bank: store.bank)) } ?? false
+                                     },
+                                     open: { openProject($0) }, retry: { Task { await cache.refreshList() } })
+                    }
+                        .listKeys(move: { delta in
+                            Instant.run { cursor = ProjectsModel.step(delta, from: cursor, in: shelves.ids(chosen: shelf)) }
+                        }, enter: {
+                            guard let cursor else { return false }
+                            openProject(cursor)
+                            return true
+                        }, escape: { if shelf != nil { Instant.run { shelf = nil } } else { escape() } })
                         .tourAnchor(.projects)
                 }
             }
@@ -143,10 +135,9 @@ struct ProjectsPage: View {
             }
         }
         .background(CicadaTheme.bgBase)
-        // DR-46 — ⌘F opens Current's find row; published from a leaf (Clusters' reason: an if/else on the page rebuilt
-        // it). Past's field is always there and takes ⌘F itself.
-        .background { Color.clear.publishesPageFind(enabled: !findOpen && tab == .current && openId == nil) { findOpen = true } }
-        .onChange(of: findOpen) { _, isOpen in if !isOpen && tab == .current { query = "" } }
+        // DR-46 — ⌘F opens the find row; published from a leaf (Clusters' reason: an if/else on the page rebuilt it).
+        .background { Color.clear.publishesPageFind(enabled: !findOpen && openId == nil) { findOpen = true } }
+        .onChange(of: findOpen) { _, isOpen in if !isOpen { query = "" } }
         // Projects v2 — Projects clicked again in the sidebar: back to the root, like a tab bar (owner 2026-10-19).
         .onRailReselect(.projects, router: router) { popToRoot() }
         .task { await cache.refreshList() }
@@ -160,7 +151,6 @@ struct ProjectsPage: View {
             // until it is gone from memory.
             let open = columns.openId.flatMap { store.entityNames.name(for: $0) == nil ? nil : $0 }
             columns.reconcile(present: Set(ids).union([Self.newColumn]).union(open.map { [$0] } ?? []))
-            if !tabChosen { tab = ProjectsModel.defaultTab(ProjectsModel.counts(rows, today: today)) }
         }
         // R-PP3 / R-B18 — a sync version event that moved what an ETag folds asks again (a 304 costs nothing).
         .onChange(of: store.version) { old, new in
@@ -188,7 +178,7 @@ struct ProjectsPage: View {
             draft = ProjectDraft()
             columns.close()
             cursor = nil
-            pastLimit = ProjectsModel.pageSize
+            shelf = nil
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in today = ISODay.today() }
     }
@@ -243,9 +233,7 @@ struct ProjectsPage: View {
             cursor = nil
             findOpen = false
             query = ""
-            pastLimit = ProjectsModel.pageSize
-            tab = ProjectsModel.defaultTab(ProjectsModel.counts(rows, today: today))
-            tabChosen = false
+            shelf = nil
         }
         router.popToRoot(reduceMotion: reduceMotion, change)
         arrive()
@@ -260,23 +248,6 @@ struct ProjectsPage: View {
             if provenance.isPresented { provenance.close() }
         }
         arrive()
-    }
-
-    /// ↑/↓ in the list: the neighbour takes the selection, Return opens it; past Past's page it draws the next
-    /// (`ProjectsModel.step`).
-    private func move(_ delta: Int) {
-        Instant.run {
-            let step = ProjectsModel.step(delta, openId: cursor, rows: rows, tab: tab, query: activeQuery,
-                                          today: today, options: options)
-            pastLimit = step.options.pastLimit
-            if let next = step.open { cursor = next }
-        }
-    }
-
-    /// ← from a sub-project goes to its parent.
-    private func side(_ delta: Int, in lines: [ProjectLine]) {
-        let line = cursor.flatMap { id in lines.first { $0.id == id } }
-        if case .open(let parent) = ProjectsModel.side(delta, line: line) { cursor = parent }
     }
 
     /// DR-28 — Esc closes the rightmost open thing: the Reader, then the item or card, then the project.
@@ -318,21 +289,13 @@ struct ProjectsPage: View {
 
     private func closeTrailing() { trailing = nil }
 
-    /// R-PP24 — a ⌘K project row lands here. Read-then-clear; the row is drawn first (R-DL12's reason): its tab and
-    /// enough of Past drawn to reach it.
+    /// R-PP24 — a ⌘K project row lands here. Read-then-clear.
     @discardableResult
     private func openPendingProject() -> Bool {
         guard let id = router.consumeProject() else { return false }
         Instant.run {
             findOpen = false
             query = ""
-            if let reveal = ProjectsModel.reveal(id, rows: rows, today: today, pastLimit: pastLimit) {
-                if reveal.tab != tab {
-                    tab = reveal.tab
-                    tabChosen = true
-                }
-                if let limit = reveal.pastLimit { pastLimit = limit }
-            }
             columns.open(id)
             if provenance.isPresented { provenance.close() }   // the last project's conversation (DR-29)
             // G150 (R-B25) — a ⌘K backlog landing opens its item through `openItem`, so a Reader left open steps

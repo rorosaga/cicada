@@ -363,6 +363,7 @@ struct ProjectMemoryRow: View {
     let name: String
     let type: EntityType
     let why: String?
+    var isFile = false
     var selected = false
     let open: () -> Void
     var takeOut: (() -> Void)? = nil
@@ -373,9 +374,13 @@ struct ProjectMemoryRow: View {
     var body: some View {
         HStack(spacing: CicadaTheme.spacingMD) {
             ZStack {
-                EntityPicture(id: id, name: name, type: type, size: 26, imageArrived: $pictured)
-                // No made-up picture stands in for one (owner 2026-10-28): the kind's own dot marks the slot.
-                if type != .person && !pictured { TypeDot(type: type) }
+                if isFile {
+                    Image(systemName: "doc.text").font(CicadaTheme.icon(.list)).foregroundStyle(CicadaTheme.textTertiary)
+                } else {
+                    EntityPicture(id: id, name: name, type: type, size: 26, imageArrived: $pictured)
+                    // No made-up picture stands in for one (owner 2026-10-28): the kind's own dot marks the slot.
+                    if type != .person && !pictured { TypeDot(type: type) }
+                }
             }
             .frame(width: CicadaTheme.scaled(26), height: CicadaTheme.scaled(26))
             .accessibilityHidden(true)
@@ -429,6 +434,7 @@ struct ProjectAddSection<Rows: View>: View {
     let all: (String, () -> Void)?
     /// Bumped by the page's key for this list: open the field and take the keys.
     var request = 0
+    var also: AnyView? = nil
     let save: (_ text: String, _ day: String?) -> Void
     @ViewBuilder let rows: () -> Rows
 
@@ -442,6 +448,7 @@ struct ProjectAddSection<Rows: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ProjectHeading(title: title) {
+                if let also { also }
                 if !alwaysOpen, !adding {
                     TextButton(title: Copy.ProjectPages.add, inline: true, action: start).disabled(blocked)
                 }

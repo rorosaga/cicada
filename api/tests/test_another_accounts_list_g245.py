@@ -102,7 +102,7 @@ def test_a_short_list_is_not_emptied_and_another_name_says_so(reading, monkeypat
     site.next_day()
     for _ in range(2):
         site.all((52, 53), handle="bob_example"), site.next_day()
-        assert site.gone([1, 2, 3]) == [] and saved_lists.last(memory, "instagram")["handle"] == "alice_example"
+        assert site.gone([1, 2, 3]) == [] and saved_lists.set_aside(memory, "instagram") == ["alice_example"]
     site.all([1, 2], handle="alice_new_name")      # his own account under a new name
     assert site.gone([1, 2, 3]) == [3] and saved_lists.last(memory, "instagram")["handle"] == "alice_new_name"
 

@@ -37,6 +37,78 @@ struct ProjectProgress: Decodable, Equatable, Sendable {
     }
 }
 
+/// A calendar of this Mac a project may show (ruling 119). `missing`: ticked, and no longer there.
+struct ProjectCalendar: Decodable, Equatable, Identifiable, Sendable {
+    var id: String
+    var title: String
+    var account: String?
+    var ticked: Bool
+    var missing: Bool
+
+    enum CodingKeys: String, CodingKey { case id, title, account, ticked, missing }
+
+    init(id: String, title: String, account: String? = nil, ticked: Bool = false, missing: Bool = false) {
+        self.id = id
+        self.title = title
+        self.account = account
+        self.ticked = ticked
+        self.missing = missing
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id), title: c.lenient(.title, ""), account: c.lenient(.account),
+                  ticked: c.lenient(.ticked, false), missing: c.lenient(.missing, false))
+    }
+}
+
+/// An event of a ticked calendar; `id` is its episode. `at` is nil for an all-day one.
+struct ProjectEvent: Decodable, Equatable, Identifiable, Sendable {
+    var id: String
+    var title: String
+    var day: String
+    var endDay: String
+    var at: String?
+    var calendar: String
+    var series: String?
+
+    enum CodingKeys: String, CodingKey { case id, title, day, endDay, at, calendar, series }
+
+    init(id: String, title: String, day: String, endDay: String? = nil, at: String? = nil, calendar: String = "", series: String? = nil) {
+        self.id = id
+        self.title = title
+        self.day = day
+        self.endDay = endDay ?? day
+        self.at = at
+        self.calendar = calendar
+        self.series = series
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(String.self, forKey: .id), title: c.lenient(.title, ""), day: c.lenient(.day, ""),
+                  endDay: c.lenient(.endDay), at: c.lenient(.at), calendar: c.lenient(.calendar, ""), series: c.lenient(.series))
+    }
+}
+
+/// `GET /projects/{id}/calendars`: what the picker lists. `synced`: Cicada has read this Mac's calendars.
+struct ProjectCalendars: Decodable, Equatable, Sendable {
+    var synced: Bool
+    var calendars: [ProjectCalendar]
+
+    enum CodingKeys: String, CodingKey { case synced, calendars }
+
+    init(synced: Bool = false, calendars: [ProjectCalendar] = []) {
+        self.synced = synced
+        self.calendars = calendars
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(synced: c.lenient(.synced, false), calendars: c.lenient(.calendars, []))
+    }
+}
+
 struct ProjectActivityDay: Decodable, Equatable, Sendable {
     var day: String
     var n: Int
@@ -417,9 +489,10 @@ struct ProjectRef: Decodable, Equatable, Sendable {
     var mineVia: String?
     var description: String?
     var descriptionBy: ProjectDescriptionBy?
+    var finishedOn: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, oneLiner, parent, children, status, created, mine, mineVia, description, descriptionBy
+        case id, name, oneLiner, parent, children, status, created, mine, mineVia, description, descriptionBy, finishedOn
     }
 
     init(from decoder: Decoder) throws {
@@ -435,6 +508,7 @@ struct ProjectRef: Decodable, Equatable, Sendable {
         mineVia = c.lenient(.mineVia)
         description = c.lenient(.description)
         descriptionBy = c.lenient(.descriptionBy)
+        finishedOn = c.lenient(.finishedOn)
     }
 }
 
@@ -488,10 +562,13 @@ struct ProjectRow: Decodable, Equatable, Identifiable, Sendable {
     /// g141-7 (ruling 45): in the person's list. Since g141-10 (ruling 56) the list carries only those.
     var mine: Bool
     var description: String?
+    /// g141-12 (ruling 119): the day the person called it finished, and the newest row of its Work.
+    var finishedOn: String?
+    var last: ProjectWorkRow?
 
     enum CodingKeys: String, CodingKey {
         case id, name, oneLiner, parent, children, status, created, planned, lastMomentDay, medianGapDays
-        case openThreads, milestones, progress, activity, followups, mine, description
+        case openThreads, milestones, progress, activity, followups, mine, description, finishedOn, last
     }
 
     init(from decoder: Decoder) throws {
@@ -514,6 +591,8 @@ struct ProjectRow: Decodable, Equatable, Identifiable, Sendable {
         // A server before g141-7 sends no `mine`: every project then reads as the person's, as the page always drew.
         mine = c.lenient(.mine, !c.contains(.mine))
         description = c.lenient(.description)
+        finishedOn = c.lenient(.finishedOn)
+        last = c.lenient(.last)
     }
 }
 
@@ -558,11 +637,14 @@ struct ProjectTimeline: Decodable, Equatable, Sendable {
     var pages: [ProjectPageRow]
     var pagesTotal: Int
     var pageCounts: [String: Int]
+    /// g141-11 (ruling 119): the calendars the person ticked for it, and their events from yesterday on.
+    var calendars: [ProjectCalendar]
+    var events: [ProjectEvent]
 
     enum CodingKeys: String, CodingKey {
         case project, tzName, now, pending, milestones, items, activity, momentDays, lastMomentDay, medianGapDays
         case cluster, conversations, partial, influences, conversationCount, knowledge
-        case conversationDays, pages, pagesTotal, pageCounts
+        case conversationDays, pages, pagesTotal, pageCounts, calendars, events
     }
 
     init(from decoder: Decoder) throws {
@@ -587,6 +669,8 @@ struct ProjectTimeline: Decodable, Equatable, Sendable {
         pages = c.lenient(.pages, [])
         pagesTotal = c.lenient(.pagesTotal, pages.count)
         pageCounts = c.lenient(.pageCounts, [:])
+        calendars = c.lenient(.calendars, [])
+        events = c.lenient(.events, [])
     }
 
     /// Whether a row's page (`thread.on`, `item.project`; nil = the project itself) is in this project's tree — the

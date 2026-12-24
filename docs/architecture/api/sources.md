@@ -45,6 +45,13 @@ only: no file name or path. `POST /storage/refresh` (202) measures now; `POST /s
 `PUT /storage/app` `{caches, support}` is the app's own totals, which only the app measures. The server's own token only
 (`auth.MASTER_ONLY_PREFIXES`): a device's token and the remote connector never reach it; no MCP tool reads it.
 
+**The person's own accounts (G291, ruling 123).** `GET /sources/streams` gives a source `accounts`: `[{handle, name, count,
+profileUrl, lastReadAt, picture}]`, most saves first, absent when none is known (for chat exports, the emails the exports
+name, only where one app has two). `GET /saved/items` and the items route take `account` (the person's own; `author` is who
+posted), `/saved/items` answers `accounts` for a chosen source, counted before that filter, and a row carries `savedFrom`
+(`["@name"]`). `accounts` there is `[]` and `savedFrom` absent while there is one account: nothing to tell apart.
+`POST /sources/saves/remove` takes the filter too. `picture` is a path to `GET /sources/accounts/picture?site=&handle=&v=`;
+`POST /sources/saved/tiles` takes `accounts: [{platform, account, image}]` and answers `accountCounts`.
 **What each source reads, as streams (G245, ruling 78; `source_streams`, shape `streams-1`).** `GET /sources/streams`
 answers `{shape, sources: [{id, label, account, streams: [{id, label, kind, how, owner, control, state, health,
 lastReadAt, pausedUntil, checkRequestedAt, count, folderCount, depth, switch, why, channel}]}]}` — the plan's section 2.1
@@ -93,7 +100,7 @@ lists' `due` serves it first, inside the daily bound, never lifting a pause — 
 (`app`), a stream read through a sign-in runs that connector's own sync once. It answers the rows of the sources asked
 about plus `checked: [{stream, result}]`, `result` one of `requested`, `signed_out`, `couldnt_read`, `paused`, `app`,
 `read`, `failed`, `off`, `not_connected`, `noted`.
-**Every save, one filter (G260 S2, shape `saved-items-5`).** `GET /saved/items` takes `source` (a `/sources/overview`
+**Every save, one filter (G260 S2, shape `saved-items-6`).** `GET /saved/items` takes `source` (a `/sources/overview`
 id holding saves), `stream` (one of that source's stream ids), `folder` (a name, any case), `order` (`newest` |
 `oldest`), `q` (the find, as the items route's), `offset` and `limit` (≤ 200); an unknown source, stream or order is
 404, and a stream without a source is 404 (a stream is always one source's). A source's saves are exactly the rows its
@@ -270,8 +277,9 @@ the detail keeps the series (`PROJECT_SHAPE` g141-4, 2026-10-19: 40 % of the lis
 while Sleep runs and each commits alone over its own pages as `Cicada-Author: user`,
 `user/companion_app`.
 **g141-7 (2026-10-27, ruling 45).** A row and the detail's `project` carry `mine`, `mineVia`, `description` and
-`descriptionBy` {by, day, session?}, and `oneLiner` is the person's description when there is one. `GET /projects` (g141-10, ruling 56) sends
-only the person's own rows; `project_timeline.list_projects`, which `followups` reads, still holds every page. `suggested`
+`descriptionBy` {by, day, session?}, and `oneLiner` is the person's description when there is one. `GET /projects` (ruling 56) sends
+only the person's own rows, each since g141-12 with `last`, the newest row of its Work (`project_work.newest`; null with none), and
+`finishedOn`; `project_timeline.list_projects`, which `followups` reads, still holds every page. `suggested`
 and `dismissed` are always empty, kept one release for a client built against g141-7..9 (remove after 0.9). A page not
 started answers on `GET /projects/{id}/timeline` as before, `mine: false`.
 The detail adds `influences` [{id, source, label, url, entity, entityType, tag, how, by, day, claimId, predicate, ref,
@@ -287,15 +295,24 @@ page writes nothing; a GitHub repository page joins `repositories:` through `git
 a refusal that can only be checked once the page exists, such as a `part-of` claim naming the new project, or any other
 failure while attaching removes the new page and restores each back-link, `project_ownership.create_with_pages`; the
 description is scrubbed on every door, `clean_description`, its count ledgered as `project`), `POST /projects/{id}/accept` {name?} ("Add to my projects": a fallback page is retyped in place; a `g-p-` id is a 404
-since ruling 56), `POST /projects/{id}/dismiss` ("Remove from my projects"), `PATCH /projects/{id}` {name?, description?},
-`POST /projects/{id}/pages` {entity, remove?} (Pages in this project; a repository page is one of its repositories,
+since ruling 56), `POST /projects/{id}/dismiss` ("Remove from my projects"), `PATCH /projects/{id}` {name?, description?, finished?},
+`POST /projects/{id}/pages` {entity, remove?, undo?} (`undo` takes the person's own removal back, exactly; Pages in this project; a repository page is one of its repositories,
 ruling 53, and its removal unlinks it — remembered — and says "Not part of it"; `project_ownership.attach`),
-`POST /projects/{id}/conversations` {episode, remove?} (the whole conversation — every episode of its session or source
+`POST /projects/{id}/conversations` {episode, remove?, undo?} (the whole conversation — every episode of its session or source
 id — in one page write), `POST /projects/{id}/influences` {url? | what? | entity?, how?,
 note?} and `POST /projects/{id}/influences/withdraw` {claimId, page?} | {ref, predicate?}. `GET
 /projects/{id}/conversations?offset&limit` (≤ 200) answers {project, total, counts: {repo, named, claims, added, provider,
 relay}, conversations: [TimelineConversation + {day, why, relayed, providerLabel, manual}], offset, partial} — the same
 ETag folding as the timeline, no ETag while the word index builds or a raw scan answered (`partial`).
+`GET /projects/{id}/calendars` (ruling 119) answers {project, synced, calendars: [{id, title, account, provider, ticked,
+missing}]}, the picker's list, from the last sync's own record (it asks macOS for nothing); `PUT` {ids} is the whole list of
+ticked ones, so sending the list before undoes it (400 for an id no sync named, at most 50; `project_ownership.set_calendars`,
+person only). The timeline (`g141-11`) carries `calendars`, the ticked ones, and `events: [{id, title, day, endDay, at,
+calendar, series}]` from yesterday on, soonest first, at most 600; its ETag folds `project_calendars.token`, so a calendar
+that goes with no event moving still reaches an open page. Since `g141-13` a row of `pages` has its `group` (people, pages,
+files, saves), a save its `origin`, and the files of a watched folder given to the project (`project_id`) are rows too, with
+`episodeId`, `folder`, and `by`, the agent whose recorded edit its words are; taken out through `/conversations`. The ETag
+folds `project_pages.folders_token`.
 `GET /projects/{id}/work?day&before` (ruling 119) is what happened in a project, day by day: {project, total,
 conversations, days: [{day, n}], rows: [{id, kind: conversation | line | happening, day, at, kept, text, said, app,
 chat, conversations, lines, minutes, conversation, claimId, goal, settled}], nextBefore, working: [{app, since, conversation?}], resume, proposed,

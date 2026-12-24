@@ -172,6 +172,9 @@ class Settings(BaseSettings):
     # separately). Off unless chosen (G117); Settings → Sleep's pref
     # promotes it when CICADA_LLM_MODE is not pinned (R-E13).
     agent_allow_overage: bool = False               # CICADA_AGENT_ALLOW_OVERAGE
+    # Ruling 121 (2026-12-22): Sleep's step for two names of one person or thing (`two_names`). Off by default. On one
+    # computer it is turned on and off with `python -m api.scripts.two_names on|off`, no restart; this turns it on too.
+    two_names: bool = False                         # CICADA_TWO_NAMES
     # Stage 1 through `--json-schema`. OFF until the demo-bank comparison is
     # recorded in G49 (R-E14, R1 §5.4).
     agent_extraction_schema: bool = False           # CICADA_AGENT_EXTRACTION_SCHEMA
@@ -205,8 +208,8 @@ class Settings(BaseSettings):
     # model, checked by code and redone on the main model when the check fails. On by default; an operator's off switch.
     sleep_writer_light_tier: bool = True          # CICADA_SLEEP_WRITER_LIGHT_TIER
     # G237, token run lever 2 (2026-12-07): Sleep's calls on a Claude key through the Message Batches API, half the
-    # price, minutes per answer instead of seconds, so a night may take hours (``anthropic_batch``). Off; the person's
-    # choice to turn on. Experimental: no screen shows it, and its name may change.
+    # price, minutes per answer instead of seconds, so a night may take hours (``anthropic_batch``). Off; the person turns
+    # it on in Settings → Sleep → Labs (pref ``batch_api``, read by ``engine_select``); setting this pins it.
     sleep_batch_api: bool = False                 # CICADA_SLEEP_BATCH_API
 
     # Server

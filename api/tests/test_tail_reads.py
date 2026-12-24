@@ -11,7 +11,7 @@ import os
 import shutil
 
 from api.config import Settings
-from api.services import bank_index, graph_builder, markdown_parser, sleep_cycle, tail_reads
+from api.services import bank_index, claim_reads, graph_builder, markdown_parser, sleep_cycle, tail_reads
 from api.services.claims import Claim, write_claims
 from api.services.graph_builder import regenerate_edges_from_claims
 from api.services.hub_builder import regenerate_hubs_and_index
@@ -174,3 +174,44 @@ def test_a_run_draws_the_edges_and_hubs_again_when_its_pass_finds_a_difference(t
     assert drain_harness.git(memory, "log", "--format=%s", "--", "hubs").splitlines()[0].startswith("Edges redrawn")
     assert not [ln for ln in drain_harness.git(memory, "status", "--porcelain").splitlines()
                 if "hubs/" in ln or "graph_edges" in ln]
+
+
+def test_the_audit_checks_the_claims_and_the_parsed_pages_a_run_answered_from_too(tmp_path):
+    bank = _bank(tmp_path)
+    page = bank / "entities" / "alpha-project.md"
+    claim_reads.clear()
+    claim_reads.bank_claims(bank)
+    tail_reads.audit(bank)
+    claim_reads.bank_claims(bank)
+    assert tail_reads.owed(bank) and tail_reads.audit(bank) == (8, 0)
+
+    claim_reads.bank_claims(bank)
+    _behind_its_stamp(page, "uses bravo", "owns bravo")   # its size and time say nothing changed
+    assert claim_reads.bank_claims(bank)["alpha-project"][0].text == "uses bravo"
+    assert tail_reads.audit(bank) == (8, 1)
+    assert claim_reads.bank_claims(bank)["alpha-project"][0].text == "owns bravo"
+    tail_reads.audit(bank)
+
+    with markdown_parser.page_cache(bank, run_long=True) as run:
+        assert not tail_reads.owed(bank)
+        markdown_parser.parse(page), markdown_parser.parse(page)
+        assert tail_reads.owed(bank)   # a run that ends here, before its tail, is checked too
+        assert tail_reads.audit(bank) == (1, 0)
+        markdown_parser.parse(page)
+        ((key, held),) = next(iter(run.entries.values())).items()   # what no stamp could show: the kept copy itself is off
+        run.entries[next(iter(run.entries))] = {key: (*held[:3], held[3].replace("robot", "ro-bo"))}
+        assert tail_reads.audit(bank) == (1, 1)
+        assert "robot" in markdown_parser.parse(page).body
+
+
+def test_a_page_whose_claims_are_in_its_ledger_is_no_difference(tmp_path):
+    bank = _bank(tmp_path)
+    _page(bank, "alpha-project", "Alpha Project", "## Summary\nA robot arm.",
+          [Claim(id=f"clm_{i}", text=f"uses part {i} " + "of the long arm " * 8, subject="alpha-project", predicate="uses",
+                 object=f"part-{i}") for i in range(400)])
+    page = bank / "entities" / "alpha-project.md"
+    assert markdown_parser.parse(page).frontmatter["claims_ledger"]["read"]
+    with markdown_parser.page_cache(bank, run_long=True):
+        for _ in range(2):
+            _tail(bank), claim_reads.bank_claims(bank), markdown_parser.parse(page)
+        assert tail_reads.audit(bank) == (8, 0)

@@ -191,10 +191,10 @@ struct SourceItemsSection: View {
         } else if item.videos != nil {
             SourceGroupRow(item: item, today: today, dayTitle: true) { onDrill(.day(item)) }
         } else if saved {
-            SavedItemRow(item: item, today: today, route: CapturedItemRoute.of(item, interactive: true), open: go,
+            SavedItemRow(item: item, today: today, route: CapturedItemRoute.of(item), open: go,
                          leftLine: CapturedItems.leftLine(item, channel: channel), placeChannel: channel)
         } else {
-            CapturedItemRow(item: item, today: today, route: CapturedItemRoute.of(item, interactive: true), open: go,
+            CapturedItemRow(item: item, today: today, route: CapturedItemRoute.of(item), open: go,
                             leftLine: CapturedItems.leftLine(item, channel: channel), placeChannel: channel)
         }
     }

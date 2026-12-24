@@ -56,11 +56,13 @@ def stored(records: list[dict]) -> list[dict]:
 def after_sync(memory_path: Path, channel_id: str, records: list[dict], with_items: set[str]) -> list[dict]:
     """What to keep after a sync: the collections holding an item (`with_items`, the ids this sync posted items for)
     and every name kept before, freshest first. An empty calendar's title stays out: no episode carries it, and the
-    pickers read EventKit, not this. A list unticked later keeps its name, because its items stay in the bank."""
+    pickers read EventKit, not this. A list unticked later keeps its name, because its items stay in the bank, marked
+    ``gone`` since this sync did not name it (a project's ticked calendar is then looked for by its name,
+    `project_calendars.follow`)."""
     past = known(memory_path, channel_id)
     now = stored([r for r in records if isinstance(r, dict) and (str(r.get("id")) in with_items or r.get("id") in past)])
     ids = {r["id"] for r in now}
-    return (now + [r for cid, r in past.items() if cid not in ids])[:MAX]
+    return (now + [{**r, "gone": True} for cid, r in past.items() if cid not in ids])[:MAX]
 
 
 def known(memory_path: Path, channel_id: str) -> dict[str, dict]:

@@ -25,16 +25,21 @@ caller marks, under its own write admission, and commits.
 **Another account's list** (22 Dec: the browser was signed in to another account of the person's, whose whole list was two
 posts). Two such reads agree with each other, so :func:`same_list` asks first whether the pass showed the list Cicada holds.
 The first one leaves its own posts in memory, so the question is put to the saves held before the doubt began
-(``saved_lists.strange_since``), never to what the doubtful reads brought.
+(``saved_lists.strange_since``), never to what the doubtful reads brought. A read that names its account needs no such
+question once the account is known (G291): its list has a state of its own (``saved_lists.turn_to``) and is weighed against
+its own saves alone (``whose``).
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Callable
 
 from api.services import bank_index, history_index, media_ingestor, site_later
 
+#: Is a save (by its frontmatter) one of the account's whose list is read (``save_accounts.belongs``)?
+Whose = Callable[[dict], bool]
 #: Lists their site shows newest saved first, so a row's place says when it was saved.
 ORDERED = frozenset({"x", "instagram", "linkedin", "reddit", "tiktok", "pinterest"})
 #: How many shown posts held before a save's own instant it takes to say the pass went past it (one could have been
@@ -60,7 +65,7 @@ KNOWN_ROWS = 3
 
 
 def same_list(memory_path: Path, *, origin: str, seen: dict, whole: bool, folder: str | None = None,
-              since: str | None = None, other_name: bool = False) -> bool:
+              since: str | None = None, other_name: bool = False, whose: Whose | None = None) -> bool:
     """Is what this pass showed the list Cicada holds, or another account's? Of the saves held before the pass (before
     ``since``, when an earlier pass was in doubt), a read of the top shows a few (:data:`KNOWN_ROWS`, or all it showed);
     a whole read shows at least half of its rows, or of the held ones when those are fewer. A list of at most
@@ -69,7 +74,7 @@ def same_list(memory_path: Path, *, origin: str, seen: dict, whole: bool, folder
     before = _moment(since) or _moment(seen.get("started"))
     if not origin or before is None:
         return True
-    held = {eid for eid, fm in _held(memory_path, origin, folder)
+    held = {eid for eid, fm in _held(memory_path, origin, folder, whose)
             if not history_index.unsaved_at(fm) and (at := _received(fm)) is not None and at <= before - MARGIN}
     shown = {str(i) for i in seen.get("shown") or ()}
     if len(held) <= MAX_GONE:
@@ -101,6 +106,13 @@ def _received(fm: dict) -> datetime | None:
     return _moment(fm.get("received_at")) or _moment(fm.get("timestamp"))
 
 
+def made_by(fm: dict, started) -> bool:
+    """Whether the read that ``started`` then may have made this save itself. Its start is noted after its first rows are
+    written, so a save from just before it counts (:data:`MARGIN`)."""
+    received, began = _received(fm), _moment(started)
+    return received is not None and began is not None and received > began - MARGIN
+
+
 def gone(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool,
          folder: str | None = None) -> tuple[list[str], int]:
     """``(ids, held_back)``: the episode ids of this list's saves the pass shows are off it, and how many more looked
@@ -111,7 +123,7 @@ def gone(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool,
     return out.ids, len(out.held)
 
 
-def _held(memory_path: Path, origin: str, folder: str | None) -> list[tuple[str, dict]]:
+def _held(memory_path: Path, origin: str, folder: str | None, whose: Whose | None = None) -> list[tuple[str, dict]]:
     held: list[tuple[str, dict]] = []
     for entry in bank_index.files(Path(memory_path), "episodes"):
         fm = entry.frontmatter or {}
@@ -119,6 +131,8 @@ def _held(memory_path: Path, origin: str, folder: str | None) -> list[tuple[str,
             continue
         if folder is not None and str(fm.get("folder") or "") != folder:
             continue
+        if whose is not None and not whose(fm):
+            continue   # another account's list holds it (G291): this one says nothing about it
         if fm.get("source_deleted_at") or site_later.key_of(fm.get("url")) is not None:
             continue   # removed in Cicada, or a save its list has not named yet (ruling 77e): neither is on a page
         held.append((str(fm.get("id") or entry.path.stem), fm))
@@ -141,15 +155,18 @@ def _links_of(memory_path: Path, ids: set[str]) -> set[str]:
     return out
 
 
-def on_list(memory_path: Path, *, origin: str, folder: str | None = None) -> int:
+def ids_on_list(memory_path: Path, *, origin: str, folder: str | None = None, whose: Whose | None = None) -> set[str]:
+    """The saves Cicada holds as on this list now, by episode id."""
+    return {eid for eid, fm in _held(memory_path, origin, folder, whose) if not history_index.unsaved_at(fm)} if origin else set()
+
+
+def on_list(memory_path: Path, *, origin: str, folder: str | None = None, whose: Whose | None = None) -> int:
     """How many saves Cicada holds as on this list: what a read of it that comes back empty is weighed against."""
-    if not origin:
-        return 0
-    return sum(1 for _, fm in _held(memory_path, origin, folder) if not history_index.unsaved_at(fm))
+    return len(ids_on_list(memory_path, origin=origin, folder=folder, whose=whose))
 
 
 def look(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool, folder: str | None = None,
-         pending: dict | None = None) -> Look:
+         pending: dict | None = None, whose: Whose | None = None) -> Look:
     """:func:`gone` in full. ``pending`` (a whole read only) is the list's held end (``saved_lists.pending_gone``):
     ``{ids, at, shown, pass}``. A later pass than the one that held it settles it: its saves this pass still does not show are marked
     when the pass was asked for the whole list (``seen["full"]``) and showed at least as many rows as the held one
@@ -158,7 +175,7 @@ def look(memory_path: Path, *, key: str, origin: str, seen: dict, whole: bool, f
     if not origin or not seen.get("from_top") or seen.get("shown_cut") or started is None:
         return Look()
     shown = {str(i) for i in seen.get("shown") or ()}
-    held = _held(memory_path, origin, folder)
+    held = _held(memory_path, origin, folder, whose)
     older = sorted(at for eid, fm in held if eid in shown and (at := _received(fm)) is not None)
     out: list[str] = []
     # A save is on the list when the pass showed it or showed its link: one post held twice (two spellings) is two

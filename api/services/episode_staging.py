@@ -243,7 +243,9 @@ def draft_from_export(episode: dict) -> EpisodeDraft:
         # An importer may declare whose words the episode holds (a Claude memory is
         # the assistant's); absent, the per-line markers decide as before. Ruling 45: a provider's own project
         # grouping rides beside it (``provider_project``), frontmatter only.
-        extra={**({"evidence_kind": episode["evidence_kind"]} if episode.get("evidence_kind") else {}),
+        # G291: the person's own account the export names (``account``), as a mail's or a note's.
+        extra={**({"account": episode["account"]} if episode.get("account") else {}),
+               **({"evidence_kind": episode["evidence_kind"]} if episode.get("evidence_kind") else {}),
                **({PROVIDER_PROJECT_KEY: dict(episode["provider_project"])}
                   if isinstance(episode.get("provider_project"), dict) else {})},
     )
@@ -255,8 +257,9 @@ PROVIDER_PROJECT_KEY = "provider_project"
 
 #: Where a source filed an item (G245): a Notion page's parents and its database. Filing labels, never words — a draft
 #: that carries one and an episode that lacks or differs gets it in frontmatter alone, so a page already in the bank
-#: learns its place with no word moved and nothing re-queued.
-FILING_KEYS = ("notion_database", "notion_path", "notion_path_ids")
+#: learns its place with no word moved and nothing re-queued. A calendar's id is one too (ruling 119): macOS can give the
+#: same calendar a new one, and an unchanged event left on the old id was in no calendar a later sync names.
+FILING_KEYS = ("notion_database", "notion_path", "notion_path_ids", "calendar_id")
 
 
 def content_hash(text: str) -> str:
@@ -1564,7 +1567,8 @@ def _stage_locked(drafts: list[EpisodeDraft], episodes_dir: Path, *,
                     entry.fm[PROVIDER_PROJECT_KEY] = grouping
                     if (rel := _rel(entry.path, episodes_dir)) not in result.paths:
                         result.paths.append(rel)
-                filing = stored_meta({k: draft.extra[k] for k in FILING_KEYS if draft.extra.get(k)})
+                filing = stored_meta({k: draft.extra[k] for k in (*FILING_KEYS, *(("account",) if draft.writer == "import" else ()))
+                                      if draft.extra.get(k)})
                 if filing := {k: v for k, v in filing.items() if entry.fm.get(k) != v}:
                     # G245: the source's filing (a Notion page's parents or database) arrived or moved and no word did.
                     if write:

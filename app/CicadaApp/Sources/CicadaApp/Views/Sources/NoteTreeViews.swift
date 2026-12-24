@@ -296,7 +296,7 @@ struct NotesGroupedList: View {
                 let rows = cap.map { Array(list.items.prefix($0)) } ?? list.items
                 VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
                     NoteGroupsList(items: rows, today: ISODay.today(), channel: channel,
-                                   route: { CapturedItemRoute.of($0, interactive: true) },
+                                   route: { CapturedItemRoute.of($0) },
                                    open: { SourcePageRouting.go($0, router: router, provenance: provenance) })
                     footer(list, cache: cache)
                 }

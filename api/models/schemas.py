@@ -2315,6 +2315,7 @@ class ProjectRef(CamelModel):
     mine_via: Optional[str] = None   # app | cli | agent | accepted | folder | import | progress
     description: Optional[str] = None
     description_by: Optional[ProjectDescriptionBy] = None
+    finished_on: Optional[str] = None  # g141-12 (ruling 119): the day the person called it finished
 
 
 class ProjectNow(CamelModel):
@@ -2387,6 +2388,8 @@ class ProjectRow(ProjectRef):
     progress: ProjectProgress = Field(default_factory=ProjectProgress)
     activity: list[ActivityDay] = []
     followups: int = 0
+    # Ruling 119: the newest row of its Work, the same one its page opens with. Only on `GET /projects`.
+    last: Optional["ProjectWorkRow"] = None
 
 
 class SuggestedProject(CamelModel):
@@ -2449,6 +2452,42 @@ class ProjectTimeline(CamelModel):
     pages: list["ProjectPageRow"] = []
     pages_total: int = 0
     page_counts: dict[str, int] = {}
+    # Ruling 119 (3): the calendars the person ticked for it and their events from yesterday on, soonest first.
+    calendars: list["ProjectCalendar"] = []
+    events: list["ProjectEvent"] = []
+
+
+class ProjectCalendar(CamelModel):
+    """A calendar of this Mac a project may show. ``missing``: ticked, and no longer there to follow."""
+    id: str
+    title: str = ""
+    account: Optional[str] = None
+    provider: Optional[str] = None
+    ticked: bool = False
+    missing: bool = False
+
+
+class ProjectEvent(CamelModel):
+    """An event of a ticked calendar: not work, not a mention. ``at`` is None for an all-day one."""
+    id: str                     # its episode
+    title: str = ""
+    day: str
+    end_day: str
+    at: Optional[str] = None
+    calendar: str               # the ticked calendar's id
+    series: Optional[str] = None     # one value for every time a repeating event comes round
+
+
+class ProjectCalendars(CamelModel):
+    """What the picker lists. ``synced``: Cicada has read this Mac's calendars at least once into this memory."""
+    project: str
+    synced: bool = False
+    calendars: list[ProjectCalendar] = []
+
+
+class CalendarsPut(CamelModel):
+    """The whole list as it should be: the ids of the ticked calendars."""
+    ids: list[str]
 
 
 class ProjectPageRow(CamelModel):
@@ -2469,6 +2508,12 @@ class ProjectPageRow(CamelModel):
     qualifier: Optional[str] = None
     display_name: Optional[str] = None
     reason: Optional[str] = None    # ruling 56 (g141-10): an agent's one sentence on why it tied or proposed it
+    # g141-13 (ruling 119): the group it is listed in (people | pages | files | saves), the app a save or a file came
+    # from, and for a file of a watched folder its episode and the folder's name; ``by`` is then who last wrote it.
+    group: str = "pages"
+    origin: Optional[str] = None
+    episode_id: Optional[str] = None
+    folder: Optional[str] = None
 
 
 class ProjectInfluence(CamelModel):
@@ -2591,17 +2636,20 @@ class ProjectAccept(CamelModel):
 class ProjectPatch(CamelModel):
     name: Optional[str] = None
     description: Optional[str] = None
+    finished: Optional[bool] = None
 
 
 class ConversationTie(CamelModel):
     episode: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own untie back, as it was before
 
 
 class PageTie(CamelModel):
     """"Add" (a page id) or "Not part of it" (``remove``) on "Pages in this project"."""
     entity: str
     remove: bool = False
+    undo: bool = False    # g141-13: take the person's own "Take out" back, as it was before
 
 
 class InfluenceCreate(CamelModel):
@@ -4901,6 +4949,7 @@ class SleepEngineResponse(CamelModel):
     # run's observations; ``null`` = nothing could tell yet).
     reserve: Optional["SleepReserveStatus"] = None
     spend: Optional["SleepSpendStatus"] = None
+    batch_api: Optional["SleepBatchApiStatus"] = None
     # A run of this bank is reading on the engine it resolved at its start or Continue, and that is not
     # what the choice above resolves to now: the change applies from the next start or Continue.
     run_keeps_engine: bool = False
@@ -4921,6 +4970,15 @@ class SleepSpendStatus(CamelModel):
     limit_usd: Optional[float] = None
     choices: list[int] = Field(default_factory=list)
     applies: bool = False
+
+
+class SleepBatchApiStatus(CamelModel):
+    """G237, the Labs switch *Half-price Sleep*. ``available``: a run you start, or a scheduled one, is charged on a
+    Claude API key (no other engine can use it, so the app shows nothing otherwise). ``locked``: an operator's
+    ``CICADA_SLEEP_BATCH_API`` decides it."""
+    available: bool = False
+    on: bool = False
+    locked: bool = False
 
 
 class SleepRunOptions(CamelModel):
@@ -4946,6 +5004,9 @@ class SleepRunOptions(CamelModel):
     # G243 (owner 2026-11-30): with the lid closed and an external display, Caffeinate lets the display sleep after
     # 10 minutes without input while it holds the Mac awake. On by default.
     keep_awake_screen_off: bool = True
+    # G237 (owner 2026-12-22): Sleep's calls on a Claude API key go through the Message Batches API, half the price; a
+    # Sleep can take hours. Off by default.
+    batch_api: bool = False
 
 
 class CaffeinateManual(CamelModel):
@@ -4995,6 +5056,7 @@ class SleepRunOptionsUpdate(CamelModel):
     keep_awake: Optional[bool] = None
     light_old_saves: Optional[bool] = None
     keep_awake_screen_off: Optional[bool] = None
+    batch_api: Optional[bool] = None
 
 
 class SleepTriggerBody(BaseModel):
@@ -6113,6 +6175,7 @@ class SavesFilter(CamelModel):
     stream: str | None = Field(None, max_length=120)
     folder: str | None = Field(None, max_length=200)
     author: str | None = Field(None, max_length=80)
+    account: str | None = Field(None, max_length=80)
     group: str | None = Field(None, max_length=80)
     q: str | None = Field(None, max_length=200)
 

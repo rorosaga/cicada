@@ -331,7 +331,7 @@ final class SourcesV4Tests: XCTestCase {
         let item = try JSONDecoder().decode(ChannelItem.self, from: Data(json.utf8))
         XCTAssertEqual(item.kind, .chat)
         XCTAssertEqual(item.sittings, 3)
-        XCTAssertNil(CapturedItemRoute.of(item, interactive: true), "a chat opens in place, never a route")
+        XCTAssertNil(CapturedItemRoute.of(item), "a chat opens in place, never a route")
         XCTAssertEqual(ChatSittingsText.count(3, newest: "Today", locale: us), "Today · 3 sittings")
         XCTAssertEqual(ChatSittingsText.count(1, newest: "Today", locale: us), "Today", "one sitting says only its day")
         let today = try XCTUnwrap(ISODay("2026-10-19"))

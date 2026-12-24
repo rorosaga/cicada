@@ -12,10 +12,10 @@ page is still offered to the reconciler, so its output is the one a full read gi
 pickle round trip): Stage 3 edits the claims it is handed in place (decay, supersede), and never edits what the next
 caller reads.
 
-A full read, which ignores what is kept and fills it again, runs for the first batch of every drain and for a plain
-cycle (:func:`full_read`, ``sleep_cycle._run_batch``), as for the tail: a page whose content changed without its stamp
-moving (an in-place rewrite of the same size within one clock tick, never a write through ``markdown_parser``, which
-replaces the file) is read afresh at least once a night. Process-local and disposable (the derived-index rail): losing
+A plain cycle parses every page afresh (:func:`full_read`, ``sleep_cycle._run_batch``); a drain checks every page once, at
+its end, with the tail's (:func:`differs`, `tail_reads.audit`): a page whose content changed without its stamp moving (an
+in-place rewrite of the same size within one clock tick, never a write through ``markdown_parser``, which replaces the
+file) is found the same night. Process-local and disposable (the derived-index rail): losing
 it costs one full read.
 """
 from __future__ import annotations
@@ -34,6 +34,8 @@ from api.services import markdown_parser
 #: simply refills it.
 _READS: dict[str, tuple[tuple, tuple | None, bytes]] = {}
 _READS_MAX = 65536
+#: The pages answered from ``_READS`` since the last `tail_reads.audit`.
+_SERVED: set[str] = set()
 _LOCK = threading.Lock()
 #: Set by :func:`full_read`: the pages the block has read afresh. A page is read afresh once a block, then served like
 #: any other read.
@@ -92,6 +94,9 @@ def _page_claims(filepath: Path | str) -> tuple[list | None, bytes | None]:
         with _LOCK:
             hit = _READS.get(path)
         if hit is not None and hit[0] == stamp and (hit[1] is None or hit[1] == _ledger_now(path)):
+            if fresh is None:
+                with _LOCK:
+                    _SERVED.add(path)
             return pickle.loads(hit[2]), hit[2]
     ledger_before = _ledger_now(path)   # taken BEFORE the read: a later change re-parses
     try:
@@ -161,6 +166,29 @@ def as_read(version: bytes | None) -> list | None:
     return [c.to_dict() for c in pickle.loads(version)]
 
 
+def served() -> set[str]:
+    with _LOCK:
+        return set(_SERVED)
+
+
+def differs(path: str, parsed) -> bool:
+    """Do the claims kept for the page at ``path`` differ from those of ``parsed``, read just now? Ones that do are
+    forgotten. Claims kept under another stamp are never served, so they are no difference."""
+    from api.services.claims import parse_claims
+
+    with _LOCK:
+        _SERVED.discard(path)
+        hit = _READS.get(path)
+    if hit is None or hit[0] != _stamp(path) or (hit[1] is not None and hit[1] != _ledger_now(path)):
+        return False
+    if [c.to_dict() for c in pickle.loads(hit[2])] == [c.to_dict() for c in parse_claims(parsed.body)]:
+        return False
+    with _LOCK:
+        _READS.pop(path, None)
+    return True
+
+
 def clear() -> None:
     with _LOCK:
         _READS.clear()
+        _SERVED.clear()

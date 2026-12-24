@@ -137,6 +137,9 @@ RULES: dict[str, str] = {
     "two_signals": "Two separate kinds of evidence say these are one person",
     "full_name_one": "Your own words name them together as one person",
     "typo_one": "The same name spelled two ways, and the record says one person",
+    # 2026-12-22 (`two_names`): two different names for one person or thing, and two that are not.
+    "two_names_one": "Two names for one: your words, or the same fact said of both",
+    "two_names_apart": "Your own words name them as two",
     "already_one_page": "The record already answers it: they are one page",
     "already_a_name": "The record already answers it: that name is one of this page's names",
     "names_one_page": "Both values name one person, spelled two ways",
@@ -187,7 +190,7 @@ RETIRED = {"owner_unsaid": "Not asked: nothing you said names you that",
            "no_pair_evidence": "Not asked: no conversation names them together"}
 #: The rules that read only the bank: re-run inside each settle, which goes ahead only when they still agree.
 #: The rules whose settle is a join Sleep read twice: taking one back is the person saying they are two (74b, 74c).
-JOINS = frozenset({"full_name_one", "typo_one", "revisit_one", "revisit_same"})
+JOINS = frozenset({"full_name_one", "typo_one", "revisit_one", "revisit_same", "two_names_one"})
 #: The settle that took a name off a page (`alias_collisions`): taking it back is the person keeping the name.
 ALIAS_RULES = frozenset({"alias_apart"})
 ENGINE_FREE = frozenset({"subject_gone", "same_spelling", "spelling_fold", "seed_fold", "one_off", "unanswered",
@@ -467,7 +470,7 @@ def _merge_rule(memory_path: Path, item_id: str, fm: dict) -> tuple[Decision | N
         request = {"action": "merge", "merge_target": answered.target_id} if answered.held else None
         return Decision(item_id, "merge_suggestion", answered.rule, request, answer="Already one",
                         guard=_guard(memory_path, answered.mention_id, answered.target_id)), ""
-    if str(fm.get("detected") or "") == "same_name_doubt":
+    if str(fm.get("detected") or "") in ("same_name_doubt", "two_names"):
         # 2026-11-23 (`same_name_tend`): two people who share a first name, held in doubt, asked once after everything on
         # record was read. A conversation that answers it settles it (move 1); no rule and no judge reading the same
         # pages again does: that is the guess this question exists to avoid.
@@ -2532,6 +2535,10 @@ def still_holds(memory_path: Path, d: Decision) -> bool:
         from api.services import question_revisit
 
         return question_revisit.still_holds(memory_path, d)
+    if d.rule in ("two_names_one", "two_names_apart"):
+        from api.services import two_names
+
+        return two_names.still_holds(memory_path, d)
     if d.rule == "which_one_read":
         # Ruling 83 (2026-11-26): the conversation where the name was said, read twice by the main model; the same question, the
         # same conversations and the picked page still a candidate.

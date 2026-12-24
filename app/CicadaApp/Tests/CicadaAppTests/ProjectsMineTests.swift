@@ -112,10 +112,6 @@ final class ProjectsMineTests: XCTestCase {
         XCTAssertFalse(ProjectKnowledgeLayout.sideBySide(available: 700))
     }
 
-    func testAListWithNoneOfMineIsEmpty() {
-        XCTAssertEqual(ProjectsListState.of(phase: .loaded, hasList: true, rows: 0, lines: 0, finding: false), .empty)
-    }
-
     /// Decision 10: an Add paints the person's tie at once (a proposal they took moves out of the proposals), and
     /// "Take out" leaves the list before the server answers.
     func testPagesPaintTheirAddAndTheirRemoval() throws {

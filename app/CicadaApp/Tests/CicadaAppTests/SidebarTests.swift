@@ -105,11 +105,13 @@ final class SidebarTests: XCTestCase {
         XCTAssertLessThanOrEqual(shown.count, ShellMetrics.projectLimit)
         let mine = Set(rows.filter(\.mine).map(\.id))
         XCTAssertTrue(shown.allSatisfy { row in
-            row.mine && ProjectsModel.group(row, today: today) == .current && !(row.parent.map(mine.contains) ?? false)
+            row.mine && ProjectsModel.shelf(row, today: today) == .moving && !(row.parent.map(mine.contains) ?? false)
         })
         let order = rows.map(\.id)
         XCTAssertEqual(shown.map(\.id), order.filter(Set(shown.map(\.id)).contains))
         XCTAssertTrue(SidebarProjects.shown([], today: today).isEmpty)
+        let finished = rows.map { row in var row = row; row.finishedOn = today.description; return row }
+        XCTAssertTrue(SidebarProjects.shown(finished, today: today).isEmpty, "a finished project leaves the sidebar")
     }
 
     /// A name that fits is not said twice; a cut one is told whole on hover.

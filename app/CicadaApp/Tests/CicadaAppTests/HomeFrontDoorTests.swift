@@ -73,15 +73,15 @@ final class HomeFrontDoorTests: XCTestCase {
     func testHomeIsOrderedByThePersonsState() throws {
         let firstWeek = HomeArrangement.of(setupVisible: true, graduated: false)
         XCTAssertEqual(firstWeek, .firstWeek)
-        XCTAssertEqual(Array(firstWeek.order.prefix(3)), [.tour, .setup, .today],
-                       "setup leads the first week, under the tour offer onboarding asked for (never off-screen)")
+        XCTAssertEqual(Array(firstWeek.order.prefix(2)), [.start, .setup],
+                       "the one card onboarding armed leads (it draws nothing otherwise), then setup")
 
         // Returning: graduated, or no card at all — what is waiting on the person leads, setup is last.
         for returning in [HomeArrangement.of(setupVisible: true, graduated: true),
                           HomeArrangement.of(setupVisible: false, graduated: false),
                           HomeArrangement.of(setupVisible: false, graduated: true)] {
             XCTAssertEqual(returning, .returning)
-            XCTAssertEqual(returning.order.first, .needsYou, "Needs you first")
+            XCTAssertEqual(returning.order.first { $0 != .start }, .needsYou, "Needs you first, but for onboarding's own card")
             XCTAssertEqual(returning.order.last, .setup, "the collapsed setup line sits at the foot")
         }
 
@@ -92,9 +92,6 @@ final class HomeFrontDoorTests: XCTestCase {
             let needsYou = try! XCTUnwrap(order.firstIndex(of: .needsYou))
             XCTAssertGreaterThan(try! XCTUnwrap(order.firstIndex(of: .tip)), needsYou, "Make it yours never above Needs you")
         }
-        let returning = HomeArrangement.returning.order
-        XCTAssertGreaterThan(try XCTUnwrap(returning.firstIndex(of: .tour)), try XCTUnwrap(returning.firstIndex(of: .needsYou)),
-                             "for a returning person the tour offer follows Needs you")
     }
 
     // MARK: Empty Home (review #8)

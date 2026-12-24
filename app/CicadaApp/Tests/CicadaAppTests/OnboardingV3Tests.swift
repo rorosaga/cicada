@@ -227,78 +227,29 @@ final class OnboardingV3PermissionTests: XCTestCase {
         XCTAssertEqual(PermissionRowState.after(.cancelled, granted: true), .granted)
     }
 
-    func testTheResumeMarkerRoundTripsAndIsReadOnceByTheRightCaller() {
+    func testTheResumeMarkerRoundTripsAndIsReadOnce() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let marker = PermissionResume(kind: .fullDiskAccess, place: .onboarding(browser: "safari"), at: now)
+        let marker = PermissionResume(kind: .fullDiskAccess, place: .settings, at: now)
         XCTAssertEqual(PermissionResume.decode(marker.encoded), marker)
         marker.save(defaults)
-        XCTAssertNil(PermissionResume.take(matching: { !$0.isOnboarding }, now: now, defaults: defaults),
-                     "the app shell leaves onboarding's marker alone")
-        XCTAssertNotNil(defaults.string(forKey: PermissionResume.defaultsKey))
-        XCTAssertEqual(PermissionResume.take(matching: \.isOnboarding, now: now.addingTimeInterval(30), defaults: defaults),
-                       marker)
+        XCTAssertEqual(PermissionResume.take(now: now.addingTimeInterval(30), defaults: defaults), marker)
         XCTAssertNil(defaults.string(forKey: PermissionResume.defaultsKey), "read once")
 
         PermissionResume(kind: .screenRecording, place: .traces, at: now).save(defaults)
-        XCTAssertNil(PermissionResume.take(matching: { _ in true }, now: now.addingTimeInterval(PermissionResume.maxAge + 1),
-                                           defaults: defaults), "a stale marker is dropped unread")
+        XCTAssertNil(PermissionResume.take(now: now.addingTimeInterval(PermissionResume.maxAge + 1), defaults: defaults),
+                     "a stale marker is dropped unread")
         XCTAssertNil(defaults.string(forKey: PermissionResume.defaultsKey))
-        defaults.set("someday|nowhere|x", forKey: PermissionResume.defaultsKey)
-        XCTAssertNil(PermissionResume.take(matching: { _ in true }, defaults: defaults))
-        XCTAssertNil(defaults.string(forKey: PermissionResume.defaultsKey), "a value no build wrote never traps")
-        for place in [PermissionPlace.traces, .sources, .onboarding(browser: nil), .onboarding(browser: "safari")] {
+        // Ruling 124: onboarding asks for no permission, so the places older builds wrote from it are nobody's.
+        let retired = ["onboarding", "onboarding:safari", "rerun", "rerun:safari", "permissions", "rerun-permissions"]
+            .map { "fullDiskAccess|\($0)|\(Int(now.timeIntervalSince1970))" }
+        for raw in retired + ["someday|nowhere|x"] {
+            defaults.set(raw, forKey: PermissionResume.defaultsKey)
+            XCTAssertNil(PermissionResume.take(now: now, defaults: defaults), raw)
+            XCTAssertNil(defaults.string(forKey: PermissionResume.defaultsKey), "a value no caller reads never stays")
+        }
+        for place in [PermissionPlace.traces, .sources, .settings] {
             XCTAssertEqual(PermissionPlace(word: place.word), place)
         }
-    }
-
-    /// Review blocker 2: a rerun's marker reopens the rerun; a first run's reopens through the gate, or through the
-    /// shell when the gate will not raise it.
-    func testReopenComesBackToSourcesOnAFirstRunAndOnARerun() throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let first = PermissionResume(kind: .fullDiskAccess, place: .onboarding(browser: "safari"), at: now)
-        let rerun = PermissionResume(kind: .fullDiskAccess, place: .onboardingRerun(browser: "safari"), at: now)
-        XCTAssertEqual(PermissionResume.decode(rerun.encoded), rerun)
-        XCTAssertEqual(PermissionPlace(word: "rerun"), .onboardingRerun(browser: nil))
-        XCTAssertTrue(rerun.place.isOnboarding && rerun.place.isRerun)
-        XCTAssertEqual(rerun.place.browser, "safari")
-        XCTAssertEqual(first.place.browser, "safari")
-
-        XCTAssertNil(PermissionResume.reopensOnboarding(first, gateShows: true),
-                     "a first run: the gate raises onboarding, which takes the marker")
-        XCTAssertEqual(PermissionResume.reopensOnboarding(first, gateShows: false), .firstRun,
-                       "a first run whose memory already has pages: the shell raises it")
-        XCTAssertEqual(PermissionResume.reopensOnboarding(rerun, gateShows: false), .rerun,
-                       "a rerun's bank keeps its pages: the shell reopens the rerun")
-        XCTAssertNil(PermissionResume.reopensOnboarding(
-            PermissionResume(kind: .screenRecording, place: .traces, at: now), gateShows: false), "not onboarding's")
-        XCTAssertNil(PermissionResume.reopensOnboarding(nil, gateShows: false))
-
-        rerun.save(defaults)
-        XCTAssertEqual(PermissionResume.peek(now: now.addingTimeInterval(5), defaults: defaults), rerun)
-        XCTAssertNotNil(defaults.string(forKey: PermissionResume.defaultsKey), "peeking leaves it for onboarding")
-        XCTAssertNil(PermissionResume.take(matching: { !$0.isOnboarding }, now: now, defaults: defaults),
-                     "the shell's own resume never eats a rerun's marker")
-        XCTAssertEqual(PermissionResume.take(matching: \.isOnboarding, now: now, defaults: defaults), rerun)
-        XCTAssertNil(PermissionResume.peek(now: now.addingTimeInterval(PermissionResume.maxAge + 1), defaults: defaults))
-    }
-
-    /// The wiring that makes it so: a rerun's tick records the rerun place, the shell reopens onboarding in the mode the
-    /// marker names, and onboarding lands on Sources and ticks the browser whatever its mode.
-    func testTheRerunPlaceAndTheReopenAreWired() throws {
-        func source(_ suffix: String) throws -> String {
-            let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix(suffix) })
-            return try String(contentsOf: file, encoding: .utf8)
-        }
-        let view = try source("Views/Onboarding/OnboardingView.swift")
-        XCTAssertTrue(view.contains("mode == .rerun ? .onboardingRerun(browser: browser) : .onboarding(browser: browser)"))
-        let resume = try XCTUnwrap(view.range(of: "private func resumePermissionTick() {"))
-        let body = String(view[resume.upperBound...].prefix(700))
-        XCTAssertTrue(body.contains("ownerSaved = true"), "a rerun's owner is already saved")
-        XCTAssertTrue(body.contains("go(.sources, .keyboard)"))
-        XCTAssertTrue(body.contains("marker.place.browser"), "either place's browser is ticked again")
-        XCTAssertFalse(body.contains("guard ownerSaved"), "never skipped for a rerun")
-        let content = try source("/ContentView.swift")
-        XCTAssertTrue(content.contains("PermissionResume.reopensOnboarding(PermissionResume.peek(), gateShows: false)"))
     }
 
     func testOnlyScreenRecordingAndFullDiskAccessWaitForARelaunch() {
@@ -311,11 +262,6 @@ final class OnboardingV3PermissionTests: XCTestCase {
     /// Notes keep macOS's own prompt — the helper has no kind for them.
     func testOnlyListsWithNoSystemPromptUseTheDragHelper() {
         XCTAssertEqual(Set(TracePermission.allCases), [.accessibility, .screenRecording, .fullDiskAccess])
-        XCTAssertEqual(SourceTileGroups.deniedSettingsURL(.app(AppSourceDrivers.calendar))?.absoluteString,
-                       "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")
-        XCTAssertEqual(SourceTileGroups.deniedSettingsURL(.app(AppSourceDrivers.contacts))?.absoluteString,
-                       "x-apple.systempreferences:com.apple.preference.security?Privacy_Contacts")
-        XCTAssertNil(SourceTileGroups.deniedSettingsURL(.browser("safari")))
     }
 
     func testABrowserMacOSHidesShowsTheDragHelperForItsChannel() async {
@@ -410,92 +356,6 @@ final class OnboardingV3FirstCallTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(AgentLiveResponse.self, from: Data(fresh.utf8)).agents.first?.lastCalledAt,
                        "2026-10-24T09:00:00Z")
     }
-
-    func testTheChipNamesThePersonsOwnAgentOrNone() throws {
-        let code = try XCTUnwrap(AgentCatalog.entry(for: "claude-code"))
-        let codex = try XCTUnwrap(AgentCatalog.entry(for: "codex"))
-        let found = AgentStepRow(entry: code, connected: false, action: .preparing, name: "Claude Code")
-        let calling = AgentStepRow(entry: codex, connected: true, action: .none, name: "Codex")
-        let rows = [AgentUmbrellaRow(id: "anthropic", label: "Anthropic", logo: "claude", products: [found]),
-                    AgentUmbrellaRow(id: "openai", label: "OpenAI", logo: "openai", products: [calling])]
-        XCTAssertEqual(AgentTryPrompt.agentName(rows), "Codex", "the one already calling first")
-        XCTAssertEqual(AgentTryPrompt.agentName([rows[0]]), "Claude Code", "else the first found here")
-        XCTAssertNil(AgentTryPrompt.agentName([]))
-        XCTAssertEqual(Copy.agentsTryAsk(nil), "Ask your agent: what do you remember about me?")
-        XCTAssertEqual(Copy.agentsTryAsk("Codex"), "Ask Codex: what do you remember about me?")
-        XCTAssertEqual(Copy.agentsTryPrompt, "What do you remember about me?", "the copy button copies the question")
-        XCTAssertEqual(AgentTryPrompt.callerName("codex", rows: rows), "Codex")
-        XCTAssertEqual(Copy.agentsFirstCall("Codex"), "Codex just called me. It works.")
-    }
-
-    /// Provider-neutral copy: the step never names a vendor of its own accord.
-    func testTheStepNamesNoVendorOfItsOwn() {
-        for line in [Copy.agentsTryAsk(nil), Copy.agentsTryLead, Copy.agentsOther, Copy.agentsNeedsPlan] {
-            for vendor in ["Claude", "ChatGPT", "Codex", "OpenAI", "Gemini", "Cursor"] {
-                XCTAssertFalse(line.contains(vendor), "\(line) names \(vendor)")
-            }
-        }
-    }
-}
-
-// MARK: - 3. Done ends on the person's own memory
-
-final class OnboardingV3DoneTests: XCTestCase {
-    func testNothingYetSaysSoWithNoLabel() {
-        let reveal = DoneReveal.of(pages: [], waiting: [], reading: false)
-        XCTAssertTrue(reveal.isEmpty)
-        XCTAssertEqual(reveal.more, 0)
-        XCTAssertNil(reveal.label, "an empty list says \"Nothing yet.\" on its own")
-        XCTAssertEqual(Copy.doneEmpty, "Nothing yet.")
-    }
-
-    func testPagesComeFirstThenConversationsAndTheRestIsCounted() {
-        let reveal = DoneReveal.of(
-            pages: [DoneReveal.Page(id: "alpha-project", name: "Alpha Project")],
-            waiting: [DoneReveal.Conversation(id: "ep_1", title: "Planning the trip", origin: "claude-export"),
-                      DoneReveal.Conversation(id: "ep_2", title: "  ", origin: "chatgpt-export"),
-                      DoneReveal.Conversation(id: "ep_3", title: nil, origin: "claude-code"),
-                      DoneReveal.Conversation(id: "ep_4", title: "Later", origin: "claude-code")],
-            reading: false)
-        XCTAssertEqual(reveal.items.map(\.title), ["Alpha Project", "Planning the trip", Copy.doneUntitled])
-        XCTAssertEqual(reveal.items.first?.kind, .page)
-        XCTAssertEqual(reveal.items[1].kind, .conversation(origin: "claude-export"))
-        XCTAssertEqual(reveal.more, 2)
-        XCTAssertEqual(reveal.label, Copy.doneAlready)
-        XCTAssertEqual(Copy.doneMore(2), "and 2 more")
-    }
-
-    func testAReadThatIsRunningSaysReadingNow() {
-        XCTAssertEqual(DoneReveal.of(pages: [], waiting: [], reading: true).label, Copy.doneReading)
-        XCTAssertEqual(DoneReveal.of(pages: [DoneReveal.Page(id: "a", name: "A")], waiting: [], reading: true).label,
-                       Copy.doneReading)
-    }
-
-    func testTheOwnersSeededPageFacetsAndHubsAreNotSomethingThatCameIn() {
-        let nodes = [GraphNode(id: "verify-person", name: "Verify Person", type: .person, isOwner: true),
-                     GraphNode(id: "bob-example#work", name: "Work", type: .person, isFacet: true, parentId: "bob-example"),
-                     GraphNode(id: "hub-1", name: "Hub", type: .hub, isHub: true),
-                     GraphNode(id: "alpha-project", name: "Alpha Project", type: .project)]
-        XCTAssertEqual(DoneReveal.pages(nodes), [DoneReveal.Page(id: "alpha-project", name: "Alpha Project")])
-    }
-
-    /// Owner ruling (new installs read nightly at 03:00, plus once after an import): Done itself never starts a read.
-    /// Its only run is Open Cicada's existing one-time read after something came in (`DoneLine.readsNow`); the reveal
-    /// only reads the graph, the status and the queue.
-    func testDoneStartsNoReadOfItsOwn() throws {
-        let file = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("Views/Onboarding/DonePage.swift") })
-        let text = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertFalse(text.contains("triggerManually"))
-        let view = try XCTUnwrap(ThemeTokenTests.swiftSources().first {
-            $0.path.hasSuffix("Views/Onboarding/OnboardingView.swift")
-        })
-        let source = try String(contentsOf: view, encoding: .utf8)
-        XCTAssertEqual(source.components(separatedBy: "triggerManually").count - 1, 1,
-                       "one read, the existing post-import one on Open Cicada")
-        let refresh = try XCTUnwrap(source.range(of: "private func refreshReveal() async {"))
-        let body = source[refresh.upperBound...].prefix(200)
-        XCTAssertFalse(body.contains("trigger"), "the reveal reads, it never starts")
-    }
 }
 
 // MARK: - 4. The real menu-bar worm
@@ -527,7 +387,7 @@ final class OnboardingV3WormTests: XCTestCase {
         XCTAssertFalse(plain.contains("pose"), "an ordinary frame's key is unchanged")
     }
 
-    /// D2: with no worm step, a first run's worm says hello on landing, after Done's flight.
+    /// A first run's worm says hello on landing, after the last screen's flight.
     func testTheRealWormSaysHelloOnLanding() throws {
         let manager = try XCTUnwrap(ThemeTokenTests.swiftSources().first { $0.path.hasSuffix("MenuBarManager.swift") })
         XCTAssertTrue(try String(contentsOf: manager, encoding: .utf8).contains("self?.greet()"),
@@ -583,18 +443,6 @@ final class OnboardingV3ExitTests: XCTestCase {
         XCTAssertTrue(try String(contentsOf: content, encoding: .utf8).contains("if !showing { menuBar?.introduce(.instant) }"))
         XCTAssertFalse(OnboardingPage.allCases.map(\.storedName).contains("menuBar"))
     }
-
-    /// Hyrum: no step id or stored name moved, so a saved step resumes where it did. *Saved lists* (2026-10-26) and
-    /// *Permissions* (2026-11-03) and *Bring your memory* (2026-12-01) add new names; every earlier one is unchanged.
-    func testSavedProgressStillResumes() {
-        XCTAssertEqual(OnboardingPage.allCases.map(\.storedName),
-                       ["welcome", "intelligence", "agents", "sources", "memory", "savedLists", "done"])
-        // D2: the two retired steps' names resume on the step that holds their job now.
-        for (stored, page) in [("agents", OnboardingPage.agents), ("menuBar", .done), ("permissions", .sources), ("done", .done),
-                               ("import", .sources), ("whoReads", .intelligence), ("ready", .done)] {
-            XCTAssertEqual(OnboardingPage(stored: stored), page, stored)
-        }
-    }
 }
 
 // MARK: - 6. Fewer words, one action per step
@@ -617,20 +465,6 @@ final class OnboardingV3WordsTests: XCTestCase {
             let letters = line.filter(\.isLetter)
             XCTAssertNotEqual(letters, letters.uppercased(), "no ALL CAPS: \(line)")
         }
-        XCTAssertTrue(Copy.sourcesSubline.hasPrefix("Tick what I may read"), "first person")
-        XCTAssertTrue(Copy.MeetWorm.doneLine.contains("My number"))
-        XCTAssertEqual(Copy.doneTitle, "That's it. I'll take it from here.", "the flow's one wink")
-    }
-
-    /// DR-39: the secondary rows start folded — the accounts and Messages on Sources, the other agents on Agents.
-    func testSecondaryRowsFold() {
-        let tiles = SourceTiles.tiles(imports: ImportCatalog.entries(ImportContext()))
-        let groups = SourceTileGroups.split(tiles)
-        // Chat history left the grid for Bring your memory's Advanced fold (owner 2026-12-01).
-        XCTAssertEqual(groups.lead.map(\.title), ["Calendar", Copy.contactsTitle])
-        XCTAssertEqual(groups.more.map(\.title), ["Messages", "YouTube", "X", "Instagram"])
-        XCTAssertFalse(SourceTileGroups.moreStartsOpen(remembered: false, anyOnInside: false))
-        XCTAssertTrue(SourceTileGroups.moreStartsOpen(remembered: false, anyOnInside: true), "what is on is never hidden")
-        XCTAssertTrue(SourceTileGroups.moreStartsOpen(remembered: true, anyOnInside: false))
+        XCTAssertTrue(Copy.FirstMinutes.notchTitle.hasPrefix("I'll ask"), "first person")
     }
 }

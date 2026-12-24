@@ -19,7 +19,7 @@ final class FirstMouseAcceptingView: NSView {
 
 @main
 struct CicadaApp: App {
-    /// Owner 2026-10-23 — a fresh install's menu-bar worm waits for onboarding's *Meet your bookworm* step; every
+    /// Owner 2026-10-23 — a fresh install's menu-bar worm waits for the end of setup; every
     /// earlier install keeps its worm (`MenuBarIntro`). The FIRST stored property, because stored properties are
     /// initialised in declaration order before `init` runs, and several below write a `cicada.` key as they are built
     /// (`ExportWaits`), which would make a fresh install look like an old one.

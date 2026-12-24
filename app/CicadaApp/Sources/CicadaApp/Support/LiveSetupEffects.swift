@@ -55,9 +55,6 @@ struct LiveSetupEffects: SetupEffects {
         onChecklistChanged()
     }
 
-    /// Seam 3 — onboarding's Open Cicada asks; T-Demo's Home offer answers once.
-    func requestTour() { TourOffer.request() }
-
     func settle(_ id: FoundItemID) {
         GettingStartedState.settle(id, bank: store.bank)
         onChecklistChanged()

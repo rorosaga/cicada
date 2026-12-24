@@ -90,11 +90,6 @@ enum RelativeDay {
         format(day, template: day.civil.year == today.civil.year ? "MMMd" : "yMMMd", locale: locale)
     }
 
-    /// "Sep 9" with no year — a row under a label that already says the year (Projects v2's Past).
-    static func dayInYear(_ day: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
-        format(day, template: "MMMd", locale: locale)
-    }
-
     /// "March 2025" — when something ended, inside a sentence (ruling 48 (16): what ended is said in its sentence).
     static func fullMonthYear(_ day: ISODay, locale: Locale = .autoupdatingCurrent) -> String {
         format(day, template: "yMMMM", locale: locale)

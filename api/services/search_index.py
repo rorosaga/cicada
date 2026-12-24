@@ -753,6 +753,8 @@ def _index_inbox(conn, doc_key: str, f, fm: dict, body: str) -> None:
         "status": str(fm.get("status", "pending") or "pending"),
         "priority": _float(fm.get("priority")),
         "remind_after": str(fm.get("remind_after") or "") or None,
+        # G209: a question about two names is about the other page as well.
+        **({"other_id": str(fm.get("merge_target_hint") or "")} if fm.get("detected") == "two_names" else {}),
     }
     # G61 phase 2 S0 (R-AC23): the served hint, derived at index time — only a
     # conflict derives one, so only a conflict reads its subject page (an inbox

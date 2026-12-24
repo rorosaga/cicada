@@ -41,7 +41,7 @@ between them is this rule.**
 - Contacts faces: outside every bank, the app's alone.
 - Chat attachments show at view time; the bank keeps names only.
 - Never read a locked note.
-- Read only chats ticked or followed; an agent's words are never the person's.
+- Only ticked or followed chats, a project's ticked calendars; an agent's words are never the person's.
 
 ### Sleep
 - Five stages, plus an engine-independent tail on every exit.
@@ -63,8 +63,8 @@ between them is this rule.**
 - Pictures: one precedence; logos only from a trusted site; no private name sent.
 - Link views: Sleep writes plain links; fetch nothing to draw a card.
 - Numbers: a token in the bank, the digits in the vault.
-- Backlogs: one file per item, one writer.
-- Site captures: append-only, one writer.
+- Backlogs: a file per item, one writer.
+- Site captures: append-only; one writer.
 - Activity traces: off by default, sealed, never on the network.
 - Design refs: one writer (`design_refs`), never an entity page.
 - `_state.md` is a cursor, committed alone; handshake ≤ 1,800 tokens.
@@ -83,7 +83,7 @@ between them is this rule.**
 - Cicada's agent: compartments never meet; Cicada's code writes.
 - The backend never runs a browser or signs in to a site.
 - Third-party skills only on consent, pinned.
-- Never download a video.
+- Download no video.
 - Git identity: hook only; at work: app, time.
 
 ### The app
@@ -91,7 +91,7 @@ between them is this rule.**
 - Design direction D binds; a UI PR cites DR ids.
 - A save inside a site: only the person's own click.
 - Chat text: only the listed AI apps, opt-in, read-only.
-- Remove a bookmark only on the person's click.
+- Remove a bookmark only on their click.
 - Copy never names a provider as doing a job.
 - Prices, plan usage: Sleep page; hosted price: its screen.
 - Sync is never blank; ship an ETag with its client mapping.
@@ -100,8 +100,8 @@ between them is this rule.**
 
 ### The network
 - Three fetch gates; every outside URL through `net_guard`.
-- Updates install only once verified.
-- Search model: only on the person's click.
+- Updates install once verified.
+- Search model: only on their click.
 - Weather: its own gate, public only.
 - ToS: 4 s, 512 KB, no cookies, never behind auth; never retry a block.
 - Credentials only in `~/.cicada/secrets.*` or the keychain.

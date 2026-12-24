@@ -101,7 +101,7 @@ struct BookwormSize: Equatable {
     let pixelScale: CGFloat
     let size: CGSize
 
-    /// `set` forces a sheet set: onboarding's *Meet your bookworm* shows the menu bar's own 18 × 18 sprite big
+    /// `set` forces a sheet set: setup's notch picture shows the menu bar's own 18 × 18 sprite
     /// (owner 2026-10-23), a whole number of points per art pixel like every other size.
     static func resolve(pointSize: CGFloat, uiScale: CGFloat, latticeCell: CGFloat?,
                         set forced: BookwormArtSet? = nil) -> BookwormSize {

@@ -296,7 +296,7 @@ def test_nothing_the_other_clients_read_was_renamed():
     assert sleep.KEPT_SHAPE == "kept-1" and sleep.EPISODES_SHAPE
     from api.services import channel_items
 
-    assert channel_items.SHAPE == "g161-26"
+    assert channel_items.SHAPE == "g161-27"
 
 
 def test_the_docs_say_what_the_changed_fields_mean_now():

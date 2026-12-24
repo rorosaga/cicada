@@ -36,10 +36,10 @@ final class OnboardingFlowTests: XCTestCase {
     }
 
     /// R-OB15 — Open Cicada marks the live bank (a rerun too: I-b final review, finding 2), records the agents Cicada
-    /// saw connect, offers the tour (seam 3) and lands on Home.
-    func testOpenCicadaMarksRecordsOffersTheTourAndShowsHome() {
+    /// saw connect and lands on Home, where one card waits: no tour offer beside it (ruling 124).
+    func testOpenCicadaMarksRecordsAndShowsHome() {
         XCTAssertEqual(OnboardingFlow.finishSteps(recorded: [.agent("claude-code")]),
-                       [.markOnboarded, .recordGettingStarted([.agent("claude-code")]), .offerTour, .showHome])
+                       [.markOnboarded, .recordGettingStarted([.agent("claude-code")]), .showHome])
     }
 
     /// R-OB19 — a rerun's Close (I-b final review, finding 2, kept): Run setup again reset the bank's flag, so once

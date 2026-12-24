@@ -55,6 +55,8 @@ final class AgentQuickSetupTests: XCTestCase {
         XCTAssertEqual(ClaudeDesktopConfig.apply(server: server, at: url), .done)
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: url.path + ClaudeDesktopConfig.backupSuffix)), original)
         XCTAssertEqual(ClaudeDesktopConfig.apply(server: server, at: url), .alreadySetUp)
+        XCTAssertTrue(ClaudeDesktopConfig.isSetUp(server: server, at: url),
+                      "first launch reads the file, so a relaunch never offers Connect again")
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: url.path + ClaudeDesktopConfig.backupSuffix)), original,
                        "a no-op never overwrites the backup of the person's own file")
         try Data("{ broken".utf8).write(to: url)
