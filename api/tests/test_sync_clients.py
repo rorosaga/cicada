@@ -115,7 +115,10 @@ def _fire(env, sid, transcript):
 
 
 def _env(home, cicada_home, base):
-    return {"CICADA_HOME": str(cicada_home), "CICADA_API_BASE": base, "HOME": str(home)}
+    # A post that does not land starts a detached retrier, which sleeps 20 s before it looks. No test here is about it
+    # (`test_machine_capture_sync` is), so none is started: it outlived its test, and the end-of-run check named whichever
+    # test happened to be last.
+    return {"CICADA_HOME": str(cicada_home), "CICADA_API_BASE": base, "HOME": str(home), "CICADA_SPOOL_RETRY": "off"}
 
 
 # --- D1: a waiting capture follows the server it was captured for -----------------------------------------------------
