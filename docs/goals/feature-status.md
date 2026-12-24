@@ -11,6 +11,8 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G149](memory-evolution.md#g149) | A Claude Code session starts with a short text, a quarter as long as the contract it had twice: the rails, who the person is, the rules they gave, their projects. The memory never adds an approval step and never takes one away. Other agents keep the whole contract | PR #1636 | #1636 | 2026-12-23 |
+| [G292](memory-evolution.md#g292) | A rule the person gave in general words comes up when it applies: today a lookup by the name in the request does not find it | proposed | — | 2026-12-23 |
 | [G291](memory-evolution.md#g291) | A save says which of the person's own accounts it came from, two accounts' lists never touch each other, and each account has the picture its own page last showed; exports and Reddit's sign-in name it too. The screens follow | PR #1595 | #1595 | 2026-12-22 |
 | [G136](memory-evolution.md#g136) | A day in an answer copied from a note as "14 March 2027" reads "March 14th, 2027" on the Mac and the phone, and the browser app says days in words too; the terminal says exact days in words, agents get them as written | merged | #1633 | 2026-12-23 |
 | [G257](memory-evolution.md#g257) | Ask is told whose memory it answers from, on every door, where the memory holds another app's notes or somebody else is reading: "What do you know about me?" on a new memory answers 8 of 8 (0 of 3 before); people who share the owner's name are named as somebody else; somebody else's memory is never the reader's. Limit: a memory with pasted notes gets the line on every question, which no question set covers | merged | #1610 | 2026-12-23 |

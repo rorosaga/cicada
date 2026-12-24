@@ -505,7 +505,6 @@ def test_every_contract_offers_a_reminder_and_makes_one_only_on_a_yes():
     from api.services import handshake
 
     assert "offer a reminder once (`cicada_remind` on a yes)" in handshake.contract()
-    assert "offer once, then `cicada_remind`" in handshake.short_contract()
     held = catalog.tool_names_for(frozenset({"read", "record"}))
     assert "only on their yes, `cicada_remind(" in handshake._remote_contract(held)
     assert "remind" not in handshake._remote_contract(catalog.tool_names_for(frozenset({"read"})))

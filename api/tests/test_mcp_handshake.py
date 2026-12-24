@@ -46,8 +46,7 @@ def test_initialize_returns_instructions_and_captures_client_info(server, bank):
     assert result["serverInfo"]["name"] == "cicada-bookworm"
     assert server.CLIENT_INFO == {"name": "claude-code", "version": "2.1"}
     text = result["instructions"]
-    assert text.startswith("# Cicada") and "## Claude Code" in text
-    assert "`alpha-project`" in text and 'cicada_check_nudges(mode="ask", ' in text
+    assert text.startswith("Cicada: this person's memory.") and "`alpha-project`" in text
     assert len(text) // 4 <= 1800
 
 
@@ -132,28 +131,24 @@ def test_resolve_inbox_skip_writes_nothing_and_is_not_reasked(server, bank, monk
     assert "`skip=true`" in server.handle_tool("cicada_handshake", {})
 
 
-def test_claude_code_gets_the_contract_short_enough_for_its_cut(server, bank):
-    """R-H8: Claude Code keeps 4,096 characters of `instructions` (2,048 before v2.1.296). Its contract is the short
-    form, every rule in it, so the whole contract lands inside even the old cut; `cicada_handshake` stays whole."""
+def test_claude_code_starts_with_the_short_text_and_can_ask_for_the_whole(server, bank):
+    """Claude Code keeps 4,096 characters of `instructions` (2,048 before v2.1.296; R-H8): the short text its sessions
+    start with lands inside even the old cut. `cicada_handshake` stays the whole contract, as any other client's does."""
     from api.services import handshake
 
     text = server.initialize_result({"clientInfo": {"name": "claude-code", "version": "2.1"}})["instructions"]
-    assert handshake.short_contract() in text and handshake._CONTRACT not in text
-    assert text.index("## Now") <= 2048 + len("\n9. Reading pages for the person") + 200
-    assert len(text) < len(server.handle_tool("cicada_handshake", {}))
+    assert text.startswith(handshake.session_contract()) and handshake._CONTRACT not in text
+    assert len(handshake.session_contract(reading=True)) < 1500
     assert handshake._CONTRACT in server.handle_tool("cicada_handshake", {})
-    for n in range(1, 9):
-        assert f"\n{n}. " in handshake.short_contract()
     other = server.initialize_result({"clientInfo": {"name": "codex-cli"}})["instructions"]
-    assert handshake._CONTRACT in other   # a client that keeps them whole gets the whole contract
+    assert handshake._CONTRACT in other and handshake.session_contract() not in other
 
 
-def test_the_short_contract_names_only_tools_the_reader_holds(server):
+def test_the_session_text_names_only_tools_the_reader_holds(server):
     import re
 
     from api.services import handshake
 
     held = {t["name"] for t in server.TOOLS}
-    for text in (handshake.short_contract(), handshake.short_contract(reading=True)):
-        named = set(re.findall(r"`(cicada_[a-z_]+)", text))
-        assert named and named <= held, named - held
+    named = set(re.findall(r"`(cicada_[a-z_]+)", handshake.session_contract(reading=True)))
+    assert named and named <= held, named - held
