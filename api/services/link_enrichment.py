@@ -628,7 +628,7 @@ async def enrich_media_links(
                 _stamp(media_fp, **{READ_FOR_KEY: reason_key(reason)})
             walled = _LAST_FETCH_STATUS.get()
             _LAST_FETCH_STATUS.set(None)
-            if walled in ("blocked", "interstitial"):
+            if walled in ("blocked", "login_wall", "interstitial"):
                 # G166: the in-cycle read hit a wall — say so on the page, in the backfill's
                 # own keys, so the site surfaces now and the 30-day backoff holds.
                 _stamp(media_fp, fetch_status=walled, fetch_attempted_at=today)
@@ -684,14 +684,13 @@ async def enrich_media_links(
 FETCH_TIMEOUT_S = 4.0
 FETCH_MAX_BYTES = 512_000
 FETCH_MAX_REDIRECTS = 5
-MIN_EXCERPT_CHARS = 100
 MIN_SUMMARY_CHARS = 20
 DESCRIPTION_PREVIEW_CHARS = 280
 
 
 @dataclass
 class FetchResult:
-    """``status``: ``ok`` | ``blocked`` | ``interstitial`` | ``failed:<reason>``.
+    """``status``: ``ok`` | ``blocked`` | ``login_wall`` | ``interstitial`` | ``failed:<reason>``.
     ``text`` is the visible-text excerpt when ``ok``. Recorded on the media
     page as ``fetch_status`` so a failure is visible and not retried nightly."""
 
@@ -842,16 +841,31 @@ async def fetch_identity(url: str, settings=None) -> PageIdentity:
         cross_site=bool(final) and reading_hosts.site_of(final) != reading_hosts.site_of(url))
 
 
+def _declared_charset(raw: bytes) -> str:
+    """The charset a page names in its own ``<meta>`` when its answer named none, else UTF-8: a page in another script
+    read as UTF-8 is a page of replacement marks."""
+    import codecs
+
+    found = re.search(rb"<meta[^>]{0,200}charset\s*=\s*[\"']?\s*([A-Za-z0-9_.:-]{2,40})", raw[:4096], re.IGNORECASE)
+    try:
+        name = codecs.lookup(found.group(1).decode("ascii")).name if found else "utf-8"
+        "".encode(name)   # a text codec, not one of Python's byte transforms
+    except (LookupError, ValueError):
+        return "utf-8"
+    return "utf-8" if name.startswith("utf-16") else name   # a page whose tag could be read is not UTF-16
+
+
 async def _stream_html(url: str) -> tuple[str, str, str]:
     """``(status, html, final_url)`` — the ONE transport of every page Cicada reads on its own rail: fresh client per
     call, no cookies, no proxy env, Cicada's own User-Agent, 4 s, ≤ 5 redirects, the body streamed and cut at 512 KB,
     HTML/text only, every hop through ``net_guard``. 401/403/407/451 — or a redirect that lands on a consent/login
-    host — is ``blocked`` and is never retried with different headers. ``status`` is ``ok`` or a ``FetchResult`` status
+    host, or a refusal or captcha answered with status 200 (``page_text.refused``) — is ``blocked`` and is never retried
+    with different headers. ``status`` is ``ok`` or a ``FetchResult`` status
     (``blocked`` | ``failed:<reason>``); ``html`` and ``final_url`` are empty unless ``ok``. Never raises.
     Shared by :func:`default_fetch` and :func:`fetch_identity` (G61 S3-b), so a site check is exactly a link read."""
     if not url:
         return "failed:no_url", "", ""
-    from api.services import net_guard  # G135 R-R10
+    from api.services import net_guard, page_text  # G135 R-R10
 
     if not await net_guard.is_fetchable_url_async(url):
         unresolved = await asyncio.to_thread(net_guard.is_unresolved, url)
@@ -867,7 +881,8 @@ async def _stream_html(url: str) -> tuple[str, str, str]:
             event_hooks={"request": [net_guard.httpx_request_guard]},
         ) as client:
             async with client.stream("GET", url) as resp:
-                if resp.status_code in (401, 403, 407, 451):
+                if resp.status_code in (401, 403, 407, 451) or "challenge" in (
+                        resp.headers.get("cf-mitigated") or "").lower():   # a bot check, whatever its status
                     return "blocked", "", ""
                 if resp.status_code >= 400:
                     return f"failed:http_{resp.status_code}", "", ""
@@ -884,7 +899,10 @@ async def _stream_html(url: str) -> tuple[str, str, str]:
                     if size >= FETCH_MAX_BYTES:
                         break
                 raw = b"".join(chunks)[:FETCH_MAX_BYTES]
-                return "ok", raw.decode(resp.encoding or "utf-8", errors="replace"), str(resp.url)
+                html = raw.decode(resp.charset_encoding or _declared_charset(raw), errors="replace")
+                if await asyncio.to_thread(page_text.refused, html):
+                    return "blocked", "", ""
+                return "ok", html, str(resp.url)
     except net_guard.UnsafeURL:
         # A public page redirected inward (the request hook refused the hop).
         return "failed:private_host", "", ""
@@ -895,17 +913,22 @@ async def _stream_html(url: str) -> tuple[str, str, str]:
 
 async def default_fetch(url: str, settings) -> FetchResult:
     """The live page fetch for the backfill's §2b tier — robots-lite (R8), over :func:`_stream_html`. A fetched page
-    whose title is an interstitial is ``interstitial`` (G86). Never raises."""
+    whose title is an interstitial is ``interstitial`` (G86), a sign-in page at its own address ``login_wall``, both
+    decided before any text is looked for. The words are ``page_text.read``'s: Cicada's own finder, then a better one
+    over the same answer, never a second request. Never raises."""
+    from api.services import page_text
+
     status, html, _final = await _stream_html(url)
     if status != "ok":
         return FetchResult(status)
     if classify_page(_html_title(html), "") == "interstitial":
         return FetchResult("interstitial")
-    excerpt = _extract_visible_text(
-        html, int(getattr(settings, "link_enrich_excerpt_chars", 2000) or 2000)
-    )
-    if len(excerpt) < MIN_EXCERPT_CHARS:
-        return FetchResult("failed:empty_body")  # JS-rendered / empty — out of scope
+    if await asyncio.to_thread(page_text.sign_in, html):
+        return FetchResult("login_wall")
+    excerpt = await asyncio.to_thread(
+        page_text.read, html, int(getattr(settings, "link_enrich_excerpt_chars", 2000) or 2000))
+    if not excerpt:
+        return FetchResult("failed:empty_body")  # drawn in the browser, a menu, or nothing — out of scope
     return FetchResult("ok", excerpt)
 
 
@@ -942,7 +965,7 @@ def _saved_sort_key(fm: dict) -> str:
 
 #: Answers that asking again without cookies would only repeat: the site refused, the page is gone, or it sends a
 #: reader in a redirect circle. Recorded once on the page and never asked for again (the ToS rail).
-FINAL_STATUSES = frozenset({"blocked", "failed:http_404", "failed:http_410", "failed:TooManyRedirects"})
+FINAL_STATUSES = frozenset({"blocked", "login_wall", "failed:http_404", "failed:http_410", "failed:TooManyRedirects"})
 
 
 def _not_web(url: str) -> bool:
@@ -1014,7 +1037,7 @@ class SiteRecord:
     def _count(self, site: str, status: str) -> None:
         if status in ("ok", "failed:no_summary"):   # it sent words; a model made nothing of them
             self._read[site] += 1
-        elif status == "blocked":
+        elif status in ("blocked", "login_wall"):
             self._refused[site] += 1
         elif status == "failed:empty_body":
             self._empty[site] += 1

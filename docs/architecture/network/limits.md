@@ -54,6 +54,21 @@ behind auth. Consent interstitials and login walls are classified and retired as
 byte fetched**. **A block is never retried with different headers.** No scraping behind
 authentication, ever.
 
+**What the plain reader takes from the one answer (`page_text`, G164, 2026-12-23).** In this order, each on the bytes
+already fetched:
+1. *A refusal answered 200* (a bot check, a captcha, an "access denied", told by its code, its title or its sentence, on
+   a page with little other text) is `blocked`, in the one transport, so every reader stops there; so is any answer
+   Cloudflare marks `cf-mitigated: challenge`. A sign-in page at the saved address is `login_wall`. Both are final
+   (`FINAL_STATUSES`), count as the site refusing (`SiteRecord`) and list under Reading in your browser. The save-time
+   read (`media_ingestor`) records both too.
+2. *Cicada's own finder*; a page where it finds real text keeps exactly that.
+3. *trafilatura's `extract`* (Apache-2.0, pinned below 3) only where it finds none. Its fetcher is never used, and a page
+   whose data says `isAccessibleForFree: false` is not searched beyond what it shows.
+
+Real text is at least 100 characters outside links, buttons, menus and cookie notices, in pieces of 25 or more (a script
+without spaces counts for more). Neither finding any is `failed:empty_body`, tried again after 30 days as before. A page
+that names its charset only in its own `<meta>` is read in it.
+
 **Credentials** live in `~/.cicada/secrets.env` (0600) — **never in a bank, never logged**. The
 shared `base.forget()` removes them on disconnect, so a fields-vs-stored drift can't orphan a
 secret. Where a vendor bills per request (X's "owned reads"), the sync result carries the count so a
