@@ -390,6 +390,79 @@ def last(memory_path: Path, key: str) -> dict:
     return entry
 
 
+def account_entries(memory_path: Path, site: str) -> list[dict]:
+    """What each list of ``site`` holds about each account it was read for: the one it was read for last, then the ones
+    kept beside it (:func:`turn_to`)."""
+    banks = (_load().get("banks") or {}).get(_bank_key(memory_path)) or {}
+    out = []
+    for key in siblings(site):
+        entry = banks.get(key)
+        if isinstance(entry, dict):
+            out += [entry, *(e for e in (entry.get(OTHERS) or {}).values() if isinstance(e, dict))]
+    return out
+
+
+#: Where a list keeps the state of the person's other accounts, by the account's name; ``""`` is the list as it stood
+#: before any read named one.
+OTHERS = "others"
+
+
+def scope(memory_path: Path, key: str) -> tuple[str | None, bool]:
+    """``(handle, apart)``: whose list the state in force is, and whether it began beside another one, so that a save with no
+    account is not taken for its own (``save_accounts.belongs``)."""
+    entry = _entry(memory_path, key)
+    return entry.get("handle") or None, bool(entry.get("apart"))
+
+
+def _entry(memory_path: Path, key: str) -> dict:
+    """The list's own entry, nothing borrowed from its site's other lists."""
+    entry = ((_load().get("banks") or {}).get(_bank_key(memory_path)) or {}).get(key)
+    return dict(entry) if isinstance(entry, dict) else {}
+
+
+def set_aside(memory_path: Path, key: str) -> list[str]:
+    """The names of the accounts whose state of this list is kept beside the one in force; ``""`` for a state nobody
+    named."""
+    return list(_entry(memory_path, key).get(OTHERS) or {})
+
+
+def turn_to(memory_path: Path, key: str, handle: str, *, state: str | None = None) -> None:
+    """The page now read is ``handle``'s list, not the one ``key``'s state is about (G291): that state (its end, its folders,
+    its open checks) is set aside under its own account, and this account's is taken up, new if it was never read. A second
+    account is then read to its own end, and nothing one list lacks is taken from the other's. ``state`` takes up the one kept
+    under that name (``""``, the list from before any name) as this account's."""
+    with _locked() as data:
+        banks = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {})
+        held = dict(banks.get(key) or {})
+        others = {k: v for k, v in (held.pop(OTHERS, None) or {}).items() if isinstance(v, dict)}
+        carried = held.pop("pass", None)
+        asked = held.pop("check_requested_at", None)
+        others[str(held.get("handle") or "").casefold()] = held
+        entry = others.pop(handle.casefold() if state is None else state, None) or {"apart": True}
+        entry.update(handle=handle, **{OTHERS: others}, **({"check_requested_at": asked} if asked else {}))
+        if isinstance(carried, dict) and not carried.get("account"):
+            entry["pass"] = {**carried, "full": not _is_whole(key, entry)}   # the read under way, unnamed until now
+        banks[key] = entry
+
+
+def rename_account(memory_path: Path, key: str, old: str, new: str) -> None:
+    """The account has a new name on its site: every list of the site holds its state under it."""
+    with _locked() as data:
+        banks = data.setdefault("banks", {}).setdefault(_bank_key(memory_path), {})
+        for name in siblings(key):
+            entry = banks.get(name)
+            if not isinstance(entry, dict):
+                continue
+            if str(entry.get("handle") or "").casefold() == old.casefold():
+                entry["handle"] = new
+                entry.pop("profile_url", None)   # the link held the old name
+            others = entry.get(OTHERS) or {}
+            if (moved := others.pop(old.casefold(), None)) is not None:
+                moved["handle"] = new
+                moved.pop("profile_url", None)
+                others.setdefault(new.casefold(), moved)
+
+
 def reads_today(memory_path: Path, now: datetime | None = None) -> int:
     day = ((_load().get("days") or {}).get(_bank_key(memory_path)) or {})
     return int(day.get(_now(now).date().isoformat()) or 0) if isinstance(day, dict) else 0
@@ -651,7 +724,7 @@ def pass_seen(memory_path: Path, key: str) -> dict:
 def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: str | None = None,
          profile_url: str | None = None, continues: bool = False, reached_end: bool = False,
          new: int | None = None, now: datetime | None = None, shown: list[str] | None = None,
-         from_top: bool = False) -> bool:
+         from_top: bool = False, account: str | None = None) -> bool:
     """Record an outcome. A read counts toward the day and clears that site's pause (the agent was signed in);
     ``needs_login``/``blocked`` start one. ``handle`` and ``profile_url`` (already cleaned) are kept beside it, in this
     machine state and never a bank; one not given leaves the last one standing.
@@ -704,6 +777,8 @@ def note(memory_path: Path, key: str, outcome: str, *, items: int = 0, handle: s
                                  "id": secrets.token_hex(6)}
                 _count(data, bank, moment)
                 counted = True
+            if account:
+                entry["pass"]["account"] = account   # G291: the read's later calls are the same page's
             if shown is not None:
                 ids = list(dict.fromkeys([*(entry["pass"].get("shown") or []), *(str(i) for i in shown if i)]))
                 if len(ids) > PASS_SHOWN_MAX:
@@ -789,6 +864,8 @@ def note_strange(memory_path: Path, key: str, strange: bool, before: dict | None
             for who in ("handle", "profile_url"):
                 if (before or {}).get(who):
                     entry[who] = before[who]
+                else:
+                    entry.pop(who, None)   # the page's account is not known to be this list's
             entry.pop("folder_counts", None)   # an older list's numbers say nothing about the folders this one opens
 
 
@@ -1058,7 +1135,15 @@ def is_own_post(url: str, author: str, handle: str) -> bool:
 TILES_WORDS = ("If a post's tile shows a picture, keep it as that save's picture: write the image the page already "
                "loaded for the tile (or a capture of just the tile) to a file, never opening the post or any other page "
                "for it and never a video, and list it in a JSON file of `[{url, file}]` (the post's link). After "
-               "recording, send them with `cicada saved tiles <that file>`, then delete the files.")
+               "recording, send them with `cicada saved tiles <that file>`, then delete the files. The same file takes the "
+               "signed-in account's own picture, the one the page already loaded beside its name: "
+               "`{platform, account, file}`.")
+
+#: G291 (owner 2026-12-22: "at least know from what account it came"): said on every read of posts.
+ACCOUNT_WORDS = ("Say whose list it is: send `handle`, the name of the account signed in on that page as the page shows it, and "
+                 "`profile_url` on the first call. The person may have several accounts there, and each one's list is kept "
+                 "apart. Read the one that is open and never switch it; if the page does not show the name, leave it out, "
+                 "never guess it.")
 
 
 def screens_words(memory_path: Path, key: str) -> str:
@@ -1143,8 +1228,9 @@ def _queue_lines(memory_path: Path, *, can_record: bool, now: datetime | None = 
             f"other at most {FOLDER_SCREENS} screens. One read of this list, all its calls together, "
             "counts once.")
     if can_record:
-        lines.append(TILES_WORDS)
-    tail = (f"Record it with `cicada_record_saved_list(platform, outcome, items=[{{url, author, text, posted}}], via)` "
+        lines += [ACCOUNT_WORDS, TILES_WORDS]
+    tail = ("Record it with `cicada_record_saved_list(platform, outcome, items=[{url, author, text, posted}], handle, "
+            "profile_url, via)` "
             f"(platform `{p.key}`); when a read takes more than one call, set `continues=true` on every call after the "
             f"first. If {p.name} asks you to sign in, do not sign in or type credentials: record "
             "`needs_login` and stop."

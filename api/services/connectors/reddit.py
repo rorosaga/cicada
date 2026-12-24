@@ -483,6 +483,8 @@ async def sync(
         upvoted, newest_up = await fetch_upvoted(token, username, http_fn=fn, stop_at=state.get(UPVOTED_KEY))
         communities = await fetch_communities(token, http_fn=fn)
         items = children_to_items(children) + upvoted_to_items(upvoted) + communities_to_items(communities)
+        for item in items:
+            item.account = username   # G291: the account the person signed in with
         cursor = {k: v for k, v in ((SEEN_KEY, newest or state.get(SEEN_KEY)),
                                     (UPVOTED_KEY, newest_up or state.get(UPVOTED_KEY))) if v}
         return items, (cursor or None)

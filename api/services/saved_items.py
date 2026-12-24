@@ -17,13 +17,14 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from api.services import (channel_items, id_utils, media_preview, save_dates, saved_groups, source_overview, source_streams,
+from api.services import (channel_items, id_utils, media_preview, save_accounts, save_dates, saved_groups, source_overview, source_streams,
                           text_fold)
 
 #: Folded into the route's ETag; bump it when the body changes for the same bank files.
 #: v4 (G245, 2026-12-21): the `authors` facet and the `author` filter.
 #: v3 (G245, 2026-12-21): `latest` is the newest day something was saved, or null; saves nobody can date go last.
-SHAPE = "saved-items-5"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
+#: v6 (G291): the `accounts` facet, the `account` filter and a row's `savedFrom`.
+SHAPE = "saved-items-6"   # v2: `group` on rows, the `groups` facet and the group filter (G260 S5)
 #: How the grid is ordered. "look" (G260 S4): the saves with a picture by ``image_index.look_order`` (like next to
 #: like), then the rest newest first.
 ORDERS = ("newest", "oldest", "look")
@@ -54,11 +55,13 @@ class SavedFilter:
     group: str | None = None
     #: G245: the account that posted it, by name (its case and a leading @ aside); within one source.
     author: str | None = None
+    #: G291: the person's own account it was saved from, by its name there; within one source.
+    account: str | None = None
 
     def key(self) -> str:
         """One stable line for the ETag (the find rides it, never a log)."""
         return "|".join(str(v or "") for v in (self.source, self.stream, self.folder, self.order, self.q, self.group,
-                                               self.author))
+                                               self.author, self.account))
 
 
 def _saved_specs() -> list[source_overview.SourceSpec]:
@@ -159,6 +162,21 @@ def _author_facets(rows: list[dict]) -> list[dict]:
     return [{"name": shown[k], "count": counts[k]} for k in ordered[:AUTHORS_MAX]]
 
 
+def _account_facets(memory_path: Path, spec, rows: list[dict]) -> list[dict]:
+    """The person's own accounts on this source, with how many of ``rows`` were saved from each. Empty with one: there is
+    nothing to tell apart. A save nothing named an account for is counted under none."""
+    site = save_accounts.site_of(spec.id)
+    accounts = save_accounts.several(memory_path, site)
+    if not accounts:
+        return []
+    labels = save_accounts.labels(memory_path)
+    counts: dict[str, int] = {}
+    for row in rows:
+        for name in {n.casefold() for n in labels.get(str(row.get("_episode") or ""), {}).get(site, ())}:
+            counts[name] = counts.get(name, 0) + 1
+    return [{**a, "count": counts.get(a["handle"].casefold(), 0)} for a in accounts]
+
+
 def _newest(rows: list[dict]) -> str | None:
     """The newest day one of ``rows`` was saved; ``None`` when no day is known. Never the day a list was read."""
     return max((r["day"] for r in rows if r.get("day")), default=None)
@@ -210,6 +228,7 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
     streams: list[dict] = []
     folders: list[dict] = []
     authors: list[dict] = []
+    accounts: list[dict] = []
     if flt.source:
         found = next(((spec, rows) for spec, rows in listed if spec.id == flt.source), None)
         if found is None:
@@ -224,9 +243,15 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
                 rows = channel_items.filtered_rows(memory_path, channel, stream=flt.stream)
             except channel_items.UnknownStream:
                 raise UnknownFilter(flt.stream) from None
+        accounts = _account_facets(memory_path, spec, rows)
+        if flt.account:
+            site, labels = save_accounts.site_of(spec.id), save_accounts.labels(memory_path)
+            rows = [row for row in rows if any(save_accounts.same(n, flt.account) for n in
+                                               labels.get(str(row.get("_episode") or ""), {}).get(site, ()))]
         folders = _folder_facets(memory_path, spec, rows)
         if flt.folder and text_fold.fold(flt.folder).strip():
-            rows = channel_items.filtered_rows(memory_path, channel, stream=flt.stream, folder=flt.folder)
+            filed = {r["id"] for r in channel_items.filtered_rows(memory_path, channel, stream=flt.stream, folder=flt.folder)}
+            rows = [row for row in rows if row["id"] in filed]
         authors = _author_facets(rows)
         if wanted := author_key(flt.author):
             rows = [row for row in rows if author_key(row.get("_author")) == wanted]
@@ -234,6 +259,8 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
     else:
         if flt.stream:
             raise UnknownFilter(flt.stream)   # a stream is always one source's
+        if flt.account:
+            raise UnknownFilter(flt.account)
         if flt.author:
             raise UnknownFilter(flt.author)   # so is an account: one name on two sites is two accounts
         tagged = list(union.values())
@@ -250,7 +277,7 @@ def _select(memory_path: Path, flt: SavedFilter) -> dict:
     kept = _find(memory_path, kept, flt.q)
     kept = _sort(memory_path, kept, flt.order)
     return {"sources": sources, "all": len(union), "streams": streams, "folders": folders,
-            "authors": authors, "within": len(tagged),
+            "authors": authors, "accounts": accounts, "within": len(tagged),
             "latest": latest, "kept": kept, "source_of": {row["id"]: sid for sid, row in tagged}, "groups": groups,
             "placed": placed}
 
@@ -320,5 +347,5 @@ def read(memory_path: Path, flt: SavedFilter, *, offset: int = 0, limit: int = L
             row["preview"] = path
         items.append(row)
     return {"filter": asdict(flt), "sources": sel["sources"], "all": sel["all"], "streams": sel["streams"],
-            "folders": sel["folders"], "authors": sel["authors"], "groups": sel["groups"], "total": len(kept), "within": sel["within"],
+            "folders": sel["folders"], "authors": sel["authors"], "accounts": sel["accounts"], "groups": sel["groups"], "total": len(kept), "within": sel["within"],
             "latest": sel["latest"], "offset": offset, "limit": limit, "items": items}

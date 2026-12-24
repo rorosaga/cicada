@@ -37,7 +37,7 @@ from api.services import (
     net_guard, saved_at, saved_reading, video_chapters, video_urls,
 )
 from api.services.id_utils import folder_tags, page_lists, sanitize_id
-from api.services import private_store
+from api.services import private_store, save_accounts
 
 USER_AGENT = "Mozilla/5.0 (CicadaBot)"
 _TIMEOUT = 5.0
@@ -101,6 +101,9 @@ class RawItem:
     # (Chrome/Safari folder tree) or a single enclosing folder name (Netscape
     # HTML export). Provenance only — never part of dedup identity.
     folder: str | None = None
+    # G291: the person's own account this save came from, when the export or the sign-in named it (`save_accounts`).
+    # Provenance only; None is unknown and never guessed.
+    account: str | None = None
     # Explicit capture-provenance tag (G9 ``origin``), set by the caller when
     # known — e.g. ``bookmark_sync._tag_origin`` sets ``"chrome-bookmark"`` /
     # ``"safari-bookmark"``. Threaded straight through to the episode + media
@@ -2406,6 +2409,8 @@ def write_media_episode(
         frontmatter["posted"] = posted
     if item.origin:
         frontmatter["origin"] = item.origin
+        if item.account and (site := save_accounts.site_of_origin(item.origin)):
+            save_accounts.put(frontmatter, site, item.account)
     if item.arrived_by:
         frontmatter["arrived_by"] = item.arrived_by
     if item.session_id:
@@ -2942,6 +2947,19 @@ def add_collections(memory_path: Path, items: list[RawItem], idx: dict) -> list[
     return changed
 
 
+def add_accounts(memory_path: Path, items: list[RawItem], idx: dict) -> list[str]:
+    """G291: a save already held that this export or sign-in shows under an account it names carries that account too.
+    Returns the episodes changed, memory-relative. Call where :func:`add_collections` is called."""
+    changed: list[str] = []
+    for item in items:
+        site = save_accounts.site_of_origin(item.origin) if item.account and item.url else None
+        found = existing_hash(item, idx) if site else None
+        episode_id = str((idx.get(found) or {}).get("episode_id") or "") if found else ""
+        if rel := save_accounts.label(memory_path, episode_id, site, item.account) if episode_id else None:
+            changed.append(rel)
+    return list(dict.fromkeys(changed))
+
+
 #: Pages per commit: a commit names each path on git's command line (``history_index.COMMIT_STEP``'s reason).
 COMMIT_STEP = 500
 
@@ -2952,13 +2970,13 @@ async def append_collections(memory_path: Path, items: list[RawItem], idx: dict,
     transaction (G183): the bank's write admission, then the page lock, through the commit, off the event loop.
     When Sleep holds the pages nothing is appended: the next import or sync of the same list derives it again.
     Returns the pages changed."""
-    if not any(it.url and (it.folder or "").strip() for it in items):
+    if not any(it.url and ((it.folder or "").strip() or it.account) for it in items):
         return []
     from api.services import git_service, page_lock, write_admission
 
     def work() -> list[str]:
         with page_lock.page_lock(memory_path):
-            changed = add_collections(memory_path, items, idx)
+            changed = add_collections(memory_path, items, idx) + add_accounts(memory_path, items, idx)
             if commit and changed:
                 chunks = [changed[i:i + COMMIT_STEP] for i in range(0, len(changed), COMMIT_STEP)]
                 for n, chunk in enumerate(chunks, 1):

@@ -279,6 +279,11 @@ carries **only** in a label (`promotion.label_only`) — Stage 2 drops it as a m
 conversation for the 2+ rule (on the owner's bank copy: 4 pages existed only because folder names counted, one of them a
 `project`, and 59 episode-page pairs counted a folder as a conversation).
 
+**The person's own account a save came from (G291, owner 2026-12-22; `save_accounts`).** A save's episode carries
+`save_accounts: {<site>: [<handle>, ...]}`, written only when a read of the list, an export's own account file or a sign-in
+named the account; several when the post is on several. Absent is unknown, shown as nothing, never guessed. It is the one
+place the name is in the bank (amends ROR-114's "machine state, never a bank"), since only the save can say it for good. A
+chat export's conversations carry `account`, the email its account file names, as a mail or a note does.
 **The folders a platform's own save is filed in, and a folder's one reason (G221, owner 2026-11-23; `save_folders`).** A
 save can sit in several folders on its site (X bookmark folders, Instagram collections, Pinterest boards, TikTok
 collections, YouTube playlists), and whichever door sees them reports them: `POST /sources/site-save`, a saved-list read
