@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G185](memory-evolution.md#g185) | The first-frame tests of the Inbox list, the "All N" sheet and the wiki page compare with a plain list timed in the same test, so a slow machine can't turn them red; every row built again still does | merged | #1645 | 2026-12-24 |
 | [G149](memory-evolution.md#g149) | A Claude Code session starts with a short text, a quarter as long as the contract it had twice: the rails, who the person is, the rules they gave, their projects. The memory never adds an approval step and never takes one away. Other agents keep the whole contract | PR #1636 | #1636 | 2026-12-23 |
 | [G292](memory-evolution.md#g292) | A rule the person gave in general words comes up when it applies: today a lookup by the name in the request does not find it | proposed | — | 2026-12-23 |
 | [G291](memory-evolution.md#g291) | A save says which of the person's own accounts it came from, two accounts' lists never touch each other, and each account has the picture its own page last showed; exports and Reddit's sign-in name it too | merged | #1595 | 2026-12-22 |
