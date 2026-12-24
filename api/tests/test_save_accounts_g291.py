@@ -281,3 +281,14 @@ def test_a_chat_export_says_which_account_it_is():
     assert "Alice Example" not in repr(one.episodes) and "5550100" not in repr(one.episodes)
     team = parsed([{"email_address": "alice@example.com"}, {"email_address": "bob@example.com"}])
     assert [e.get("account") for e in team.episodes] == [None]
+
+
+def test_a_saves_own_page_says_the_account_only_where_there_are_several(one, client):
+    page = lambda i: client.get(f"/entities/{_media_id(one, i)}").json()["media"]["savedFrom"]  # noqa: E731
+    assert page(0) == [f"@{ME}"] and page(50) == [f"@{WORK}"]
+
+
+def _media_id(site, i):
+    from test_more_lists_g245 import _entry
+
+    return _entry(site.memory, site.url(i))["media_entity_id"]

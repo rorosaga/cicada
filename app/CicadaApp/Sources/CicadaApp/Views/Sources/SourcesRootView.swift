@@ -82,7 +82,18 @@ struct SourceRootCard: View {
                         }
                     }
                     Spacer(minLength: CicadaTheme.spacingSM)
-                    trailing
+                    if card.accounts.isEmpty {
+                        trailing
+                    } else {
+                        // Where both do not fit (a narrow window, large text) the pictures give way, never the status.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: CicadaTheme.spacingMD) {
+                                OwnAccountFaces(accounts: card.accounts, side: 20, ground: CicadaTheme.bgFocus, tells: false)
+                                trailing
+                            }
+                            trailing
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -90,7 +101,7 @@ struct SourceRootCard: View {
             .buttonStyle(.cicadaPlain)
             .accessibilityLabel(accessibilityLabel)
             .accessibilityAddTraits(highlighted ? .isSelected : [])
-            .help(card.row.help)
+            .help(card.help)
             button
         }
         // One height for every card, a one-line card (nothing specific to say under its name) centred in it like its
@@ -139,7 +150,8 @@ struct SourceRootCard: View {
     }
 
     private var accessibilityLabel: String {
-        [card.row.entry.title, shownCheck?.word.text ?? card.trailingWord?.word, card.line?.text()].compactMap { $0 }.joined(separator: ", ")
+        [card.row.entry.title, shownCheck?.word.text ?? card.trailingWord?.word, card.line?.text(),
+         card.accounts.isEmpty ? nil : Copy.Accounts.several(card.accounts.count)].compactMap { $0 }.joined(separator: ", ")
     }
 }
 

@@ -65,6 +65,10 @@ enum SourcesRoot {
         let line: StreamsLine?
         /// The newest read of the source: its channels' last sync or any stream's last read.
         let lastRead: Date?
+        /// G291: the person's own accounts there, when they have several.
+        var accounts: [OwnAccount] = []
+        /// The card's hover: its reason when there is one, then its accounts by name, the ones behind "+2" too.
+        var help: String { ([row.help] + accounts.map(\.name)).filter { !$0.isEmpty }.joined(separator: "\n") }
 
         var id: String { row.id }
         var shelf: SourceShelf { row.entry.shelf }
@@ -170,7 +174,11 @@ enum SourcesRoot {
     static func cards(rows: [SourceCatalogRow], streams: ResolvedStreams) -> [Card] {
         let base = SourceCategory.allCases.flatMap { category in rows.filter { $0.entry.category == category } }
         let place = Dictionary(uniqueKeysWithValues: base.enumerated().map { ($0.element.id, $0.offset) })
-        let built = base.filter(isOffered).map { card($0, streams: streams.streams($0.id)) }
+        let built = base.filter(isOffered).map { row in
+            var built = card(row, streams: streams.streams(row.id))
+            if built.group != .notConnected { built.accounts = OwnAccount.several(streams.ownAccounts[row.id] ?? []) }
+            return built
+        }
         return built.sorted { a, b in
             if a.group != b.group { return a.group < b.group }
             switch a.group {

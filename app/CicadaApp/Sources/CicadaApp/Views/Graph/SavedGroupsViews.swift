@@ -267,6 +267,9 @@ enum SaveFacts {
         if !media.folders.isEmpty {
             rows.append(Row(label: Copy.Saved.inFolders(media.folders.count), value: media.folders.joined(separator: ", ")))
         }
+        if !media.savedFrom.isEmpty {
+            rows.append(Row(label: Copy.Accounts.savedFrom, value: media.savedFrom.joined(separator: ", ")))
+        }
         if let day = ISODay(media.savedDay) {
             rows.append(Row(label: Copy.Saved.savedOn, value: RelativeDay.phrase(day, today: today, locale: locale)))
         } else if let day = ISODay(media.posted) {

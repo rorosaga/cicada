@@ -236,15 +236,18 @@ struct SourceStreamsSource: Equatable, Identifiable, Sendable {
     var id: String
     var label: String
     var account: StreamAccount?
+    /// G291: each of the person's own accounts there, most saves first.
+    var accounts: [OwnAccount] = []
     var streams: [SourceStream]
 
-    init(id: String, label: String? = nil, account: StreamAccount? = nil, streams: [SourceStream] = []) {
-        self.id = id; self.label = label ?? id; self.account = account; self.streams = streams
+    init(id: String, label: String? = nil, account: StreamAccount? = nil, accounts: [OwnAccount] = [],
+         streams: [SourceStream] = []) {
+        self.id = id; self.label = label ?? id; self.account = account; self.accounts = accounts; self.streams = streams
     }
 }
 
 extension SourceStreamsSource: Decodable {
-    private enum CodingKeys: String, CodingKey { case id, label, account, streams }
+    private enum CodingKeys: String, CodingKey { case id, label, account, accounts, streams }
 
     private struct Account: Decodable {
         var handle: String?
@@ -258,6 +261,7 @@ extension SourceStreamsSource: Decodable {
         let account: Account? = c.lenient(.account)
         self.account = account.flatMap { $0.handle == nil && $0.profileUrl == nil ? nil
             : StreamAccount(handle: $0.handle, profileUrl: $0.profileUrl) }
+        accounts = (c.lenient(.accounts) as LossyList<OwnAccount>?)?.items ?? []
         streams = (c.lenient(.streams) as LossyList<SourceStream>?)?.items ?? []
     }
 }
