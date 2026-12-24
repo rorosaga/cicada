@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -36,13 +37,14 @@ class Logged(Engine):
 
     def __init__(self, log: Path, die_at: int = 0):
         super().__init__()
-        self.log, self.die_at = log, die_at
+        self.log, self.die_at, self.lock = log, die_at, threading.Lock()
 
     def _note(self, kind: str, prompt: str) -> None:
-        with self.log.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps([kind, prompt]) + "\n")
-        if self.die_at and len(self.log.read_text(encoding="utf-8").splitlines()) >= self.die_at:
-            os._exit(9)
+        with self.lock:   # pages are checked side by side: two appends at once spoil a line on Windows, and so does dying in one
+            with self.log.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps([kind, prompt]) + "\n")
+            if self.die_at and len(self.log.read_text(encoding="utf-8").splitlines()) >= self.die_at:
+                os._exit(9)
 
     async def text(self, **kw):
         self._note("text", kw["messages"][-1]["content"])
