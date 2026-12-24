@@ -377,22 +377,28 @@ def census(read: Read, *, chunk: int = CHUNK, page_cap: int = MAX_CALLS_PAGE, pa
 
 def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, judge: Callable[[str], dict], meter: Meter,
               *, chunk: int = CHUNK, max_calls: int = MAX_CALLS_PAGE, run_calls_left: int | None = None,
-              passes: int = PASSES, only: frozenset[str] | None = None) -> dict:
+              passes: int = PASSES, only: frozenset[str] | None = None, fresh: frozenset[str] | None = None,
+              may_ask: Callable[[], bool] | None = None) -> dict:
     """One page's folds, by replaying its Key Facts (see the module). The row :func:`apply` reads.
 
     ``only`` (Sleep's finishing pass, `run_finish`): the bullets a run added. The rest of the page stands as it is and
     only these are asked about, each when code would let it fold with some line at all (:func:`_foldable`): the guard
     refuses any other pair whatever the judge says, so asking about it buys nothing. ``unasked`` names the ones a failed
-    call or the cap left."""
+    call or the cap left.
+
+    ``may_ask`` is asked before each ask and its check (`run_finish.Slice`): once it says no, the lines not reached yet are
+    ``unreached`` and stay as they are. The page is taken up there later with ``only`` those and ``fresh`` every line the
+    run added, so what may fold, and against what, is as if it had been one go."""
     ctx = context(read, names, owner)
     replay = _Replay(read, ctx)
     if only is None:
         _rule_step(replay)
     else:
-        read.fresh = frozenset(only)
+        read.fresh = frozenset(only) | (fresh or frozenset())
         for text in read.bullets:
             replay.add(text)
     unasked: list[str] = []
+    unreached: list[str] = []
     start = meter.total
     status = "done"
     pending: list[str] = []
@@ -400,7 +406,8 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
 
     def budget() -> bool:
         used = meter.total - start
-        return used + 2 <= max_calls and (run_calls_left is None or used + 2 <= run_calls_left)
+        return (used + 2 <= max_calls and (run_calls_left is None or used + 2 <= run_calls_left)
+                and (may_ask is None or may_ask()))
 
     def flush() -> bool:
         nonlocal asks
@@ -447,8 +454,10 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
 
     for sweep in range(passes):
         order = list(replay.alive)
-        first = order[:1] if only is None else [t for t in order if t not in only]
+        first = order[:1] if only is None else [t for t in order if t not in read.fresh]
         replay.alive = dict.fromkeys([*first, *[t for t in order if replay.pinned(t) and t not in first]])
+        if only is not None:   # what an earlier part of this check went through, where it would stand by now
+            replay.alive.update(dict.fromkeys(t for t in order if t in read.fresh and t not in only))
         rest = [t for t in order if t not in replay.alive]
         before = len(replay.folds)
         reached = 0
@@ -464,8 +473,9 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
         if status == "done" and not flush():
             status = "capped"
         if status == "capped":
-            unasked += [*pending, *rest[reached:]]
-            for text in [*pending, *rest[reached:]]:   # what was not reached keeps its place
+            unreached = [*pending, *rest[reached:]]
+            unasked += unreached
+            for text in unreached:   # what was not reached keeps its place
                 replay.add(text)
             pending.clear()
             break
@@ -479,7 +489,8 @@ def plan_page(read: Read, names: "link_names.Names | None", owner: str | None, j
             "calls": {"ask": asks, "total": meter.total - start},
             "rowless_kept": sum(1 for b, ok in zip(read.bullets, read.rowed) if not ok and b in survivors),
             "unsourced_dropped": sum(1 for f in folds if f["unsourced"]), "folds": folds,
-            "refused": replay.refused[:50], "strike": False, **({} if only is None else {"unasked": unasked})}
+            "refused": replay.refused[:50], "strike": False,
+            **({} if only is None else {"unasked": unasked, "unreached": unreached})}
 
 
 def _holders(pairs, ask: fact_fold.Ask, replay: "_Replay"):

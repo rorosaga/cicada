@@ -112,12 +112,16 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   batch updates, and the fact fold too. A batch on the person's model merges by code, stamps `prose_owed` with the day each
   line it added was said (`on`, a hash per line, not capped) and lists the bullets it added under `repeats_owed`; no batch,
   the last one included, makes those calls. The **finishing pass** then does each page once, in committed slices of
-  `run_finish.SLICE` pages, so a limit late in it loses one slice: first the check (`fact_fold_heal.plan_page` with
+  about `run_finish.CALLS` (50) model calls over at most `SLICE` pages, so a limit, a crash or a Mac that shuts down late in it
+  makes one slice of calls again and never the pass (2026-12-24; pages alone were counted before, and a benchmark's 51 pages
+  were 213 calls in one commit). First the check (`fact_fold_heal.plan_page` with
   `only=` the run's bullets, a few at a time against all the page says, asking only about a bullet the guard would let fold
   with some line), then the text (`_owed_job`: the page as it stood before the run, and beside it every line the run added
   with its day, oldest first; past `OWED_INFO_CHARS` the oldest are left out of the input and stay on the page). A page the
   person edited is checked in its batch, as before, and never folded or rewritten later; a page whose article waits for a
-  read keeps that mark through its check. **The marks are the queue:** a run that is stopped, meets a limit or dies leaves
+  read keeps that mark through its check. A page the calls run out on, as one with many new facts does by itself, is committed as
+  far as it got: `repeats_owed` keeps the facts not reached, `repeats_checked` the ones that were, until the check is through,
+  so the rest is judged as in one go; its text waits for that. **The marks are the queue:** a run that is stopped, meets a limit or dies leaves
   them, and the next run finishes them, with nothing to read too; with a spending or reserve line set it does so before it
   reads, or a line reached every night would starve them. A check whose call failed stays listed; a text that came back
   unusable is tried by one more run. On a batch read by the lighter model a page keeps today's in-batch work unless the run
@@ -133,7 +137,9 @@ constraining the prose; git is the safety net, the claims and the dated timeline
   (`inbox_tend.run_pass`): each question the run touched is read once over all the person said about it, tagged by
   conversation and in the order said; a conflict only over conversations read after the batch that raised it, so an older
   line never settles it. The small stuff is assumed after that (`policy_pass`), so words still come before silence. What a
-  limit cuts stays on the list for the next run.
+  limit cuts stays on the list for the next run. A question read is noted there as it is read (`asked`: its id and a hash of
+  its file and the lines it was read against), so a pass that was stopped reads only the rest and what something new was said
+  about; more than `CALLS` calls of habits go on in a commit of their own.
 - **An article waits for a read (G256 step 3, ruling 70 amended 2026-12-09; `lazy_articles.LIVE_RULE`).** On top of lever 1,
   in every mode: a page the writer would be called for whose reads (`page_reads.last_read`, up to and including the
   night, so a page opened today is written tonight) are under `lazy_articles.FAINT` (the shadow's `faint` rule: not
