@@ -1,5 +1,6 @@
 {
   "custom": {
+    "batchApi": false,
     "batchSize": 10,
     "batchSizeChoices": [
       10,
@@ -28,6 +29,7 @@
     "spendLimitUsd": 5.0
   },
   "defaults": {
+    "batchApi": false,
     "batchSize": 25,
     "batchSizeChoices": [
       10,

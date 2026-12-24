@@ -664,7 +664,8 @@ Mocks reach every variant and state through the "Preview states" menu. The app r
   2026-09-03, narrowed 2026-09-28, surface renamed 2026-10-16, §9); there a figure carries its basis in words and a
   percentage its noun. **Dated exception (TODO ruling 35 §6, 2026-10-22):** the Skills page's one weight line may say
   an estimated token count for the skills each agent loads every session — "about N tokens", its basis on hover; never
-  a price.
+  a price. **Dated note (TODO ruling 63, amended 2026-12-22):** Settings → Sleep → Labs names a switch *Half-price
+  Sleep*, the owner's words: a ratio, never a figure, and drawn only on a Claude API key.
 
 ---
 

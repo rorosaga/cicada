@@ -1,6 +1,7 @@
 """Sleep's calls on a Claude key through the Message Batches API, at half the price (G237; the token run's lever 2).
 
-Off by default (``CICADA_SLEEP_BATCH_API``). Turning it on is the person's choice: a batch answers in minutes, not
+Off by default. Turning it on is the person's choice (Settings → Sleep → Labs, or an operator's
+``CICADA_SLEEP_BATCH_API``): a batch answers in minutes, not
 seconds, so a night that read in ten minutes may take hours. Only Sleep's calls on a key go (``providers`` decides:
 a ``sleep:<id>`` scope and a direct engine); Ask, link backfills and anything a person waits on stay live.
 
