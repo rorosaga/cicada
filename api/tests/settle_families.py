@@ -135,7 +135,7 @@ def answered_in_conversation(memory):
     ep = ti._episode(memory, "ep_2026-10-01_001", "user: For the record, Tool A is an agent harness, not an agent itself.\n\n"
                                                   "assistant: Noted.")
     ti._commit(memory)
-    fn = ti._fake({"answered": True, "option": "a", "quote": "Tool A is an agent harness, not an agent itself"})
+    fn = ti._fake({"answered": True, "option": "a", "quote": "Tool A is an agent harness, not an agent itself", **ti.STATES})
 
     def settle() -> bool:
         return asyncio.run(inbox_tend.tend(memory, ti._Settings(memory), episodes=[ep], run_policy=False, llm_fn=fn)).settled == 1
