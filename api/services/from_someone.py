@@ -182,8 +182,8 @@ def as_memory(got: dict, target: Path, *, name: str, page: str | None = None, to
         raise NotReadable("name")
     observer = f"external:{slug}"
     memory_file._new_repo(target)   # noqa: SLF001
-    for folder in ("entities", "episodes"):
-        (target / folder).mkdir()
+    for folder in (target / "entities", private_store.folder(target)):
+        folder.mkdir()
 
     marker = f"speaker:{name[:60].strip()}: "
     eid = f"ep_{got['made']}_001"
@@ -197,7 +197,7 @@ def as_memory(got: dict, target: Path, *, name: str, page: str | None = None, to
                 rows.append((at + len(marker), at + len(marker) + len(words)))
                 at += len(turns[-1]) + 1
             places[(p["id"], i)] = rows
-    source = target / "episodes" / f"{eid}.md"
+    source = private_store.path(target, eid)
     received = {"from": name, "page": page, "share": got["share"], "made": got["made"]}
     markdown_parser.write(source, {
         "id": eid, "timestamp": f"{got['made']}T12:00:00+00:00", "received_at": f"{today.isoformat()}T12:00:00+00:00",

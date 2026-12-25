@@ -35,7 +35,7 @@ def _git(path: Path, *args: str) -> str:
 
 def _tree(bank: Path) -> dict[str, bytes]:
     return {p.relative_to(bank).as_posix(): private_store.read_bytes(p) for p in sorted(bank.rglob("*"))
-            if p.is_file() and ".git/" not in p.relative_to(bank).as_posix() and p.suffix != ".db"
+            if p.is_file() and ".git/" not in p.relative_to(bank).as_posix() and ".db" not in p.name
             and not p.relative_to(bank).as_posix().startswith("derived")}
 
 
