@@ -53,14 +53,14 @@ final class SleepRunStripTests: XCTestCase {
     /// G294 — an update that goes in at the next step is said under the bar; a conversation that could not be read is
     /// said first.
     func test_anUpdateThatWaitsIsSaidUnderTheBar() throws {
-        var model = Self.page(Self.running(stage: 1))
+        var model = try Self.page(Self.running(stage: 1))
         model.updateWaiting = true
         let run = try XCTUnwrap(RunLine.from(model, locale: Self.en))
         XCTAssertEqual(run.word, SleepStages.all[0].progressive)
         XCTAssertEqual(run.note, RunLine.Note(text: Copy.SleepV5.updateWaitingTail))
-        var failing = Self.page(Self.running(stage: 1, failed: 2))
+        var failing = try Self.page(Self.running(stage: 1, failed: 2))
         failing.updateWaiting = true
-        XCTAssertEqual(try XCTUnwrap(RunLine.from(failing, locale: Self.en)).note?.style, .caution)
+        XCTAssertEqual(RunLine.from(failing, locale: Self.en)?.note?.style, .caution)
     }
 
     /// Only a note that changes what the person should do or expect may sit under the bar, one at a time: the batch's
