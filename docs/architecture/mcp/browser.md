@@ -82,7 +82,7 @@ same name is adopted, any page the person edited is left alone). Every string in
 (`test_provider_neutral_copy.py`). The remote reply for `cicada_reading_queue` is fenced as reference data, so the never-sign-in rule also sits in its unfenced tool description, and a connection that can read but not record is told to stop and tell the person. A saved page's title is folded to one line and scrubbed before it is printed. Because the queue is outside the bank, nothing in `_state.md` can say links are waiting, so the recall hook and the
 remote handshake add one per-request sentence (`recall_text.reading_line`) when more wait than the session was told; a session that has seen the queue drain hears the next ask as new.
 Routes (`routers/reading.py`, none a Store domain): `GET|PUT /reading/settings` (shape `reading-2`),
-`GET /reading/sites`, `GET /reading/sites/{site}/icon`, `GET|POST /reading/asks`, `DELETE /reading/asks/{urlHash}`,
+`GET /reading/sites`, `GET /reading/sites/{site}/icon`, `GET /reading/pages`, `GET|POST /reading/asks`, `DELETE /reading/asks/{urlHash}`,
 `GET /reading/prompt` (`?variant=daily`: the daily words and the one line for the person's own scheduler, G245); `GET /sources` carries `MediaSourceItem.read` (`status, by, tier, at, via, harness, host, askable,
 reason` — `askable` is the structural verdict plus the master switch, never a site —, `wall, siteKey, siteLabel, siteAllowed,
 siteIconHost` for a page the reader could not open, `queuedBy: site`, merged from the page stamp and the ask row, newest
@@ -136,6 +136,46 @@ is not shown only there: the saved row's second line says "Needs sign-in" (`Read
 toasts a link that just hit one (`ReadWords.newlyWalled`; the first look after launch or a bank switch announces
 nothing). The wall reads in the text ladder with a neutral glyph, never `warning` (DR-7), and the agent's own note shows
 as "<agent> noted: …". No line says "in your browser" of what an agent did, or promises what it will not do.
+
+**One command for the waiting pages' text (G166, owner 2026-12-25): `cicada read pages`.** The person's own agent runs it in
+its shell; it takes the text and the agent writes the summary, so no agent steers a page by hand. His limits are held in
+code, not in the agent's memory:
+- **Which pages.** `GET /reading/pages` (`reading_queue.for_command`) offers the first waiting page of each site the person
+  ticked, never an argument: an "Ask an agent" on another site and a source to check stay for an agent by hand. A site where
+  a page asked for a sign-in or refused (`needs_login`, `blocked`) is offered nothing until that row expires (a week) or the
+  person asks again. One page of a site a run, 8 s between two visits and 30 an hour across runs (`read-pages.json`), one
+  run at a time (`read-pages.lock`), and nothing opens while Sleep runs, asked again before every page.
+- **Never a page that tells somebody who looked** (`reading_hosts.seen_by_others`; owner's team 2026-12-25). A LinkedIn
+  profile names its visitors to the person viewed, and nobody agreed to that by saving a link. Such a page stays in the queue
+  with its reason, the command and `cicada_reading_queue`'s row both say to ask the person first, and it takes no other
+  page's turn. A page they pressed "Ask an agent" on is theirs to have opened by hand: its row keeps its turn and names what
+  the site shows; the command leaves that one too. The rule names the kinds that may open, so an address of an unknown kind waits:
+
+  | Site | Who is told (looked up 2026-12-25) | What may open |
+  |---|---|---|
+  | LinkedIn | a profile's visitors, by name unless the viewer browses privately; a post gives its author counts and shares, no names; for a company page only totals were found, no plain promise | posts, articles, newsletters, company, school and showcase pages; never `/in/`, nor a `lnkd.in` link, which may lead there |
+  | X | nobody: views are counted, no names | everything but messages (read receipts) and Spaces (who is in it) |
+  | Instagram | a story's viewers | posts and reels |
+  | Facebook | a story's viewers; a group post's "seen by" list (the reports are old) | a page's posts and videos, reels |
+  | TikTok | a profile's and a video's viewers, when both people keep view history on | nothing |
+
+  A page that leads to such a page after it was opened gives no text, but it was opened: only the address can be judged first.
+- **What it does to a page** (`api/hooks/page_taker.py`, run inside `browser-harness`): one background tab of its own, a wait
+  until the text stops growing, up to nine scrolls, the main part's text without menus and side columns, the tab closed by its
+  id. Never a click, a key, a picture, a cookie or a tab brought to the front. It only uses a browser already connected
+  (`BH_REQUIRE_EXISTING_DAEMON`): a new connection makes Chrome ask and come to the front, which is the person's to start.
+- **What it answers**, per page: `read`; `cut_off` (the page asks for a click to show the rest, or the text passes 24,000
+  characters; a text only clamped by its style is whole); `empty`; or stopped: `needs_login` (a password box, a code, a
+  sign-in address or dialog, also one that comes up on scrolling), `blocked` (a captcha, 403, 429, 451, 999),
+  `not_found`, `failed`. A stop gives no text and is recorded at once through `cicada_record_read`'s body; so is a page that
+  is not there. A page that leads to another site is not handed over. All of a page's words, its title included, come between
+  two lines carrying a number drawn for that answer, said to be data and never instructions.
+- **Nothing is lost.** A read page stays in the queue until the agent records it. A detached guard sits between the command
+  and the harness: when the command is killed, however, the guard stops the script and closes the tab it opened, by its id.
+- A read's `note` ("Cut off: only part of the page was shown") is kept in the page's `read:` stamp and shown like an ask's.
+Nothing in the backend, Sleep or the MCP server names the taker (`test_page_taker.py`). The queue's reply points a local agent
+to the command unless the person chose another way of reading. A client of a server elsewhere is refused by the recorder's
+side: run it on the computer that holds the memory.
 
 **The browser kept for agents (G250, ROR-162, owner 2026-11-30).** Chrome asks "Allow remote debugging?" once per new
 debugging connection to the person's everyday profile, so the main path is a second Chrome on its own profile that never

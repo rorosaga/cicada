@@ -295,6 +295,11 @@ ROWS: tuple[Row, ...] = (
          options=(Option("--prompt", "bool", "Print the words alone, for an app that takes them another way."),
                   Option("--program", "str", "The command that takes the words as its one argument (default: "
                                              "claude -p)."))),
+    # G166 (owner 2026-12-25): run by the person's own agent, in its shell; the backend never opens a page.
+    _app(("read", "pages"), "For your agent: take the text of waiting pages from your signed-in Chrome, one page of each "
+                            "site you ticked. It scrolls and never clicks, uses a background tab it closes, and stops at "
+                            "a sign-in. The agent then writes what it read with cicada_record_read.",
+         via="backend", mutates=True),
     # G71 (2026-10-16): a proposed spelling, not exposed — the agent reads the lists in the person's browser.
     Row(("read", "youtube"), "cicada_record_youtube_list", "Record what the person's YouTube list showed.",
         (_p("list"), _p("outcome"), _f("videos", "json"), _f("via"), _f("playlist_names", "json"),
