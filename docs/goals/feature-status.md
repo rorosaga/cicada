@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G166](memory-evolution.md#g166) | One command takes the text of waiting pages from the person's own signed-in Chrome (`cicada read pages`, run by their own agent): ticked sites only, it scrolls and never clicks, a sign-in or a refusal stops that site, its background tab is closed even when the command is killed; 2 to 4 s a page on made-up pages | merged | #1659 | 2026-12-25 |
 | [G237](memory-evolution.md#g237) | Sleep reads each open question once per run, over everything the run said about it, and only over words that could settle it; none is left out by a cap any more, and a run that stops owes the rest to the next. On a real night 15 questions read for 165 reads before | merged | #1656 | 2026-12-25 |
 | [G113](memory-evolution.md#g113) | A passing mention no longer answers a question: "who is X" closes only on words that say who X is and add to what was held, a picked option is read twice too, and a bare "off" counts only beside the thing it is said of. Of a night's 76 lines offered as answers, none that was wrong got through; made-up questions of every kind: no wrong close | merged | #1655 | 2026-12-25 |
 | [G185](memory-evolution.md#g185) | The first-frame tests of the Inbox list, the "All N" sheet and the wiki page compare with a plain list timed in the same test, so a slow machine can't turn them red; every row built again still does | merged | #1645 | 2026-12-24 |
