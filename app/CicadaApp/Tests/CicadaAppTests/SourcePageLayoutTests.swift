@@ -59,6 +59,23 @@ final class SourcePageLayoutTests: XCTestCase {
         XCTAssertNil(SourceCatalogDetail.connectorChannel(in: [try channel(#"["sync"]"#, connected: true)]))
     }
 
+    /// Ruling 128 — Cicada ended Reddit's old own-app connection and this build has no other sign-in: the page still says
+    /// why, though the source has no connect step left. A connector with an action keeps its own handling.
+    func testAConnectionCicadaEndedSaysWhyWithoutAConnectStep() throws {
+        func channel(_ actions: String, connected: Bool, error: String?) throws -> SourceChannel {
+            let line = error.map { ", \"lastError\": \"\($0)\"" } ?? ""
+            return try JSONDecoder().decode(SourceChannel.self, from: Data("""
+                {"id": "reddit", "label": "Reddit", "connected": \(connected), "count": 7, "actions": \(actions)\(line)}
+                """.utf8))
+        }
+        let ended = try channel("[]", connected: false, error: "It ended.")
+        XCTAssertNil(SourceCatalogDetail.connectorChannel(in: [ended]))
+        XCTAssertEqual(SourceCatalogDetail.endedLine(in: [ended]), "It ended.")
+        XCTAssertNil(SourceCatalogDetail.endedLine(in: [try channel("[]", connected: false, error: nil)]))
+        XCTAssertNil(SourceCatalogDetail.endedLine(in: [try channel(#"["connect"]"#, connected: false, error: "Old")]))
+        XCTAssertNil(SourceCatalogDetail.endedLine(in: [try channel(#"["sync"]"#, connected: true, error: "Failed")]))
+    }
+
     /// Blocker 3 — "Unmute all" for the sites the ask-why question was muted on: on a browser page, only while
     /// something is muted.
     func testUnmuteAllShowsOnlyWhileASiteIsMuted() {

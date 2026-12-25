@@ -1,20 +1,20 @@
 """Reddit — what the person saved, upvoted and joined, through Reddit's own API (G69, G232).
 
-**Two ways to connect, one sync.**
+**One way to connect: Connect Reddit** (G232, owner 2026-11-04: "is there no way to do similar to GitHub"): Cicada's
+own *installed app*, Reddit's app type for software on the person's own device. Reddit: an installed app "cannot keep
+a secret, and therefore, does not receive one", so the code is exchanged with the client id and an empty password, and
+nothing secret ships in the build. The person presses Connect, approves on reddit.com in their own browser, and Reddit
+sends them back to this backend's one callback (``/sources/connectors/reddit/callback``, nonce-gated like every OAuth
+connector's). ``duration=permanent`` gives a refresh token; the hour-long access token is renewed with the client id
+alone. Scopes ``identity history mysubreddits`` are read-only: who the account is, what it saved and upvoted, which
+communities it joined. Disconnect revokes the refresh token at Reddit (``/api/v1/revoke_token``, the client id alone)
+and forgets everything here. Until the app is registered (:data:`CLIENT_ID` is blank: Reddit's Responsible Builder
+Policy, 2025-11-11, ended self-service API keys, so registering is a request Reddit approves), Connect is not offered
+and the other ways in are: the person's own browser, and Reddit's data file.
 
-* **Connect Reddit** (G232, owner 2026-11-04: "is there no way to do similar to GitHub"): Cicada's own *installed app*
-  — Reddit's app type for software on the person's own device. Reddit: an installed app "cannot keep a secret, and
-  therefore, does not receive one", so the code is exchanged with the client id and an empty password, and nothing
-  secret ships in the build. The person presses Connect, approves on reddit.com in their own browser, and Reddit sends
-  them back to this backend's one callback (``/sources/connectors/reddit/callback``, nonce-gated like every OAuth
-  connector's). ``duration=permanent`` gives a refresh token; the hour-long access token is renewed with the client id
-  alone. Scopes ``identity history mysubreddits`` — read-only: who the account is, what it saved and upvoted, which
-  communities it joined. Disconnect revokes the refresh token at Reddit (``/api/v1/revoke_token``, the client id
-  alone) and forgets everything here. Until the app is registered (:data:`CLIENT_ID` is blank — Reddit's Responsible
-  Builder Policy, 2025-11-11, ended self-service API keys, so registering is a request Reddit approves), the panel says
-  so and offers the other ways in.
-* **Your own app** (the older path, kept): a *script* app the person registers for their own account, with its client
-  id and secret and their username and password (a password grant). Shown only behind "Use your own app instead".
+**Never a password (ruling 128, owner 2026-12-25).** An older form took the person's own *script app* with their Reddit
+username and password, because Reddit's script apps sign in with nothing else. It is gone: :func:`retire_form` removes
+what it kept at the first start, and the row says so once (:func:`ended_words`). What it brought in stays.
 
 **What a sync reads** (``GET`` only, ``oauth.reddit.com``): ``/user/<name>/saved`` (newest first, stopping at the
 last one seen), ``/user/<name>/upvoted`` (the same), and ``/subreddits/mine/subscriber`` (read whole, it is short).
@@ -35,6 +35,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -46,22 +47,15 @@ from api.services.connectors import base
 from api.services.media_ingestor import RawItem
 
 CHANNEL_ID = "reddit"
+#: What a Reddit item is filed under, by this connector and by the data file's reader alike.
+ORIGIN = "reddit-saved"
 LABEL = "Reddit"
-#: The fallback's form (a script app's four fields); Connect Reddit is an OAuth sign-in on top (:func:`app_available`).
+#: As every connector whose sign-in is offered only while :func:`app_available` says so.
 LOGIN_MODE = "credentials"
 CHANNEL_NOUN = "saved item"
 
-CLIENT_ID_ENV = "REDDIT_CLIENT_ID"
-CLIENT_SECRET_ENV = "REDDIT_CLIENT_SECRET"
-USERNAME_ENV = "REDDIT_USERNAME"
-PASSWORD_ENV = "REDDIT_PASSWORD"
-
-FIELDS: tuple[dict, ...] = (
-    {"name": CLIENT_ID_ENV, "label": "Client ID", "secret": False},
-    {"name": CLIENT_SECRET_ENV, "label": "Client secret", "secret": True},
-    {"name": USERNAME_ENV, "label": "Reddit username", "secret": False},
-    {"name": PASSWORD_ENV, "label": "Reddit password", "secret": True},
-)
+#: Nothing is typed here: Connect Reddit is a browser sign-in.
+FIELDS: tuple[dict, ...] = ()
 
 #: Cicada's own installed app on Reddit — public by design (it names the app on Reddit's approval page), never a
 #: secret. Blank until the app is registered and Reddit approves its access (Responsible Builder Policy); a blank id
@@ -85,10 +79,16 @@ HOW_ENV = "CICADA_REDDIT_AUTH"
 HOW_APP = "app"
 #: ``HOW_ENV``'s value once Reddit refused a renewal: the panel says Connect again.
 HOW_RECONNECT = "reconnect"
+#: ``HOW_ENV``'s value once :func:`retire_form` took the old form's password away, with the day after it: a note,
+#: never a connection. It goes when Reddit comes in another way (:func:`came_in`), and after :data:`ENDED_DAYS`.
+HOW_ENDED = "password-removed"
+ENDED_DAYS = 30
+#: The lists the person's own browser reads (``reading_settings.SAVED_LISTS``).
+BROWSER_LISTS = (CHANNEL_ID, "reddit-upvoted")
 _SIGN_IN_NAMES = (TOKEN_ENV, REFRESH_ENV, EXPIRES_ENV, ACCOUNT_ENV, HOW_ENV)
 
-# Every secret this adapter can write: the fallback's four fields and everything the sign-in keeps (Task 15 §4).
-SECRET_NAMES: tuple[str, ...] = (CLIENT_ID_ENV, CLIENT_SECRET_ENV, USERNAME_ENV, PASSWORD_ENV, *_SIGN_IN_NAMES)
+# Every secret this adapter can write: what the sign-in keeps (Task 15 §4).
+SECRET_NAMES: tuple[str, ...] = _SIGN_IN_NAMES
 
 AUTH_URL = "https://www.reddit.com/api/v1/authorize"
 TOKEN_URL = "https://www.reddit.com/api/v1/access_token"
@@ -110,10 +110,16 @@ UPVOTED_FOLDER = "Upvoted"
 COMMUNITIES_FOLDER = "Joined communities"
 
 READS = "Read-only: what you saved and upvoted on Reddit, and the communities you joined."
-NOT_SET_UP = ("Connecting with Reddit isn't set up in this build yet. Read your saved posts through your browser, "
-              "import your Reddit data, or use your own Reddit app.")
+NOT_SET_UP = ("Connecting with Reddit isn't set up in this build yet. Read your saved posts through your browser "
+              "or import your Reddit data.")
 WRONG_ADDRESS = ("Connect Reddit works when Cicada runs at its usual address (127.0.0.1:8000). Read your saved posts "
                  "through your browser or import your Reddit data instead.")
+#: The answer to an old client that still sends the form (it names no value, and nothing of it is kept or logged).
+REFUSED_WORDS = ("Cicada no longer takes a Reddit password, and nothing you sent was kept. Read your saved posts through "
+                 "your browser or import your Reddit data instead.")
+#: The row's one sentence for someone whose connection ended with the form, by the way that works in this build.
+ENDED_WORDS = "Cicada no longer keeps a Reddit password: read your saved posts through your browser instead."
+ENDED_CONNECT_WORDS = "Cicada no longer keeps a Reddit password: connect Reddit again with its own sign-in."
 RECONNECT_WORDS = "Reddit signed Cicada out. Connect Reddit again to keep your saved posts in sync."
 
 #: Reddit's own shape for an account name: all a listing URL may carry.
@@ -139,15 +145,13 @@ def redirect_uri() -> str:
 
 
 def how() -> str | None:
-    """``app`` (Connect Reddit), ``own-app`` (the person's script app), ``reconnect`` (the sign-in lapsed) or None."""
+    """``app`` (Connect Reddit), ``reconnect`` (the sign-in lapsed) or None."""
     values = secrets.load_secrets()
     signed = (values.get(HOW_ENV) or "").strip()
     if signed == HOW_RECONNECT:
         return HOW_RECONNECT
     if signed == HOW_APP and (values.get(REFRESH_ENV) or "").strip():
         return HOW_APP
-    if all((values.get(f["name"]) or "").strip() for f in FIELDS):
-        return "own-app"
     return None
 
 
@@ -160,12 +164,12 @@ def needs_reconnect() -> bool:
 
 
 def is_connected() -> bool:
-    return how() in (HOW_APP, "own-app")
+    return how() == HOW_APP
 
 
 def credential_fields() -> list[dict]:
-    """The setup panel's field list — presence only, NEVER a value."""
-    return [{**f, "present": secrets.has_secret(f["name"])} for f in FIELDS]
+    """None: nothing is typed."""
+    return []
 
 
 def forget() -> None:
@@ -173,10 +177,50 @@ def forget() -> None:
     base.forget(SECRET_NAMES)
 
 
-def on_token_saved() -> None:
-    """The person saved their own app's fields: they replace a sign-in made before (one way connected at a time)."""
-    for name in _SIGN_IN_NAMES:
-        secrets.remove_secret(name)
+def retire_form() -> None:
+    """At the backend's start, and when sealed keys open later: the password, username, app id and app secret the old
+    form kept are removed by name (``secrets.retire``), wherever the keys are kept. When they were the connection, a
+    note stays for the row. Never raises into a start; a store that refuses the write is tried at the next one."""
+    def leave(gone: frozenset[str]) -> dict[str, str]:
+        return {HOW_ENV: f"{HOW_ENDED} {date.today().isoformat()}"} if gone == frozenset(secrets.RETIRED) else {}   # a sign-in's own note outranks it
+
+    try:
+        gone = secrets.retire(leave)
+    except Exception as exc:  # noqa: BLE001 — the class only
+        logger.warning(f"reddit: what the old form kept could not be removed yet ({type(exc).__name__})")
+        return
+    if gone:
+        logger.info(f"reddit: removed what the old form kept ({', '.join(sorted(gone))})")
+
+
+def ended_words() -> str | None:
+    """The sentence for a connection that ended with the form: until Reddit comes in another way, and for
+    :data:`ENDED_DAYS` at most, so it never stands for good."""
+    note, _, day = (secrets.load_secrets().get(HOW_ENV) or "").strip().partition(" ")
+    if note != HOW_ENDED:
+        return None
+    try:
+        if (date.today() - date.fromisoformat(day)).days >= ENDED_DAYS:
+            return None
+    except ValueError:
+        return None
+    from api.services import reading_settings
+
+    if any(reading_settings.saved_list_allowed(key) for key in BROWSER_LISTS):   # on already when the form went
+        return None
+    return ENDED_CONNECT_WORDS if app_available() else ENDED_WORDS
+
+
+def came_in(memory_path: Path) -> None:
+    """Reddit comes in another way now (a browser list turned on, a data file imported): the note has done its work and
+    goes for good, so turning the list off later does not bring it back. Never raises into that act."""
+    if not (secrets.load_secrets().get(HOW_ENV) or "").startswith(HOW_ENDED):
+        return
+    try:
+        secrets.remove_secret(HOW_ENV)
+        sync_state.record_credentials_changed(memory_path, CHANNEL_ID)      # an open page reads the row again
+    except Exception as exc:  # noqa: BLE001 — the class only
+        logger.warning(f"reddit: the note about the old form could not be removed ({type(exc).__name__})")
 
 
 async def revoke(*, http_fn: base.HttpFn | None = None) -> None:
@@ -240,9 +284,6 @@ async def exchange_code(code: str, *, state: str = "", http_fn: base.HttpFn | No
                                          "redirect_uri": redirect_uri()})
     if not isinstance((payload or {}).get("refresh_token"), str) or not payload["refresh_token"].strip():
         raise base.ConnectorError("Reddit gave no lasting sign-in; try Connect Reddit again")
-    # A sign-in replaces the person's own app: one way connected at a time.
-    for f in FIELDS:
-        secrets.remove_secret(f["name"])
     token = _save_grant(payload)
     try:
         await _account_name(token, fn)
@@ -294,39 +335,17 @@ async def _app_token(fn: base.HttpFn) -> str:
 
 
 async def fetch_token(*, http_fn: base.HttpFn | None = None) -> str:
-    """The access token for this sync: Cicada's app's (renewed when due) or, for the person's own script app, a
-    password grant.
+    """The access token for this sync, renewed when due.
 
     Raises ``ConnectorError`` with no response body attached — a token error
     can echo back credential context and must never reach a log or the app.
     """
-    fn = http_fn or base.default_http
-    if is_app_token():
-        return await _app_token(fn)
-    values = secrets.load_secrets()
-    payload = await base.call_http(
-        fn, "POST", TOKEN_URL,
-        headers={"User-Agent": USER_AGENT},
-        auth=((values.get(CLIENT_ID_ENV) or "").strip(),
-              (values.get(CLIENT_SECRET_ENV) or "").strip()),
-        data={
-            "grant_type": "password",
-            "username": (values.get(USERNAME_ENV) or "").strip(),
-            "password": (values.get(PASSWORD_ENV) or "").strip(),
-        },
-    )
-    token = (payload or {}).get("access_token")
-    if not isinstance(token, str) or not token.strip():
-        raise base.ConnectorError("Reddit returned no access token")
-    return token.strip()
+    return await _app_token(http_fn or base.default_http)
 
 
 async def account_name(token: str, *, http_fn: base.HttpFn | None = None) -> str:
-    """Whose listings to read: the signed-in account (kept from ``/api/v1/me``) or the fallback's username field."""
-    values = secrets.load_secrets()
-    if not is_app_token():
-        return (values.get(USERNAME_ENV) or "").strip()
-    name = (values.get(ACCOUNT_ENV) or "").strip()
+    """Whose listings to read: the signed-in account (kept from ``/api/v1/me``)."""
+    name = (secrets.load_secrets().get(ACCOUNT_ENV) or "").strip()
     return name if _NAME_RE.fullmatch(name) else await _account_name(token, http_fn or base.default_http)
 
 
@@ -427,7 +446,7 @@ def children_to_items(children: list) -> list[RawItem]:
             url=url,
             title=(str(data.get("title") or data.get("link_title") or "").strip() or None),
             folder=f"r/{subreddit}" if subreddit else "Reddit saved",
-            origin="reddit-saved",
+            origin=ORIGIN,
             # Reddit's own data export lists a save by its permalink only; kept
             # as an alias so the export and this connector are one page.
             aliases=[permalink] if permalink.startswith(("http://", "https://")) and permalink != url else [],
@@ -453,7 +472,7 @@ def communities_to_items(children: list) -> list[RawItem]:
         if not _COMMUNITY_RE.fullmatch(name) or name.lower().startswith("u_"):
             continue
         items.append(RawItem(url=f"{BASE_URL}/r/{name}/", title=f"r/{name}", folder=COMMUNITIES_FOLDER,
-                             origin="reddit-saved", defer_enrich=True))
+                             origin=ORIGIN, defer_enrich=True))
     return items
 
 

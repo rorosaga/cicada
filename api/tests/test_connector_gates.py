@@ -15,14 +15,13 @@ from api.services.connectors import pinterest, reddit, x
 
 _NAMES = {
     pinterest: (pinterest.APP_ID_ENV, pinterest.APP_SECRET_ENV, pinterest.TOKEN_ENV),
-    reddit: (reddit.CLIENT_ID_ENV, reddit.CLIENT_SECRET_ENV, reddit.USERNAME_ENV, reddit.PASSWORD_ENV),
+    reddit: reddit.SECRET_NAMES,
     x: (x.CLIENT_ID_ENV, x.TOKEN_ENV, x.REFRESH_TOKEN_ENV, x.USER_ID_ENV),
 }
-#: What "connected" takes: a token for the two OAuth connectors, every field for Reddit.
+#: What "connected" takes: a token, and for Reddit the lasting sign-in Connect Reddit keeps.
 _CONNECT = {
     pinterest: {pinterest.TOKEN_ENV: "tok-abc"},
-    reddit: {reddit.CLIENT_ID_ENV: "client-id-placeholder", reddit.CLIENT_SECRET_ENV: "client-secret-placeholder",
-             reddit.USERNAME_ENV: "example_user", reddit.PASSWORD_ENV: "password-placeholder"},
+    reddit: {reddit.HOW_ENV: reddit.HOW_APP, reddit.REFRESH_ENV: "refresh-placeholder"},
     x: {x.TOKEN_ENV: "tok-abc"},
 }
 CONNECTORS = pytest.mark.parametrize("adapter", list(_NAMES), ids=lambda a: a.CHANNEL_ID)

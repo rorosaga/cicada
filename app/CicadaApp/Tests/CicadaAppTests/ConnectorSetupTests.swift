@@ -191,27 +191,6 @@ final class ConnectorSetupTests: XCTestCase {
 
     // MARK: - Transport
 
-    /// Parses a request body the same way `EntitySourceTests` does
-    /// (`EntitySourceTests.swift:129-143`, the cited `MockURLProtocol`
-    /// precedent) — under the mock, a JSON body sometimes arrives via
-    /// `httpBodyStream` rather than `httpBody`.
-    private static func jsonBody(_ request: URLRequest) -> [String: Any]? {
-        let data = request.httpBodyStream.map { stream -> Data in
-            stream.open()
-            defer { stream.close() }
-            var data = Data()
-            let bufferSize = 1024
-            var buffer = [UInt8](repeating: 0, count: bufferSize)
-            while stream.hasBytesAvailable {
-                let read = stream.read(&buffer, maxLength: bufferSize)
-                if read <= 0 { break }
-                data.append(buffer, count: read)
-            }
-            return data
-        } ?? request.httpBody ?? Data()
-        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-    }
-
     func testFetchConnectorsGETsAndDecodesTheEnvelope() async throws {
         MockURLProtocol.handler = { request in
             XCTAssertEqual(request.httpMethod, "GET")
@@ -235,29 +214,6 @@ final class ConnectorSetupTests: XCTestCase {
         XCTAssertEqual(connectors.map(\.id), ["pinterest", "reddit"])
         XCTAssertFalse(connectors[0].connected)
         XCTAssertTrue(connectors[1].connected)
-    }
-
-    func testSaveCredentialsPutsTheFieldsAndDecodesTheStatus() async throws {
-        MockURLProtocol.handler = { request in
-            XCTAssertEqual(request.httpMethod, "PUT")
-            XCTAssertEqual(request.url?.path, "/sources/connectors/reddit/credentials")
-            let payload = Self.jsonBody(request)
-            XCTAssertEqual(payload?["fields"] as? [String: String],
-                           ["REDDIT_CLIENT_ID": "client-id-placeholder"])
-            let body = """
-            {"id": "reddit", "label": "Reddit", "connected": true, "fields": [],
-             "lastSync": null, "lastError": null, "detail": null,
-             "loginMode": "credentials"}
-            """.data(using: .utf8)!
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200,
-                                           httpVersion: nil, headerFields: nil)!
-            return (response, body)
-        }
-
-        let api = APIClient(session: MockURLProtocol.makeSession())
-        let status = try await api.saveConnectorCredentials(
-            "reddit", fields: ["REDDIT_CLIENT_ID": "client-id-placeholder"])
-        XCTAssertTrue(status.connected)
     }
 
     /// `forgetConnector` is the one method that had to diverge from the

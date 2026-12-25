@@ -2833,7 +2833,7 @@ standard page's **content** slot with one call, `ThisMacSourceContent(entry:chan
   `connect` → `POST /sources/connectors/<id>/authorize` and open the URL; `reconnect`; `connected` → none; null when no
   official connection is offered), one short `line` (`lineIsAttention`), `ways` (`browser` → `SourceWayIn.browser`, its
   switch `PUT /reading/settings` `savedLists`; `file` → `SourceWayIn.importFile`, `how` its hover and `requestUrl`
-  where to ask), `ownApp` (the person's own app may connect, behind "Use your own app", never the primary) and
+  where to ask), `ownApp` (always false: no app asks for an app's keys, and Reddit's form is gone, ruling 128) and
   `notOffered` (each missing way with its reason in words, for hover). The app side lands on #593's layout in a
   follow-up PR.
   **G230 (2026-11-03; ruling 53):** *Accounts* gains **GitHub** (id `github`, the bundled `github` mark; origins

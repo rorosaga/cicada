@@ -222,7 +222,7 @@ def test_connector_channel_is_disconnected_without_credentials(tmp_path):
     assert channels["pinterest"]["detail"] is None
     assert channels["pinterest"]["label"] == "Pinterest"
     assert channels["reddit"]["connected"] is False
-    assert channels["reddit"]["actions"] == ["connect"]
+    assert channels["reddit"]["actions"] == [], "this build has no Reddit sign-in to offer (ruling 128: no form either)"
     assert channels["reddit"]["detail"] is None
     assert channels["reddit"]["label"] == "Reddit"
 
@@ -340,7 +340,7 @@ def test_channels_etag_recipe_is_unchanged_by_the_two_new_fields(client):
     recipe must NOT move and no `VersionVector.mapping` change is owed. Pinned
     behaviourally, the way test_source_overview.py:305 pins the overview's —
     note this one has no `overview|` prefix."""
-    from api.routers.sources import ADAPTERS
+    from api.routers.sources import ADAPTERS, _connector_tag
     from api.services import channel_registry, sync_service
 
     c, path = client
@@ -349,7 +349,7 @@ def test_channels_etag_recipe_is_unchanged_by_the_two_new_fields(client):
     assert "countNoun" in r.json()["channels"][0]
     from api.services import feed_registry
 
-    tag = ",".join(f"{k}:{a.is_connected()}" for k, a in sorted(ADAPTERS.items()))
+    tag = _connector_tag({k: a.is_connected() for k, a in ADAPTERS.items()})
     expected = sync_service.etag_for(
         path, "sources", "episodes", "entities",
         extra=(f"{channel_registry.CHANNELS_SHAPE}|telegram:False|connectors:{tag}"

@@ -522,7 +522,7 @@ work, update both.
   **Ruling 47 tier 2 (2026-10-28):** an official API or sanctioned connector the person connected, for ingestion, is not
   scraping; an unofficial client that breaks a service's terms or risks a ban never is (WhatsApp stays local, `network.md`).
 - **Credentials** — **no site passwords (ruling 128, 2026-12-25): Cicada never asks for, keeps or fills in a password for a site**; a site is
-  reached by its own sign-in page in the person's browser, a scoped token or a file they made (two older sign-ins are open, under the ruling). The rest live in `~/.cicada/secrets.env` (0600), its sealed form, or the keychain where the app holds them (a
+  reached by its own sign-in page in the person's browser, a scoped token or a file they made (Telegram's two-step password, typed once while linking and never kept, is the one exception; `test_no_site_passwords.py`). The rest live in `~/.cicada/secrets.env` (0600), its sealed form, or the keychain where the app holds them (a
   connection's session too, ruling 47) — never in a bank, a log or the repo. **Sealed (G281, ruling 111d):** where the
   person turned it on in Settings → Privacy, the same lines are in `secrets.age` for a key this Mac's Secure Enclave
   holds, and `connections/secrets.py` stays the only door to them; it is never on by itself. Keys that can't be opened

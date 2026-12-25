@@ -64,6 +64,9 @@ function row(c, redraw) {
       form.querySelector("input").focus();
     });
     actions.append(open);
+  } else if (c.loginMode === "credentials") {
+    // No sign-in in this build and nothing to type (Reddit, ruling 128): its other ways in are the Mac app's.
+    actions.append(h("span", { class: "row-meta" }, "Set up from the Mac app"));
   } else {
     const connect = h("button", { class: "button primary", type: "button" }, "Connect");
     connect.addEventListener("click", () => {

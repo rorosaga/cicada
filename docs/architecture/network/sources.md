@@ -125,7 +125,7 @@ reason in words.
 | Source | Official API for a desktop app with no secret or server | Read-only scopes | One app for every install | Data download | Browser (G206) | Offered |
 |---|---|---|---|---|---|---|
 | Spotify | Web API, Authorization Code with PKCE (no secret) — but ruled out by its terms (row above) | `user-read-recently-played` (last 50 plays only), `user-library-read`, `playlist-read-private` | no: Development Mode since 2026-02-11 is 5 users and the owner on Premium; extended quota is for organisations (2025-05-15) | Account data / Extended streaming history (JSON, emailed, up to 30 days) | ruled out (User Guidelines: no automated access, no AI ingestion) | **file** (plays, library and — G232 — playlists) |
-| Reddit | yes: an *installed app* "cannot keep a secret, and therefore, does not receive one" (Reddit's OAuth2 wiki) — code flow, Basic auth with the client id and an empty password, `duration=permanent` for a refresh token; no PKCE | `identity history mysubreddits` (saved and upvoted are `history`) | yes, but new access needs Reddit's approval since the Responsible Builder Policy (2025-11-11 ended self-service keys); free tier 100 queries a minute per client id | Settings → Request your data (CSV in a zip): `saved_posts.csv`, `saved_comments.csv`, `post_votes.csv`, `subscribed_subreddits.csv` | Saved | **account** once the client id ships (Connect Reddit), the person's own script app behind "Use your own app"; **browser**; **file** |
+| Reddit | yes: an *installed app* "cannot keep a secret, and therefore, does not receive one" (Reddit's OAuth2 wiki) — code flow, Basic auth with the client id and an empty password, `duration=permanent` for a refresh token; no PKCE | `identity history mysubreddits` (saved and upvoted are `history`) | yes, but new access needs Reddit's approval since the Responsible Builder Policy (2025-11-11 ended self-service keys); free tier 100 queries a minute per client id | Settings → Request your data (CSV in a zip): `saved_posts.csv`, `saved_comments.csv`, `post_votes.csv`, `subscribed_subreddits.csv` | Saved | **account** once the client id ships (Connect Reddit); **browser**; **file**. Never the person's own script app: it signs in with their password (ruling 128) |
 | Pinterest | no: the token exchange is HTTP Basic with the client id and secret, no PKCE (developers.pinterest.com, "Set up authentication") | `boards:read`, `pins:read` (`*_read_secret` for secret boards) | no: an app registered on or after 2026-09-14 gets `PINNER_DATA_ACCESS_DENIED` reading boards and pins of anyone but the Business account that authorised it, without approval through an account manager | Settings → Privacy and data → Request your data (a link by email within 48 h, via SendSafely); its layout is not documented | Saved Pins | the person's own (older) app only, behind "Use your own app"; **browser**; no file reader until a real download's member names have been seen |
 | TikTok | no: Login Kit for desktop requires PKCE but its token requests carry the client secret, "from your server" | `user.info.*`, `video.list` (own public videos) — no likes, favourites or history; the Data Portability API (`portability.*`) is EEA/UK users only, after a security review | — | Settings and privacy → Account → Download your data (JSON or TXT) | Favorites | **browser**; **file** (likes and favourites; history only on request) |
 | Instagram | no: Basic Display was retired on 2024-12-04; the Instagram API serves Business and Creator accounts only and returns no saved or liked posts | — | — | Accounts Center → Export your information (JSON) | Saved (G206) | **browser**; **file** |
@@ -149,10 +149,22 @@ account's name, and keeps the access token, refresh token, expiry, name and `HOW
 `CONNECTOR_SECRET_ENV`). The hour-long token is renewed the same way two minutes before it lapses; a refused renewal
 marks the connection *Reconnect* in words. A sync reads `GET /user/<name>/saved`, `/user/<name>/upvoted` (each newest
 first to its cursor, ≤ 10 pages of 100) and `/subreddits/mine/subscriber` on `oauth.reddit.com` only. **Disconnect** is
-one click: `POST /api/v1/revoke_token` (the refresh token, Basic `client_id:`), then everything is forgotten. Signing in
-removes the person's own script-app fields and saving those fields removes the sign-in — one way connected at a time.
+one click: `POST /api/v1/revoke_token` (the refresh token, Basic `client_id:`), then everything is forgotten.
 `reddit.CLIENT_ID` is blank until the app is registered; until then Connect is not offered and the source page leads
 with the browser.
+
+**No Reddit password (ruling 128, 2026-12-25).** Until then the backend also took the person's own *script app*: its id
+and secret, their username and their password, kept in the key store (the Mac app stopped showing the form with
+ROR-113; the browser page still drew it). No route, page or command takes them now: an old client that sends them gets
+a 422 in words, and nothing of it is kept or logged. At the first start `reddit.retire_form` removes the four names
+(`secrets.RETIRED`) from wherever the keys are kept (`secrets.env`, its sealed form, Windows' Credential Manager, a
+temporary copy a killed write left), by name: no value is printed, logged, compared or returned. Sealed keys that can't
+be opened yet lose them as soon as they open, and until then nothing can read them. The log says which names went. If
+they were the connection, the Reddit row says so in one sentence with the way that works (`reddit.ended_words`). It goes for
+good when Saved or Upvoted is turned on, Reddit's data file is imported or Connect Reddit is used (`reddit.came_in`),
+and after 30 days in any case; what came in stays. **Copies made outside Cicada** (Time
+Machine, a folder copied by hand) may still hold an old `secrets.env`; Cicada's own backup never does: it keeps the
+memories' git history, and keys are in no memory (`home_areas.KEYS`). Changing the Reddit password ends every copy.
 
 **Registering Cicada's Reddit app (the owner, once).** (1) Request API access under Reddit's Responsible Builder
 Policy (its help-centre article, support.reddithelp.com "Responsible Builder Policy", links the developer request

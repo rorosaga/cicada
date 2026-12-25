@@ -95,7 +95,7 @@ def test_every_adapter_exposes_the_full_contract_surface(channel_id):
     assert adapter.LOGIN_MODE in ("oauth", "credentials")
     assert isinstance(adapter.CHANNEL_NOUN, str) and adapter.CHANNEL_NOUN
     # A sign-in-only adapter (Linear, ROR-115) has no field at all: nothing is ever pasted.
-    assert isinstance(adapter.FIELDS, tuple) and (adapter.FIELDS or adapter.app_available())
+    assert isinstance(adapter.FIELDS, tuple) and (adapter.FIELDS or hasattr(adapter, "app_available"))
     assert isinstance(adapter.SECRET_NAMES, tuple) and adapter.SECRET_NAMES
     # Every FIELDS name must be covered by SECRET_NAMES — the whole point of
     # declaring SECRET_NAMES separately is that it's a superset (FIELDS plus

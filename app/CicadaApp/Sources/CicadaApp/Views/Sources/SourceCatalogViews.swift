@@ -636,7 +636,7 @@ struct SourceCatalogDetail: View {
 
     private var showsConnectStep: Bool {
         guard hasBackendStreams else { return true }
-        if Self.connectorChannel(in: mine) != nil { return true }
+        if Self.connectorChannel(in: mine) != nil || Self.endedLine(in: mine) != nil { return true }
         return pageStreams.contains { !$0.stream.isDerived && SourceStreamRow.control($0) == .setup }
     }
 
@@ -725,7 +725,10 @@ struct SourceCatalogDetail: View {
                               needsSignIn: row.status == .needsSignIn, primaryOverride: webStart,
                               hasFreeRoute: hasFreeRoute)
             } else if entry.site != nil || entry.savedListKey != nil {
-                SourceConnectArea(primary: webStart, ways: siteWays(withoutBrowser: webStart != nil))
+                // Its line is why an account connection ended, when Cicada ended it (ruling 128); nil for every other site.
+                SourceConnectArea(primary: webStart, line: Self.endedLine(in: mine),
+                                  lineIsAttention: Self.endedLine(in: mine) != nil,
+                                  ways: siteWays(withoutBrowser: webStart != nil))
             } else if let feed = mine.first, feed.actions.contains("manage"), let tile = entry.tile {
                 // A feed: the Subscribe field and the list are its flow.
                 if feed.count == 0 {
@@ -835,6 +838,12 @@ struct SourceCatalogDetail: View {
     /// connected account's Disconnect and a lapsed one's Reconnect (review of #593).
     nonisolated static func connectorChannel(in channels: [SourceChannel]) -> SourceChannel? {
         channels.first { $0.actions.contains("connect") || $0.actions.contains("disconnect") }
+    }
+
+    /// Why Cicada itself ended an account connection this build can't make again (ruling 128): such a channel is not
+    /// connected and offers no action, so an error on it is that one sentence.
+    nonisolated static func endedLine(in channels: [SourceChannel]) -> String? {
+        channels.first { !$0.connected && $0.actions.isEmpty && $0.lastError != nil }?.lastError
     }
 
     /// The This Mac sources' browser (accounts → collections → items), under the one thing each still chooses: a

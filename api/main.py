@@ -289,12 +289,15 @@ async def lifespan(app: FastAPI):
     from api.services.connections import secrets as connection_secrets
 
     connection_secrets.settle()      # G281: a switch a crash cut short, or a secrets.env written beside the sealed file
+    from api.services.connectors import reddit as reddit_connector
+
+    reddit_connector.retire_form()   # ruling 128: a Reddit password an old form kept goes before anything reads the keys
     loaded = connection_secrets.load_secrets()
     if loaded:
         logger.info(f"Loaded {len(loaded)} provider key(s) from {connection_secrets.location()}")
     if connection_secrets.locked():
         logger.warning("The saved keys are sealed and can't be opened yet; trying again in the background")
-        connection_secrets.keep_trying()
+        connection_secrets.keep_trying(then=reddit_connector.retire_form)
 
     from api.services import replica_guard, runtime_layout
 

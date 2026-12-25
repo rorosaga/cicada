@@ -42,6 +42,7 @@ from api.services import (
     list_defaults, logo_service, media_ingestor, mention_asks, reading_asks, reading_hosts, reading_prompt, reading_queue,
     reading_service, reading_settings, saved_lists, sleep_cycle, substack_lists, sync_service, youtube_lists,
 )
+from api.services.connectors import reddit
 
 router = APIRouter()
 
@@ -131,6 +132,8 @@ async def put_reading_settings(update: SettingsUpdate, settings: Settings = Depe
         youtube_lists.resume()
     if update.savedLists and any(update.savedLists.values()):
         saved_lists.resume([k for k, on in update.savedLists.items() if on])
+        if any(update.savedLists.get(key) for key in reddit.BROWSER_LISTS):
+            await asyncio.to_thread(reddit.came_in, memory_path)      # ruling 128: the row's note has done its work
     if update.substackLists and any(update.substackLists.values()):
         substack_lists.resume()
     if update.agentEnabled is False or any(on is False for on in (update.savedLists or {}).values()) \

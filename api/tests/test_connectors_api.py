@@ -27,8 +27,7 @@ from api.tests._modes import has_mode
 
 _ALL_CONNECTOR_ENVS = (
     pinterest.APP_ID_ENV, pinterest.APP_SECRET_ENV, pinterest.TOKEN_ENV,
-    reddit.CLIENT_ID_ENV, reddit.CLIENT_SECRET_ENV,
-    reddit.USERNAME_ENV, reddit.PASSWORD_ENV,
+    *reddit.SECRET_NAMES,
     x.CLIENT_ID_ENV, x.TOKEN_ENV, x.REFRESH_TOKEN_ENV, x.USER_ID_ENV,
 )
 
@@ -72,8 +71,7 @@ def test_list_connectors_reports_fields_without_values(client):
     assert all("value" not in f for f in pin["fields"])
     red = body["connectors"][1]
     assert red["loginMode"] == "credentials"
-    assert [f["name"] for f in red["fields"]] == [
-        reddit.CLIENT_ID_ENV, reddit.CLIENT_SECRET_ENV, reddit.USERNAME_ENV, reddit.PASSWORD_ENV]
+    assert red["fields"] == [] and red["appSignIn"] is False   # nothing is typed (ruling 128)
     ex = body["connectors"][2]
     assert ex["label"] == "X (Twitter)"
     assert ex["loginMode"] == "oauth"
@@ -95,26 +93,6 @@ def test_saving_credentials_marks_fields_present_but_never_echoes_them(client):
     assert body["connected"] is False  # app id/secret alone != a token
     assert all(f["present"] for f in body["fields"])
     assert "client-secret-placeholder" not in resp.text
-
-
-def test_saving_all_reddit_fields_marks_it_connected(client):
-    """Reddit has no OAuth token step — filling every declared field IS being
-    connected, unlike Pinterest where app id/secret alone is not enough."""
-    c, _ = client
-    resp = c.put(
-        "/sources/connectors/reddit/credentials",
-        json={"fields": {
-            reddit.CLIENT_ID_ENV: "client-id-placeholder",
-            reddit.CLIENT_SECRET_ENV: "client-secret-placeholder",
-            reddit.USERNAME_ENV: "example_user",
-            reddit.PASSWORD_ENV: "password-placeholder",
-        }},
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body["connected"] is True
-    assert all(f["present"] for f in body["fields"])
-    assert "password-placeholder" not in resp.text
 
 
 def test_credentials_land_in_secrets_env_with_0600(client):
@@ -391,7 +369,6 @@ def test_sync_now_runs_the_adapter_and_reports_counts(client, monkeypatch, adapt
 
 @pytest.mark.parametrize("connector, fields", [
     ("pinterest", {pinterest.APP_ID_ENV: "client-id-placeholder"}),
-    ("reddit", {reddit.CLIENT_ID_ENV: "client-id-placeholder", reddit.USERNAME_ENV: "example_user"}),
     ("x", {x.CLIENT_ID_ENV: "client-id-placeholder"}),
 ])
 def test_disconnect_removes_every_credential(client, connector, fields):

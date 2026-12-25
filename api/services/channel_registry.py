@@ -50,7 +50,7 @@ from api.services import (
     watch_history,
     wispr_flow,
 )
-from api.services.connectors import ADAPTERS
+from api.services.connectors import ADAPTERS, base as connector_base
 
 # Canonical order; the app sorts the *connected* rows by last_sync itself.
 # The direct-API connector ids splice in from the shared registry (Task 15
@@ -89,7 +89,8 @@ CHANNEL_IDS = _NON_CONNECTOR_HEAD + tuple(ADAPTERS.keys()) + _NON_CONNECTOR_TAIL
 #: "g89-publications" (2026-11-05): the followed Substack publications count on `substack-feeds`, out of `rss`.
 #: "mail" (2026-12-01): the always-listed Apple Mail row (G155).
 #: "sources-truth" (2026-11-06): `files` counts the links the person saved, not every indexed item.
-CHANNELS_SHAPE = "sources-truth-files-mail"
+#: "no-site-passwords" (2026-12-25, ruling 128): a connector with no way to connect in this build offers no `connect`.
+CHANNELS_SHAPE = "no-site-passwords"
 
 
 # R-S5 — there is deliberately no `_plural` here any more. It baked
@@ -201,9 +202,12 @@ def _sync_channel(
 
 def _connector_channel(
     channel_id: str, label: str, state: dict, noun: str, *, connected: bool,
-    price_note: str | None = None,
+    price_note: str | None = None, can_connect: bool = True, ended: str | None = None,
 ) -> dict:
     """A direct-API connector row (G71 §2).
+
+    ``can_connect``: this build has a way to connect it; without one an unconnected row offers no Connect and has no
+    failure to fix. ``ended`` is why Cicada itself ended the connection (ruling 128), and is then the row's one line.
 
     ``connected`` is credential presence, passed in by the router — it lives in
     ``$CICADA_HOME/secrets.env``, outside the bank, so this module stays pure
@@ -231,12 +235,15 @@ def _connector_channel(
     skip_reason = entry.get("last_skip_reason") or None
     skip_at = entry.get("last_skip") or ""
 
+    if not connected and (ended or not can_connect):
+        error, error_at, skip_reason = ended, "", None
+
     show_error = bool(error) and (not skip_reason or error_at >= skip_at)
 
     count_noun: str | None = None
     count_is_delta = False
     if show_error:
-        detail = f"Last sync failed · {error}"
+        detail = error if error == ended else f"Last sync failed · {error}"
     elif skip_reason:
         detail = f"Last sync skipped · {skip_reason}"
     elif connected and last:
@@ -269,11 +276,11 @@ def _connector_channel(
         "last_error": error,
         # The typed code beside the words (sync_state `last_error_kind`): the app tells a refused account (`sign-in`)
         # from a rate limit, the network or the service's own trouble by this, never by reading the sentence.
-        "last_error_code": (entry.get("last_error_kind") or None) if error else None,
+        "last_error_code": ("other" if error == ended else entry.get("last_error_kind") or None) if error else None,
         "detail": detail,
         "count_noun": count_noun,
         "count_is_delta": count_is_delta,
-        "actions": ["sync", "disconnect"] if connected else ["connect"],
+        "actions": ["sync", "disconnect"] if connected else ["connect"] if can_connect else [],
     }
 
 
@@ -430,6 +437,7 @@ def build_channels(
             cid, adapter.LABEL, state, adapter.CHANNEL_NOUN,
             connected=bool(connected_map.get(cid)),
             price_note=getattr(adapter, "PRICE_NOTE", None),
+            can_connect=connector_base.can_connect(adapter), ended=connector_base.ended_words(adapter),
         )
     rows = [channels[cid] for cid in CHANNEL_IDS]
     # G142 (round 4 D2, C6): Apple Calendar through EventKit — a standing

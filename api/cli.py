@@ -695,6 +695,10 @@ def _import_platform_export(boot: Boot, args) -> Result:
                     listening_days_updated=listened.days_updated)
         history_text += " " + listening_history.summary(listened)
     created, duplicates = asyncio.run(media_ingestor.ingest_chunked(items, bank, from_bookmark_file))
+    from api.services.connectors import reddit
+
+    if any(it.origin == reddit.ORIGIN for it in items):
+        reddit.came_in(bank)      # ruling 128: the row's note has done its work
     data.update(created=created, duplicates=duplicates)
     return Result(text=f"Imported {created} new item(s) from {label}; {duplicates} already in memory.{history_text}",
                   data=data, warnings=warnings)

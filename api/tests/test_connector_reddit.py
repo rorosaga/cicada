@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 
 import pytest
 
@@ -25,26 +26,25 @@ def _isolated_home(tmp_path, monkeypatch):
     """Credentials go to a throwaway $CICADA_HOME — never the real ~/.cicada.
 
     ``secrets.set_secret`` also exports straight into ``os.environ``, which
-    ``monkeypatch`` cannot auto-revert since it never made that write. Pop the
-    four Reddit names on teardown too, or a credential set by one test leaks
-    into every test file collected afterward in the same session (mirrors
-    test_connector_pinterest.py's ``_isolated_home``).
+    ``monkeypatch`` cannot auto-revert since it never made that write, so the
+    names are popped on teardown too.
     """
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
-    for name in (reddit.CLIENT_ID_ENV, reddit.CLIENT_SECRET_ENV,
-                 reddit.USERNAME_ENV, reddit.PASSWORD_ENV):
+    names = (*reddit.SECRET_NAMES, reddit.APP_CLIENT_ID_ENV)
+    for name in names:
         monkeypatch.delenv(name, raising=False)
     yield
-    for name in (reddit.CLIENT_ID_ENV, reddit.CLIENT_SECRET_ENV,
-                 reddit.USERNAME_ENV, reddit.PASSWORD_ENV):
+    for name in names:
         os.environ.pop(name, None)
 
 
 def _credentials():
-    secrets.set_secret(reddit.CLIENT_ID_ENV, "client-id-placeholder")
-    secrets.set_secret(reddit.CLIENT_SECRET_ENV, "client-secret-placeholder")
-    secrets.set_secret(reddit.USERNAME_ENV, "example_user")
-    secrets.set_secret(reddit.PASSWORD_ENV, "password-placeholder")
+    """Signed in with Connect Reddit, the access token still good."""
+    os.environ[reddit.APP_CLIENT_ID_ENV] = "app-client-id-placeholder"
+    for name, value in ((reddit.TOKEN_ENV, "tok-abc"), (reddit.REFRESH_ENV, "refresh-placeholder"),
+                        (reddit.EXPIRES_ENV, str(int(time.time()) + 3600)), (reddit.ACCOUNT_ENV, "example_user"),
+                        (reddit.HOW_ENV, reddit.HOW_APP)):
+        secrets.set_secret(name, value)
 
 
 def _child(name, *, title, url=None, permalink=None, subreddit="example", is_self=False):
@@ -138,13 +138,6 @@ def test_fetch_saved_stops_at_the_previously_seen_id():
     assert newest == "t3_001"
 
 
-def test_fetch_saved_sends_a_user_agent_and_never_the_password():
-    calls: list = []
-    run(reddit.fetch_saved("tok", "example_user", http_fn=_fake_http(recorder=calls)))
-    assert calls, "at least one listing request"
-    assert all("password-placeholder" not in str(c) for c in calls)
-
-
 # --- sync --------------------------------------------------------------------
 
 
@@ -180,15 +173,6 @@ def test_sync_records_a_failure_instead_of_raising(tmp_path, monkeypatch):
     assert result["status"] == "error"
     assert "RuntimeError" not in result["error"] and result["error"].startswith("Reddit")
     assert sync_state.read_sync_state(memory)["reddit"]["last_error_kind"] == "other"
-
-
-def test_credential_fields_never_leak_a_value(tmp_path, monkeypatch):
-    _credentials()
-    fields = reddit.credential_fields()
-    assert all(f["present"] for f in fields)
-    assert all("password-placeholder" not in str(f) for f in fields)
-    assert {f["name"] for f in fields if f["secret"]} == {
-        reddit.CLIENT_SECRET_ENV, reddit.PASSWORD_ENV}
 
 
 # --- CSV backfill / API pull overlap (G71 §2) --------------------------------

@@ -117,7 +117,7 @@ REDDIT_NOT_SET_UP_SHORT = "Connecting a Reddit account isn't set up in this buil
 
 def _account(src: Source) -> dict | None:
     """The official connection's state (``None`` when the source has no connector)."""
-    from api.services.connectors import ADAPTERS
+    from api.services.connectors import ADAPTERS, base
 
     if src.connector is None:
         return None
@@ -126,7 +126,9 @@ def _account(src: Source) -> dict | None:
     app = bool(getattr(adapter, "app_available", lambda: False)())
     return {"connector": src.connector, "connected": connected,
             # ``app``: one click, a browser sign-in with Cicada's own app. ``own-app``: the person's own app's fields.
-            "connect": "app" if app else "own-app",
+            # None: this build has no way to connect it (Reddit without a client id; ruling 128 ended its form).
+            "connect": "app" if app else "own-app" if adapter.FIELDS else None,
+            "ended": base.ended_words(adapter) if not connected else None,
             "how": getattr(adapter, "how", lambda: None)() if connected else None,
             "reconnect": bool(getattr(adapter, "needs_reconnect", lambda: False)()),
             "reads": getattr(adapter, "READS", None)}
@@ -167,8 +169,11 @@ def _primary(src: Source, account: dict | None) -> tuple[dict | None, str, str |
     if account["connected"]:
         return ({"action": "connected", "connector": src.connector}, "connected", account["reads"], False)
     if account["connect"] == "app":
-        return {"action": "connect", "connector": src.connector}, "notConnected", account["reads"], False
-    # Only the person's own app connects: offered behind "Use your own app", never as the page's primary.
+        return ({"action": "connect", "connector": src.connector}, "notConnected", account["ended"] or account["reads"],
+                bool(account["ended"]))
+    if account["ended"]:
+        return None, "notConnected", account["ended"], True
+    # Nothing this build can offer as the page's primary.
     short = REDDIT_NOT_SET_UP_SHORT if src.id == "reddit" else SHORT.get(src.id)
     return None, "notConnected", short, False
 

@@ -102,7 +102,7 @@ from api.services import (
     listening_history,
     write_admission,
 )
-from api.services.connectors import ADAPTERS
+from api.services.connectors import ADAPTERS, base as connector_base, reddit
 from api.services.media_ingestor import MAX_BATCH, RawItem
 from api.routers.capture import refuse_capture_into_demo
 from api.services.sleep_refusal import SleepWriting
@@ -385,6 +385,8 @@ async def upload_sources(
         )
 
     memory_path = settings.memory_path
+    if any(it.origin == reddit.ORIGIN for it in items):
+        await run_in_threadpool(reddit.came_in, memory_path)      # ruling 128: the row's note has done its work
     # History is experience, never a save (G71, 2026-10-16): its days are written first, alone.
     items, history_rows = watch_history.split(items)
     history_note = ""
@@ -1987,6 +1989,16 @@ async def sources_where_to_check(
     return WhereToCheckResponse(items=[WhereToCheckRow(**r) for r in rows[:source_roster.LIMIT]], total=len(rows))
 
 
+def _connector_tag(connected: dict[str, bool]) -> str:
+    """What the connector rows say that no file in the bank does, for an ETag: which are connected, which this build can
+    connect, and which Cicada ended (ruling 128)."""
+    tag = ",".join(f"{k}:{v}" for k, v in sorted(connected.items()))
+    off = [cid for cid, on in sorted(connected.items()) if not on]
+    closed = [cid for cid in off if not connector_base.can_connect(ADAPTERS[cid])]
+    ended = [f"{cid}={words}" for cid in off if (words := connector_base.ended_words(ADAPTERS[cid]))]
+    return tag + (f"|closed:{','.join(closed)}" if closed else "") + (f"|ended:{','.join(ended)}" if ended else "")
+
+
 @router.get("/sources/overview", response_model=SourceOverviewResponse)
 async def sources_overview(
     request: Request,
@@ -2005,7 +2017,7 @@ async def sources_overview(
     """
     memory_path = settings.memory_path
     connectors_connected = {cid: adapter.is_connected() for cid, adapter in ADAPTERS.items()}
-    connector_tag = ",".join(f"{k}:{v}" for k, v in sorted(connectors_connected.items()))
+    connector_tag = _connector_tag(connectors_connected)
     # Sources v4: `photos` too — a Messages face carries its chat photo's hash (`messages_photos`, outside the bank).
     # marks-2: `siteIcons` too — a saved row's faces put sites with a cached own icon first (`VersionVector` maps it to
     # `.sourcesOverview` in the same PR).
@@ -2055,7 +2067,7 @@ async def list_source_channels(
     # below, so without them in the ETag a warm client 304s and keeps showing
     # "not connected" forever. `CHANNELS_SHAPE` covers the other case: the body
     # changing for the same files (a new always-listed row), round 4 final review #3.
-    connector_tag = ",".join(f"{k}:{v}" for k, v in sorted(connectors_connected.items()))
+    connector_tag = _connector_tag(connectors_connected)
     # The feed gate is an env fact too: a feed row is connected only while feeds are fetched (2026-10-23).
     feed_fetch = feed_registry.fetch_allowed()
     with sync_ticker.request_scans(memory_path):   # one listing per directory for ETag and build (2026-10-29)
@@ -2091,7 +2103,7 @@ def _stream_rows(settings: Settings) -> tuple[list[dict], dict[str, bool], bool]
     memory_path = settings.memory_path
     connected = {cid: adapter.is_connected() for cid, adapter in ADAPTERS.items()}
     feed_fetch = feed_registry.fetch_allowed()
-    tag = ",".join(f"{k}:{v}" for k, v in sorted(connected.items()))
+    tag = _connector_tag(connected)
     with sync_ticker.request_scans(memory_path):
         etag = sync_service.etag_for(
             memory_path, "sources", "episodes", "entities",

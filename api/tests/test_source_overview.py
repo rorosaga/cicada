@@ -399,14 +399,14 @@ def test_overview_etag_recipe_is_unchanged_by_the_activity_field(client, bank):
     changed nothing about the recipe's INPUTS, which the recomputation below
     proves by reproducing the same value from the same four arguments.)
     """
-    from api.routers.sources import ADAPTERS
+    from api.routers.sources import ADAPTERS, _connector_tag
     from api.services import sync_service
     r = client.get("/sources/overview")
     assert r.status_code == 200
     assert "activity" in r.json()["sources"][0]
     from api.services import feed_registry
 
-    tag = ",".join(f"{k}:{a.is_connected()}" for k, a in sorted(ADAPTERS.items()))
+    tag = _connector_tag({k: a.is_connected() for k, a in ADAPTERS.items()})
     expected = sync_service.etag_for(
         bank, "sources", "episodes", "entities", "photos", "siteIcons",
         extra=(f"{source_overview.SHAPE}|{episode_ids.zone_tag()}|telegram:False|connectors:{tag}"

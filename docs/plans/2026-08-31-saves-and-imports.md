@@ -2554,6 +2554,9 @@ EOF
 
 ### Task 7: Reddit connector (script app → `/user/{me}/saved`)
 
+> **Withdrawn, 2026-12-25 (ruling 128).** Cicada takes no site's password. The script-app form below is gone, with what
+> it kept; Reddit's ways in are in `docs/architecture/network/sources.md`. Kept as the record of what was built.
+
 **Files:**
 - Create: `api/services/connectors/reddit.py`
 - Test: `api/tests/test_connector_reddit.py` (new)
