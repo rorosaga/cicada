@@ -2558,15 +2558,27 @@ _NOT_ANSWERED = frozenset({"not_answered", "quote_not_found", "no_option", "no_a
                            "answer_not_stated", "same_name", "subject_not_named", "matter_not_said"})
 
 
-#: ``(bank, question) → (its file, {(conversation, line)})``: the lines `run_pass` read and found no answer in, so move 3,
-#: which comes right after it, does not read those alone again. In this process only, like the one above.
-_LINES_READ: dict[tuple[str, str], tuple[bytes, frozenset]] = {}
+#: ``(bank, question) → (its file, the reader, {(conversation, line)})``: the lines `run_pass` read and found no answer
+#: in, so neither move 3 nor the re-read of open questions (`question_revisit`, ruling 82), which come after it, reads
+#: those alone again. In this process only, like the one above.
+_LINES_READ: dict[tuple[str, str], tuple[bytes, str, frozenset]] = {}
 
 
-def _all_read(memory_path: Path, path: Path, found: list) -> bool:
-    question, lines = _LINES_READ.get(_record_key(memory_path, path), (b"", frozenset()))
+def reader_of(settings) -> str:
+    """Which engine and model :func:`default_llm_fn` reads with, so a later step can tell it would ask the same one."""
+    from api.services import engine_select
+
+    label = engine_select.engine_label(settings)
+    small = str(getattr(settings, "litellm_disambiguation_model", "") or "") if label == "litellm" else ""
+    return f"{label}:{small or engine_select.shown_model(settings)}"
+
+
+def _all_read(memory_path: Path, path: Path, found: list, reader: str | None = None) -> bool:
+    """Was every line of ``found`` already read for this question as it stands (and by ``reader``, when given)?"""
+    question, by, lines = _LINES_READ.get(_record_key(memory_path, path), (b"", "", frozenset()))
     try:
-        return bool(lines) and question == path.read_bytes() and all((eid, line) in lines for _tag, eid, line in found)
+        return (bool(lines) and (reader is None or by == reader) and question == path.read_bytes()
+                and all((eid, line) in lines for _tag, eid, line in found))
     except OSError:
         return False
 
@@ -3491,6 +3503,7 @@ async def run_pass(memory_path: Path, settings, batches: list[list[str]], report
     if llm_fn is None:
         return
     asked = await asyncio.to_thread(run_finish.asked, memory_path)
+    reader = reader_of(settings)
 
     def _touched():
         return touched_in_run(memory_path, batches, pending(memory_path))
@@ -3520,9 +3533,10 @@ async def run_pass(memory_path: Path, settings, batches: list[list[str]], report
         if d is None:
             report.count(kind, f"conversation:{why}")
             if why != "read_failed":
-                was, lines = _LINES_READ.get(_record_key(memory_path, path), (b"", frozenset()))
+                was, by, lines = _LINES_READ.get(_record_key(memory_path, path), (b"", "", frozenset()))
                 _LINES_READ[_record_key(memory_path, path)] = (
-                    fingerprint, (lines if was == fingerprint else frozenset()) | {(eid, line) for _t, eid, line in rows})
+                    fingerprint, reader, (lines if (was, by) == (fingerprint, reader) else frozenset())
+                    | {(eid, line) for _t, eid, line in rows})
                 await asyncio.to_thread(run_finish.note_asked, memory_path, path.stem, fingerprint, rows)
             continue
         d.fingerprint = fingerprint
