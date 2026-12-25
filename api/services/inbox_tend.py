@@ -7,8 +7,9 @@ not that big of a deal."
 
 Two moves, one writer.
 
-**1 — Answered in conversation** (:func:`conversation_pass`). For each open question whose subject a batch's
-conversations touched (the ask gate's own relevance rule, ``inbox_ask_gate.relevant``, over the person's turns only),
+**1 — Answered in conversation** (:func:`run_pass`, once per run over all its conversations; :func:`conversation_pass`
+for a cycle that is no run of batches). For each open question whose subject the conversations touched, and only over the
+lines that could settle it (:func:`_may_answer`) (the ask gate's own relevance rule, ``inbox_ask_gate.relevant``, over the person's turns only),
 the engine reads the person's lines about it and says whether their own words already answer it, copying the words.
 The words must be found, exactly (``evidence.verify``: exact → whitespace → case, never fuzzy), in one of the person's
 own turns (``kind: user``) — or nothing is settled. The conversation that raised a question never answers it (its
