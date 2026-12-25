@@ -188,6 +188,27 @@ def test_the_file_holds_the_lines_that_were_read_and_nothing_else(mac, password)
     assert not list((Path(config.get_settings().memory_root).parent / "home" / "exports").glob("*.cicada"))
 
 
+def test_the_file_is_named_after_what_was_asked_for_in_whatever_order_the_picks_come(mac):
+    """The app sends its picks in no order: a project's file was titled after one of its pages, and a second file of the
+    same project didn't carry the same mark."""
+    http = mac[1]
+    looked = _look(http, pages=[PROJECT])
+    picks = _picks(looked)
+    assert set(picks) == {PROJECT, PART}
+    def made(of, names):
+        got = http.post("/banks/work/export/for-someone", json={"to": "Sam", "lines": {n: picks[n] for n in names}, "password": None,
+                                                                 **({"of": of} if of else {})})
+        contents, inside = _inside(got.content)
+        return contents["title"], [p["id"] for p in inside["pages"]], contents["share"]
+    one, two = made([PROJECT], [PART, PROJECT]), made([PROJECT], [PROJECT, PART])
+    assert one == two and one[:2] == ("Alpha Project", [PROJECT, PART])
+    assert made(None, [PART, PROJECT])[:2] == one[:2]                         # nothing said: the project comes first
+    part = made([PROJECT], [PART])
+    assert part[0] == "Gripper" and part[2] == one[2]                         # the project's lines unticked: still its file
+    assert made([PART], [PART])[2] != one[2]
+    assert http.post("/banks/work/export/for-someone", json={"to": "S", "lines": picks, "password": None, "of": "x"}).status_code == 400
+
+
 def test_a_tick_lets_another_persons_line_go_but_never_a_password(mac):
     http = mac[1]
     looked = _look(http, pages=[PROJECT])

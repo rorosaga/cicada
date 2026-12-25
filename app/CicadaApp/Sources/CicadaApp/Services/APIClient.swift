@@ -5129,10 +5129,10 @@ actor APIClient {
     }
 
     /// `POST /banks/{name}/export/for-someone` — those lines and nothing else, to a temporary file the caller moves.
-    func exportForSomeone(name: String, to: String, lines: [String: [String]], password: String?) async throws -> URL {
+    func exportForSomeone(name: String, to: String, of: [String], lines: [String: [String]], password: String?) async throws -> URL {
         var request = makeRequest("/banks/\(encodedBank(name))/export/for-someone", method: "POST", json: true)
         request.httpBody = try JSONSerialization.data(withJSONObject: [
-            "to": to, "lines": lines, "password": password ?? NSNull()] as [String: Any])
+            "to": to, "of": of, "lines": lines, "password": password ?? NSNull()] as [String: Any])
         request.timeoutInterval = 600
         return try await memoryFile(request)
     }

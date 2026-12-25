@@ -40,7 +40,8 @@ struct ShareLook: Decodable, Equatable {
 /// What the sheet asks of the rest of the app, so its states can be tested and drawn without a backend.
 struct ShareCalls {
     var look: ([String]) async throws -> ShareLook
-    var export: (_ to: String, _ lines: [String: [String]], _ password: String?) async throws -> URL
+    /// `of`: the pages the look was asked about, which the file is named after.
+    var export: (_ to: String, _ of: [String], _ lines: [String: [String]], _ password: String?) async throws -> URL
     /// Where to save it, or nil when the person changed their mind.
     var destination: @MainActor (_ name: String) -> URL?
     /// The app lock's question.
@@ -149,7 +150,7 @@ final class ShareModel {
         problem = nil
         phase = .saving
         do {
-            let made = try await calls.export(name, picks, password)
+            let made = try await calls.export(name, asked, picks, password)
             // The save panel already asked "Replace?" for an existing file.
             if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
             try FileManager.default.moveItem(at: made, to: destination)

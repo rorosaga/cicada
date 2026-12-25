@@ -384,8 +384,10 @@ def _given(line: Line, picked: dict[str, str], names: dict[str, str]) -> dict:
 
 @private_store.raw("writes the lines the person ticked, and nothing else, to a file for someone else")
 def make(root: Path, name: str, to: str, picks: dict[str, list[str]], secret: str | None, *,
-         now: datetime | None = None) -> Path:
-    """The file, in ``$CICADA_HOME/exports/`` for the length of the response. ``picks``: page to the ids of its lines."""
+         of: list[str] | None = None, now: datetime | None = None) -> Path:
+    """The file, in ``$CICADA_HOME/exports/`` for the length of the response. ``picks``: page to the ids of its lines, in
+    no order. ``of``: the pages :func:`look` was asked about. The file is named after them and they come first, and a
+    later file of the same ones carries the same ``share``, whatever is ticked in either."""
     from api.services import bank_registry, demo_guard, given_away, owner_identity
     from api.version import __version__
 
@@ -407,6 +409,9 @@ def make(root: Path, name: str, to: str, picks: dict[str, list[str]], secret: st
         if any(i not in lines or lines[i].state == NEVER for i in wanted[page]):
             raise FileRefused(CHANGED, "changed")
         chosen[page] = [line for i, line in lines.items() if i in wanted[page]]
+    first = [p for p in of or () if p in chosen]
+    chosen = {p: chosen[p] for p in (*first, *sorted(chosen.keys() - set(first), key=lambda p: (_type(bank, p) != "project", p)))}
+    same = sorted(set(of)) if of else [next(iter(chosen))]
     picked = {page: names.get(page, page) for page in chosen}
     pages = [{"id": page, "name": picked[page], "type": _type(bank, page),
               "lines": [_given(line, picked, names) for line in lines]} for page, lines in chosen.items()]
@@ -414,7 +419,7 @@ def make(root: Path, name: str, to: str, picks: dict[str, list[str]], secret: st
     contents = {"format": sealed_memory.FORMAT, "for": FOR_SOMEONE, "cicada": __version__,
                 "made": now.isoformat(timespec="seconds"), "title": pages[0]["name"],
                 # The same for every file of these pages, so a newer one can be told from another; it says nothing else.
-                "share": hashlib.sha256(f"{bank_registry.bank_id(root, name)}/{pages[0]['id']}".encode()).hexdigest()[:32],
+                "share": hashlib.sha256(json.dumps([bank_registry.bank_id(root, name), same]).encode()).hexdigest()[:32],
                 "from": {"name": owner_identity.owner_name(bank) or ""},
                 "pages": len(pages), "lines": sum(len(p["lines"]) for p in pages),
                 "parts": {PAGES: {"size": len(body), "sha256": hashlib.sha256(body).hexdigest()}}}

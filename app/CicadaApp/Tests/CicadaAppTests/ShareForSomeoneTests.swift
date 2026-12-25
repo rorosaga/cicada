@@ -21,7 +21,7 @@ final class ShareForSomeoneTests: XCTestCase {
       {"id": "b1", "kind": "fact", "text": "Bob works in the lab", "date": "2026-05-03", "state": "go", "why": null, "quote": null}]}]}
     """#.utf8))
 
-    private func model(export: @escaping (String, [String: [String]], String?) async throws -> URL = { _, _, _ in throw URLError(.unknown) },
+    private func model(export: @escaping (String, [String], [String: [String]], String?) async throws -> URL = { _, _, _, _ in throw URLError(.unknown) },
                        destination: URL? = nil, confirm: Bool = true) -> ShareModel {
         ShareModel(pages: ["alpha-project"], calls: ShareCalls(look: { _ in Self.look }, export: export,
                                                                destination: { _ in destination }, confirm: { confirm }))
@@ -56,14 +56,15 @@ final class ShareForSomeoneTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let made = folder.appendingPathComponent("made"), target = folder.appendingPathComponent("Alpha.cicada")
         try Data("file".utf8).write(to: made)
-        var sent: (String, [String: [String]], String?)?
-        let m = model(export: { sent = ($0, $1, $2); return made }, destination: target)
+        var sent: (String, [String], [String: [String]], String?)?
+        let m = model(export: { sent = ($0, $1, $2, $3); return made }, destination: target)
         await m.read()
         m.to = " Sam "
         await m.export()
         XCTAssertEqual(sent?.0, "Sam")
-        XCTAssertEqual(sent?.1, ["alpha-project": ["a1", "a2"], "gripper-part": ["g1"]])
-        XCTAssertEqual(sent?.2, "maple-orbit-tin-river-lamp")
+        XCTAssertEqual(sent?.1, ["alpha-project"], "what was asked for names the file")
+        XCTAssertEqual(sent?.2, ["alpha-project": ["a1", "a2"], "gripper-part": ["g1"]])
+        XCTAssertEqual(sent?.3, "maple-orbit-tin-river-lamp")
         XCTAssertEqual(m.phase, .saved(target))
         XCTAssertEqual(m.password, "maple-orbit-tin-river-lamp")
         XCTAssertEqual(try Data(contentsOf: target), Data("file".utf8))
@@ -71,18 +72,18 @@ final class ShareForSomeoneTests: XCTestCase {
 
     func testChangingYourMindMakesNoFileAndAFailureSaysWhy() async {
         var asked = 0
-        let kept = model(export: { _, _, _ in asked += 1; throw URLError(.unknown) }, destination: nil)
+        let kept = model(export: { _, _, _, _ in asked += 1; throw URLError(.unknown) }, destination: nil)
         await kept.read()
         kept.to = "Sam"
         await kept.export()
-        let locked = model(export: { _, _, _ in asked += 1; throw URLError(.unknown) },
+        let locked = model(export: { _, _, _, _ in asked += 1; throw URLError(.unknown) },
                            destination: URL(fileURLWithPath: "/tmp/no.cicada"), confirm: false)
         await locked.read()
         locked.to = "Sam"
         await locked.export()
         XCTAssertEqual(asked, 0)
         XCTAssertEqual(locked.phase, .ready)
-        let changed = model(export: { _, _, _ in throw APIError.httpError(409, #"{"detail": "Something in these pages changed since you looked. Look again, then export."}"#) },
+        let changed = model(export: { _, _, _, _ in throw APIError.httpError(409, #"{"detail": "Something in these pages changed since you looked. Look again, then export."}"#) },
                             destination: URL(fileURLWithPath: "/tmp/no.cicada"))
         await changed.read()
         changed.to = "Sam"
