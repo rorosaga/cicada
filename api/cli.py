@@ -985,7 +985,7 @@ def _quiet(enabled: bool):
 
 
 #: Commands whose text is a stored page, a conversation or an agent's instructions: printed as it is, days included.
-_AS_STORED = frozenset({"get", "continue", "handshake", "commands", "skill show"})
+_AS_STORED = frozenset({"get", "continue", "handshake", "commands", "skill show", "read pages"})
 
 
 def _spoken(text: str, command: str | None, stream) -> str:

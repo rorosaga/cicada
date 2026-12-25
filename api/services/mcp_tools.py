@@ -914,6 +914,10 @@ def reading_queue(ctx: ToolContext, limit=None, unattended=False) -> str:
     else:
         head += (". If a page needs a login, a code or a captcha, do not sign in or type credentials: stop "
                  "and tell the person.")
+    if ctx.can("cicada_record_read") and not ctx.is_remote and (clause is None or "browser-harness" in clause) \
+            and any(e.origin == "site" for e in entries):
+        head += (" In a shell on this Mac, `cicada read pages` takes the text of the pages from sites they allowed in one "
+                 "step (one page of each site, background tabs, no clicks); you then record each.")
     if has_check:
         head += (" A row that names an inbox question is a source to check, not a page to describe: look for what "
                  "it says about that question, then "
@@ -1584,7 +1588,7 @@ def record_read(ctx: ToolContext, url: str, outcome: str, summary: str | None = 
 
     r = page_read.record(
         memory_path, target, summary=summary or "", excerpts=excerpts, title=title, via=via, facts=facts,
-        post_author=author, posted=posted, session_frontmatter=ctx.session_frontmatter(), author=ctx.author, session_id=ctx.session_id,
+        post_author=author, posted=posted, note=note, session_frontmatter=ctx.session_frontmatter(), author=ctx.author, session_id=ctx.session_id,
         origin=ctx.claim_origin or page_read.ORIGIN, recorded_ts=_now_ts(),
         min_len=int(getattr(get_settings(), "link_enrich_min_desc_len", 120) or 120),
     )

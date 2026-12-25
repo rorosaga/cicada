@@ -24,7 +24,8 @@ agent's ``needs_login`` shows on the link over SSE with no bank write.
   page); ``PUT /reading/settings`` writes a machine setting and no bank, and is
   named in the demo lint's handled-elsewhere list.
 * Ids, enums and hosts only. A host is a bare, sanitized name; no URL is stored
-  outside the bank and none is served here except the person's own prompt.
+  outside the bank and none is served here except the person's own prompt and, for
+  `cicada read pages`, the waiting pages themselves (``GET /reading/pages``).
 """
 from __future__ import annotations
 
@@ -39,7 +40,7 @@ from api.config import Settings, get_settings
 from api.routers.capture import refuse_capture_into_demo
 from api.services import (
     list_defaults, logo_service, media_ingestor, mention_asks, reading_asks, reading_hosts, reading_prompt, reading_queue,
-    reading_service, reading_settings, saved_lists, substack_lists, sync_service, youtube_lists,
+    reading_service, reading_settings, saved_lists, sleep_cycle, substack_lists, sync_service, youtube_lists,
 )
 
 router = APIRouter()
@@ -157,6 +158,21 @@ def get_reading_sites(request: Request, response: Response, settings: Settings =
         "enabled": reading_settings.agent_enabled(),
         "shape": reading_queue.SITES_SHAPE,
     }
+
+
+@router.get("/reading/pages")
+def get_reading_pages(settings: Settings = Depends(get_settings)):
+    """What `cicada read pages` may open now: the first waiting page of each site the person ticked, how many wait behind
+    it, the sites left alone since a sign-in or a refusal, and whether Sleep is running. A read; the command opens the
+    pages, in the shell of the person's own agent. A plain ``def``: a cold bank's scan runs in the threadpool."""
+    entries, stopped = reading_queue.for_command(settings.memory_path)
+    first: dict[str, dict] = {}
+    for e in entries:
+        row = first.setdefault(e.site, {"url": e.url, "site": e.site, "siteLabel": reading_hosts.site_label(e.site),
+                                        "savedBecause": e.why or None, "waiting": 0})
+        row["waiting"] += 1
+    return {"enabled": reading_settings.agent_enabled(), "sleeping": sleep_cycle.get_sleep_state().status == "running",
+            "pages": list(first.values()), "stopped": stopped}
 
 
 _ICON_SEMAPHORE = asyncio.Semaphore(4)

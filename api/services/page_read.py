@@ -198,7 +198,7 @@ def _posted_day(raw, today: date | None) -> str | None:
 
 def _finish_page(memory_path: Path, target: Target, *, summary: str, min_len: int, via, harness: str,
                  claim_id: str | None, day: str, byline: str | None = None,
-                 posted: str | None = None) -> tuple[bool, str | None]:
+                 posted: str | None = None, note: str | None = None) -> tuple[bool, str | None]:
     """Stamp the page, fill a thin description, and close the previous read's
     claim. One parse, one write. Returns ``(description written, closed claim id)``. A byline and a posted day the
     read saw (G259) fill ``media.channel`` / ``media.posted`` only where the link has none: a provider's or a list's
@@ -237,6 +237,8 @@ def _finish_page(memory_path: Path, target: Target, *, summary: str, min_len: in
         stamp["harness"] = harness
     if claim_id:
         stamp["claim"] = claim_id
+    if note:   # what the reader said about the read itself ("only part of the page was shown")
+        stamp["note"] = note
     fm["read"] = stamp
     fm["enrichment_attempted"] = True
     if byline or posted:
@@ -267,6 +269,7 @@ def record(
     facts=None,
     post_author=None,
     posted=None,
+    note=None,
     session_frontmatter: dict | None = None,
     author: str = "agent",
     session_id: str | None = None,
@@ -350,10 +353,13 @@ def record(
                 pass
             paths = []
         return {"error": result.get("error") or result.get("action"), "episode_id": episode_id, "paths": paths}
+    from api.services import reading_asks
+
     day = (today or date.today()).isoformat()
     described, closed = _finish_page(
         memory_path, target, summary=summary, min_len=min_len, via=via, harness=author if author != "agent" else "",
-        claim_id=result.get("claim_id"), day=day, byline=byline, posted=posted_day)
+        claim_id=result.get("claim_id"), day=day, byline=byline, posted=posted_day,
+        note=reading_asks.clean_note(note))
     retitled = _apply_title(memory_path, target, clean_title) if clean_title else False
     paths.append(result.get("path") or f"entities/{target.entity_id}.md")
     if retitled:
