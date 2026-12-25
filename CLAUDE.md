@@ -44,7 +44,7 @@ between them is this rule.**
 - Only ticked or followed chats, a project's ticked calendars; an agent's words are never the person's.
 
 ### Sleep
-- Five stages, plus an engine-independent tail on every exit.
+- Five stages, plus an engine-free tail on every real exit.
 - Read everything; a plan limit pauses; never a metered key nobody chose.
 - Refuse writes during Sleep only through `write_admission`.
 - Settle on the person's own words or silence (105), undoably.

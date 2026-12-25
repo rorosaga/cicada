@@ -142,7 +142,7 @@ work, update both.
   when every step landed; a failed step is written by the next run, with no model, and said on the Sleep page. An error that
   would lose memory is never only a log line (`facts_owed`, `capture-and-sleep.md`).
   **A stop to let an update in is not an exit (G294, awaits the owner):** the run is not over, so its tail runs once, at its real end.
-- **An update goes in between two steps (G294, awaits the owner; amends ruling 66):** an updater asks (`sleep_update.ask`, the server's own
+  **An update goes in between two steps (G294, awaits the owner; amends ruling 66):** an updater asks (`sleep_update.ask`, the server's own
   token, on this computer), the run stops at its next commit and goes on by itself on the version then running: the same run, engine, options and
   spending line. At most 3 times a run, an hour apart, once per version. A Pause, a plan limit or an error keeps its own reason and never goes on through this.
 - **Consolidate reads everything** (rulings 13, 16; 80's older-saves allowance awaits the owner): every run — the person's and a
