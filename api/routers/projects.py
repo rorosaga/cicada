@@ -129,7 +129,7 @@ async def _project_timeline(project_id: str, request: Request, response: Respons
             raise HTTPException(400, "since must be a date (YYYY-MM-DD)")
     stem = _project_stem(mp, project_id)
     etag = await sync_service.etag_for_async(mp, "entities", "episodes", "inbox",
-                                             extra=f"project|{stem}|{since_day or ''}|{project_timeline.PROJECT_SHAPE}|{git_service.AUTHOR_SHAPE}|{tz}"
+                                             extra=f"project|said-days|{stem}|{since_day or ''}|{project_timeline.PROJECT_SHAPE}|{git_service.AUTHOR_SHAPE}|{tz}"
                                                    f"|{project_timeline.owner_token(mp)}|{project_calendars.token(mp)}"
                                                    f"|{project_pages.folders_token(mp)}")
     if (early := sync_service.conditional(request, response, etag)) is not None:

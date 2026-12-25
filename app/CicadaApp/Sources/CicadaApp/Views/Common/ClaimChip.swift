@@ -41,7 +41,7 @@ struct ClaimChip: View {
                 EvidenceChipRun(
                     chips: EvidenceChipModel.chips(evidence: claim.evidence,
                                                    sourceEpisodes: claim.sourceEpisodes,
-                                                   subjectId: claim.subject),
+                                                   subjectId: claim.subject, days: claim.episodeDays),
                     subjectId: claim.subject.isEmpty ? nil : claim.subject,
                     expanded: $showAllEvidence
                 )
