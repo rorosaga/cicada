@@ -210,6 +210,7 @@ recall's own inbox block was a body-text token match (a recall for "alpha projec
   score (`fading_weight`). Each day one is handed to an agent is an offer (`fading_offers`: `$CICADA_HOME/fading-offers/
   <bank id>.json`, ids and days only, outside every bank, not counted for a demo bank, a replica or Cicada's own
   spawns); two offers 14+ days apart with the question still open park the page (`inbox_tend`'s `unanswered` rule).
+  Any question handed over here, by the hook or in recall's block is also noted as `carried` that day (`question_seen`).
   Dry run 2026-12-01 on 250 of the owner's prompts: the word test raised one on 119, meaning on 68, fading on 3.
   **An everyday page needs two shared words (2026-10-27).** The owner's page, and any page whose own name (never an
   alias) is said in at least a quarter of the person's latest 200 conversations (`everyday_names`: the derived FTS

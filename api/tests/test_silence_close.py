@@ -120,6 +120,70 @@ def test_a_conflict_keeps_the_value_said_last_marked_unsure_and_undo_holds(memor
     assert "inbox-001" in _open(memory), "the next night leaves it with the person"
 
 
+def _fade(memory, eid="alpha-project", **change) -> None:
+    """What a night's fading writes: every open fact and the page a little weaker, charged through tomorrow."""
+    path = memory / "entities" / f"{eid}.md"
+    page = markdown_parser.parse(path)
+    claims = parse_claims(page.body)
+    for c in claims:
+        if is_current(c):
+            c.confidence, c.decayed_through = round(c.confidence * 0.9, 4), ago(-1)
+            for key, value in change.items():
+                setattr(c, key, value)
+    fm = dict(page.frontmatter)
+    fm.update(confidence=0.31, version=int(fm.get("version") or 1) + 1)
+    markdown_parser.write(path, fm, write_claims(page.body, claims))
+    ti._commit(memory)
+    bank_index.invalidate(memory)
+
+
+def test_a_value_kept_only_as_history_does_not_borrow_the_winners_words(memory):
+    _conflict(memory, a_ep=EP_B, b_ep=EP_A)   # "Spring", on the page, was said last; "Autumn" is only in the question
+    d, _ = _decide(memory)
+    assert d.request["option_key"] == "a" and ti._settle(memory, d)
+    got = _claims(memory)
+    assert is_current(got["Spring"]) and not is_current(got["Autumn"])
+    assert got["Autumn"].evidence == [], "the settle's words are where Spring was said"
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_undo_holds_after_a_night_of_fading_and_keeps_the_fading(memory, both):
+    _conflict(memory, both=both)
+    before = _claims(memory)
+    assert ti._settle(memory, _decide(memory)[0])
+    _fade(memory)
+    _fade(memory)
+    faded = _claims(memory)["Autumn"]
+    inbox_tend.undo(memory, "inbox-001")
+    got = _claims(memory)
+    assert set(got) == set(before) and all(is_current(c) and c.unsure is None for c in got.values())
+    assert got["Spring"] == before["Spring"], "what the settle closed was not fading: back as it was"
+    if both:
+        assert (got["Autumn"].confidence, got["Autumn"].decayed_through) == (faded.confidence, faded.decayed_through)
+    fm = markdown_parser.parse(memory / "entities" / "alpha-project.md").frontmatter
+    assert fm["confidence"] == 0.31, "the page's own fading stays"
+
+
+def test_undo_still_refuses_when_more_than_fading_changed_the_fact(memory):
+    _conflict(memory)
+    assert ti._settle(memory, _decide(memory)[0])
+    _fade(memory, text="Alpha Project launches in late Autumn")
+    page = (memory / "entities" / "alpha-project.md").read_bytes()
+    with pytest.raises(inbox_tend.NotUndoable):
+        inbox_tend.undo(memory, "inbox-001")
+    assert (memory / "entities" / "alpha-project.md").read_bytes() == page
+
+
+def test_a_side_nobody_can_be_heard_saying_leaves_the_question_open(memory):
+    _conflict(memory, b_by="assistant")
+    path = _path(memory)
+    fm = dict(markdown_parser.parse(path).frontmatter)
+    fm["options"] = [{**o, "label": "launch done", "claim_id": "clm_gone"} if o.get("key") == "a" else o
+                     for o in fm["options"]]   # a label of the model's own; the page holds no fact for it
+    markdown_parser.write(path, fm, "Context.")
+    assert _decide(memory) == (None, "unknown_speaker")
+
+
 @pytest.mark.parametrize("a_by, b_by, kept, unsure", [
     ("assistant", "user", "b", False),
     ("assistant", "assistant", "b", True),
@@ -376,6 +440,30 @@ def test_the_first_run_waits_for_a_go_where_old_questions_were_already_open(memo
     assert silence_close.state(memory) == "off"
 
 
+def test_a_go_with_a_list_settles_those_questions_as_they_were_read_and_no_other(memory):
+    for n in (1, 2, 3):
+        _same(memory, item=f"inbox-00{n}")
+    marks = silence_close.status(memory, marks=True)["marks"]
+    assert set(marks) == {"inbox-001", "inbox-002", "inbox-003"}
+    silence_close.switch(memory, True, {k: marks[k] for k in ("inbox-001", "inbox-002")})
+    path = _path(memory, "inbox-002")   # changed after it was read
+    markdown_parser.write(path, {**markdown_parser.parse(path).frontmatter, "priority": 0.9}, "Something new was said.")
+    ti._commit(memory)
+    bank_index.invalidate(memory)
+    seen = silence_close.status(memory)
+    assert (seen["waiting"], seen["left"]) == ({"merge_suggestion": 1}, {"not_listed": 2})
+    assert _pass(memory).settled == 1 and _open(memory) == {"inbox-002", "inbox-003"}
+    assert _pass(memory).settled == 0, "the list holds on the nights after too"
+    silence_close.switch(memory, True)
+    assert _pass(memory).settled == 2 and _open(memory) == set(), "a go without a list is for every question"
+
+
+def test_a_list_that_cannot_be_read_allows_nothing(memory):
+    _same(memory)
+    silence_close._save(memory, {"on": True, "only": "inbox-001"})
+    assert _pass(memory).settled == 0 and _open(memory) == {"inbox-001"}
+
+
 def test_a_memory_with_nothing_old_starts_by_itself_and_stays_started(memory):
     _same(memory, created=ago(3))
     _pass(memory)
@@ -412,4 +500,8 @@ def test_the_switch_over_http(memory, monkeypatch):
     assert client.get("/inbox/silence").json()["state"] == "held"
     assert client.post("/inbox/silence", params={"on": True}).json() == {
         "state": "on", "waiting": {"merge_suggestion": 1}, "left": {}}
+    marks = client.get("/inbox/silence", params={"marks": True}).json()["marks"]
+    assert set(marks) == {"inbox-001"}
+    assert client.post("/inbox/silence", params={"on": True}, json={"only": {}}).json()["left"] == {"not_listed": 1}
+    assert client.post("/inbox/silence", params={"on": True}, json={"only": marks}).json()["left"] == {}
     assert _open(memory) == {"inbox-001"}

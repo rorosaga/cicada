@@ -669,6 +669,11 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, catch_up_
             hook_recall.RULES_TOLD.remember(req.session_id, result.rule)
     (hook_recall.record_late if late else hook_recall.record)(
         req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank, ready=ready, dropped=dropped)
+    if bank and sent and not dropped and result.inbox_id and req.event == "user_prompt_submit":
+        from api.services import question_seen   # which question this note carried: its id and the day
+
+        await asyncio.to_thread(question_seen.note, bank_registry.bank_dir(memory_root, bank), [result.inbox_id],
+                                question_seen.CARRIED)
     if bank and result.injected and not dropped:
         # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
         from api.services import lazy_articles

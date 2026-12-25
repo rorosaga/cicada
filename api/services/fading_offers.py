@@ -47,6 +47,11 @@ def _bank_id(memory_path: Path) -> str | None:
 
 
 def _file(memory_path: Path) -> Path | None:
+    return file_in("fading-offers", memory_path)
+
+
+def file_in(area: str, memory_path: Path) -> Path | None:
+    """This bank's file in one of Cicada's home areas, or None where nothing is counted (the module's note)."""
     from api.services import demo_guard, runtime_layout
 
     if any(str(os.environ.get(k, "")).strip().lower() == "off" for k in ("CICADA_CAPTURE", "CICADA_RECALL")):
@@ -59,7 +64,7 @@ def _file(memory_path: Path) -> Path | None:
     key = _bank_id(Path(memory_path))
     if not key:
         return None
-    return private_store.home("fading-offers", f"{key}.json")
+    return private_store.home(area, f"{key}.json")
 
 
 def _read(path: Path) -> dict[str, list[str]]:
@@ -125,13 +130,13 @@ def forget(memory_path: Path, item_id: str) -> None:
         pass
 
 
-def forget_bank(bank_id: str | None) -> None:
+def forget_bank(bank_id: str | None, *, area: str = "fading-offers") -> None:
     """Deleting a bank deletes its offers. Never raises."""
 
     key = str(bank_id or "").strip()
     if not key or "/" in key or "\\" in key or key.startswith("."):
         return
     try:
-        private_store.unlink(private_store.home("fading-offers", f"{key}.json"), missing_ok=True)
+        private_store.unlink(private_store.home(area, f"{key}.json"), missing_ok=True)
     except OSError:
         pass

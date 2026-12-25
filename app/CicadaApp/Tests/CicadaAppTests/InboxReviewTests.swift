@@ -100,6 +100,26 @@ final class InboxReviewTests: DatedTestCase {
         XCTAssertNil(items[0].fold)
     }
 
+    // MARK: What the person has in front of them (G98)
+
+    func testAQuestionIsSaidToBeShownOnlyWhileItsWindowIsInFront() throws {
+        let (_, _, model) = try makeModel()
+        var shown: [String] = []
+        model.onQuestionShown = { shown.append($0) }
+        XCTAssertNil(model.shownQuestionId, "the list alone opens nothing")
+        model.columns.land("inbox-005")
+        XCTAssertEqual(model.shownQuestionId, "inbox-005")
+        model.questionShown(model.shownQuestionId, inFront: false)
+        XCTAssertEqual(shown, [])
+        model.questionShown(model.shownQuestionId, inFront: true)
+        model.startReview(.decay)
+        XCTAssertEqual(model.shownQuestionId, model.reviewItem?.id, "the review's card covers the open one")
+        model.questionShown(model.shownQuestionId, inFront: true)
+        XCTAssertEqual(shown, ["inbox-005", try XCTUnwrap(model.reviewItem?.id)])
+        model.questionShown(nil, inFront: true)
+        XCTAssertEqual(shown.count, 2)
+    }
+
     // MARK: The entry points
 
     func testOneEntryPerKindWithSomethingToReviewInOrderWithItsCount() throws {

@@ -984,6 +984,10 @@ struct CicadaApp: App {
         SkillsPageModel.shared.onPagesWritten = { [graphVM] in Task { await graphVM.loadGraph() } }
         // Resolving an inbox item drops the menu-bar badge instantly
         // instead of waiting for the next 30s status poll.
+        inboxVM.onQuestionShown = { id in
+            guard !AppLock.shared.isLocked else { return }   // the cover is what they see
+            Task { await APIClient.shared.recordQuestionOpened(id: id) }
+        }
         inboxVM.onResolved = { [menuBarManager] in
             await menuBarManager.refreshAfterAction()
         }

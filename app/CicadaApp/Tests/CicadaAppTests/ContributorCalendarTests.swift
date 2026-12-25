@@ -81,5 +81,19 @@ final class ContributorCalendarTests: XCTestCase {
             (HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
         }
         await APIClient(session: MockURLProtocol.makeSession()).recordEntityRead(id: "gone")
+        await APIClient(session: MockURLProtocol.makeSession()).recordQuestionOpened(id: "inbox-999")
+    }
+
+    /// G98 — the id is in the path and nothing else is sent.
+    func testRecordQuestionOpenedPostsTheIdAlone() async {
+        var captured: (method: String?, path: String?, body: Bool)?
+        MockURLProtocol.handler = { request in
+            captured = (request.httpMethod, request.url?.path, request.httpBody != nil || request.httpBodyStream != nil)
+            return (HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+        }
+        await APIClient(session: MockURLProtocol.makeSession()).recordQuestionOpened(id: "inbox-001")
+        XCTAssertEqual(captured?.method, "POST")
+        XCTAssertEqual(captured?.path, "/inbox/inbox-001/opened")
+        XCTAssertEqual(captured?.body, false)
     }
 }

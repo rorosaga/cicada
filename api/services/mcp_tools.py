@@ -8467,6 +8467,10 @@ def _relevant_inbox(memory_path: Path, query: str, *, raw_excerpts: bool = True,
         from api.services import fading_offers
 
         fading_offers.offered(memory_path, best[0])
+    if blurbs:
+        from api.services import question_seen
+
+        question_seen.note(memory_path, [i for i, _st, _b in blurbs[:RECALL_INBOX_SHOWN]], question_seen.CARRIED)
     return [b for _i, _st, b in blurbs]
 
 
@@ -9027,8 +9031,9 @@ def ask_nudges(ctx: ToolContext, topic: str | None, entity_ids: list | None = No
         return ("No open question is about what the person is talking about now. Ask nothing. "
                 "(If they ask what is in their inbox, mode=\"list\" lists it.)")
     blocks = []
-    from api.services import fading_offers
+    from api.services import fading_offers, question_seen
 
+    question_seen.note(memory_path, [row[1] for row in passed[:ASK_LIMIT]], question_seen.CARRIED)
     for _p, item_id, fm, cause, rec, _family in passed[:ASK_LIMIT]:
         if str(fm.get("kind") or "") == "decay":
             fading_offers.offered(memory_path, item_id)

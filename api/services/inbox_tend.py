@@ -3382,6 +3382,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             # Ruling 105 amended (2026-12-21): last, once nothing on the record could close it. A question the judge has not
             # come to yet, or failed on, waits for it.
             d, quiet = await asyncio.to_thread(silence.decide, path, fm)
+            if d is not None and not silence.listed(fingerprint, d):
+                d, quiet = None, "not_listed"   # the go was for the questions somebody read: not this one, or not as it is now
             why = "" if d is not None else why if quiet == "waiting" else f"{why}+silence:{quiet}"
         if trace is not None:
             trace(trace_row(memory_path, path.stem, fm, d, why, verdicts, fingerprint, engine=engine))
@@ -4168,6 +4170,72 @@ def _reverse(memory_path: Path, current: bytes, after: bytes, before: bytes) -> 
     return proc.stdout if proc.returncode == 0 else None
 
 
+#: What a night's fading rewrites on a page: a fact's confidence and how far it is charged, and the page's own beside its
+#: count of writes. None of it is anybody's word about the fact.
+_FADED = ("confidence", "decayed_through", "faded_by_age")
+_FADED_HEAD = re.compile(r"^(confidence|decayed_through|version): .*$", re.M)
+
+
+def _fact_lines(text: str) -> dict[str, tuple[str, dict]]:
+    """``{claim id: (its line, parsed)}`` of a page's or a ledger's one-JSON-line-a-claim block."""
+    import json
+
+    out = {}
+    for line in text.split("\n"):
+        if line.startswith("{") and '"id"' in line:
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(row, dict) and row.get("id"):
+                out[str(row["id"])] = (line, row)
+    return out
+
+
+def _reverse_faded(memory_path: Path, current: bytes, after: bytes, before: bytes) -> bytes | None:
+    """:func:`_reverse` when fading wrote on the same lines since: what fading alone changed is set aside, the settle taken
+    back, and the fading put back on what the settle had not weighed itself. A fact whose confidence the settle set returns to
+    what it held before, and the next night charges it from there. ``None`` as before when anything else changed."""
+    from api.services.claims import _jsonl_line
+
+    try:
+        c, a, b = (x.decode("utf-8") for x in (current, after, before))
+    except UnicodeDecodeError:
+        return None
+
+    def head(text: str) -> tuple[str, str]:
+        end = text.find("\n---", 3) if text.startswith("---") else -1
+        return (text[:end], text[end:]) if end >= 0 else ("", text)
+
+    def bare(row: dict) -> dict:
+        return {k: v for k, v in row.items() if k not in _FADED}
+
+    def weights(row: dict) -> dict:
+        return {k: row[k] for k in _FADED if k in row}
+
+    now, then, old = _fact_lines(c), _fact_lines(a), _fact_lines(b)
+    faded = {i for i, (line, row) in now.items() if i in then and line != then[i][0] and bare(row) == bare(then[i][1])}
+    (c_head, c_rest), a_head, b_head = head(c), head(a)[0], head(b)[0]
+    heads = [{m.group(1): m.group(0) for m in _FADED_HEAD.finditer(h)} for h in (c_head, a_head, b_head)]
+    keys = {k for k in heads[0] if k in heads[1] and k in heads[2] and heads[0][k] != heads[1][k]}
+    if not faded and not keys:
+        return None
+    lines = {now[i][0]: then[i][0] for i in faded}
+    aside = (_FADED_HEAD.sub(lambda m: heads[1][m.group(1)] if m.group(1) in keys else m.group(0), c_head)
+             + "\n".join(lines.get(x, x) for x in c_rest.split("\n")))
+    undone = _reverse(memory_path, aside.encode("utf-8"), after, before)
+    if undone is None:
+        return None
+    u_head, u_rest = head(undone.decode("utf-8"))
+    keep = {k for k in keys if k == "version" or heads[1][k] == heads[2][k]}
+    back = {}
+    for i, (line, row) in _fact_lines(u_rest).items():
+        if i in faded and (i not in old or weights(old[i][1]) == weights(then[i][1])):
+            back[line] = _jsonl_line({**bare(row), **weights(now[i][1])})
+    return (_FADED_HEAD.sub(lambda m: heads[0][m.group(1)] if m.group(1) in keep else m.group(0), u_head)
+            + "\n".join(back.get(x, x) for x in u_rest.split("\n"))).encode("utf-8")
+
+
 _LIST_FILES = frozenset({"_merge_rejected.yaml", "_predicates.yaml", "_redirects.yaml"})
 
 
@@ -4318,6 +4386,8 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
             writes.append((rel, merged))
         elif None not in (current, after, before):
             merged = _reverse(memory_path, current, after, before)
+            if merged is None and rel.startswith("entities/"):
+                merged = _reverse_faded(memory_path, current, after, before)
             if merged is None:
                 merged = _reverse_list(rel, current, after, before)
             if merged is None:

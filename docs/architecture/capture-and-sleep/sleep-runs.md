@@ -52,7 +52,8 @@ waits). `Pass.decide` counts 30 days from `since`: the latest of the day it was 
 night it was not served (its page gone or quiet) and, for a conflict, the day its last value was said. A question whose
 subject the person names in a conversation Sleep has not read waits. *Conflict* (`silence_newest`): the last
 said wins (day, then message in one conversation, then turn time); with no order (both in one message too), or with a side
-the person said and a newer one they did not, it stays open. Whose words a side is, `_kind` judges now, not from the claim;
+the person said and a newer one they did not, it stays open. So does one with a side no conversation of its says in those
+words, a label the model made (`unknown_speaker`): it may be theirs. Whose words a side is, `_kind` judges now, not from the claim;
 a bare number or plain word counts only in a sentence that shares a word with the predicate (`_by_chance`). `inbox_service._conflict_plan`
 keeps it without raising its confidence or bumping the page, stamps `Claim.unsure` (not on the person's own word, said last,
 over another's) and writes the other as history. *"Same as?"* (`silence_apart`) and *page edit* (`silence_dropped`) are retired
@@ -61,6 +62,12 @@ with nothing written (an edit whose evidence is the person's own words stays ope
 every rule. **The first run is held:** `inbox_silence/<bank>.json` in Cicada's home holds the switch and the nights a
 question was hidden (ids and days). With no switch set, a memory with a question of these kinds 30 days old or more is
 `held` and settles none; one without starts by itself. `POST /inbox/silence?on=true|false` sets it, and the next Sleep acts.
+**A go can carry a list** (`Pass.listed`): the questions somebody read, each by `mark` (its file and its settle); no other
+settles, that night or later, until a go without one. **Undo** of a conflict holds after nights of fading
+(`inbox_tend._reverse_faded`): what fading alone wrote on the same facts is set aside, the settle taken back, the fading put
+back; any other change to those facts still refuses. **Which questions reached the person** (`question_seen`, 2026-12-25):
+`$CICADA_HOME/question-seen/<bank id>.json` keeps the days a card was `opened` in the app and the days it was `carried` into
+a conversation (the prompt note once sent, `mode="ask"`, recall's block), ids and days only. Nothing decides by it yet.
 
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:
