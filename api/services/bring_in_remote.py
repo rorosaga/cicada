@@ -276,14 +276,14 @@ def _received(a: Path, b: Path, merge_id: str, src: dict, pairs: list[dict]) -> 
     if not r:
         return None
     for p in pairs:
-        p["aSays"], p["bSays"] = _says(a, p["a"]), _says(b, p["b"])
+        p["aSays"], p["bSays"] = _says(a, p["a"]), _says(b, p["b"], summary=False)      # theirs only says who sent it
     earlier = next((row for row in history_rows(1000) if row["state"] == "done" and row["mergeId"] != merge_id
                     and _same_pages(r, (_source(row["mergeId"]) or {}).get("received")) and (row["undoUntil"] or 0) > time.time()), None)
     return {"from": r["from"], "title": r["title"], "made": r["made"],
             "earlier": {"mergeId": earlier["mergeId"], "at": earlier["at"]} if earlier else None}
 
 
-def _says(bank: Path, page_id: str) -> list[str]:
+def _says(bank: Path, page_id: str, *, summary: bool = True) -> list[str]:
     """What a page says, in a few lines: its first paragraphs, then its newest facts."""
     from api.services import markdown_parser, section_provenance
     from api.services.claim_reads import page_claims
@@ -296,7 +296,7 @@ def _says(bank: Path, page_id: str) -> list[str]:
                        reverse=True)
     except Exception:  # noqa: BLE001 - a page that can't be read is only its name
         return []
-    lines = [i.text for s in ("summary", "article", "key_facts") for i in scanned.get(s, ())][:3] + [c.text for c in facts]
+    lines = [i.text for s in ("summary",) * summary + ("article", "key_facts") for i in scanned.get(s, ())][:3] + [c.text for c in facts]
     return [" ".join(x.split())[:240] for x in lines[:6]]
 
 

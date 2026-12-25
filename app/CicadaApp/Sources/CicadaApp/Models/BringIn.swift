@@ -30,6 +30,14 @@ struct BringInReview: Decodable, Equatable {
     /// Set when these are pages somebody else sent.
     var received: Received?
 
+    /// The pages that will be new. Of somebody else's, one that isn't ticked comes in as a page of its own too.
+    func willBeNew(_ ticked: Set<String>) -> [String: Int] {
+        guard received != nil else { return newPages }
+        let joined = Set(pairs.filter { ticked.contains($0.id) }.map(\.b))
+        let apart = Dictionary(pairs.filter { !joined.contains($0.b) }.map { ($0.b, $0.type ?? "page") }, uniquingKeysWith: { a, _ in a })
+        return apart.values.reduce(into: newPages) { $0[$1, default: 0] += 1 }
+    }
+
     struct Received: Decodable, Equatable {
         struct Earlier: Decodable, Equatable { var mergeId: String; var at: Double? }
         var from: String

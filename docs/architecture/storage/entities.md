@@ -75,7 +75,7 @@ and a state. `go`: the person's own to give, meaning a fact they said or wrote, 
 between them and their AI apps. `others`: somebody else said or wrote it (a message, a meeting, an invite, a saved page,
 a paste). `unsourced`: no conversation is on record. `never`: a password, card, ID, phone number or a locked note's
 words; only its kind is answered, never the words, and no request moves it. `POST …/export/for-someone {to, lines,
-password}` takes the ids of the lines the person left ticked, works them out again from the memory and refuses all of it
+password, of}` takes the ids of the lines the person left ticked, works them out again from the memory and refuses all of it
 (409 `changed`) when one is no longer there, so what was read is what goes. The file is a `.cicada` for `someone`:
 `pages.json` and `contents.json`, sealed like the one above, or as `memory.zip` when `password` is null. Never a
 conversation or its id, an earlier version, or a page nobody picked beyond its name. A fact carries the person's quote

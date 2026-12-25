@@ -172,6 +172,7 @@ def test_what_they_sent_is_read_first_and_stays_theirs(mac):
     assert review["received"]["from"] == "Rob Example" and review["received"]["earlier"] is None
     assert {(p["bName"], p["a"], p["ticked"]) for p in review["pairs"]} == {
         ("Alpha Project", MINE, False), ("Rob Example", "rob-example", False)}  # never their own page, never ticked
+    assert not any("sent this on" in line for p in review["pairs"] for line in p["bSays"])
     assert SAID in review["pairs"][0]["aSays"] and THEIRS in review["pairs"][0]["bSays"]
     assert _apply(http, review)["state"] != "failed"
     assert _never_the_persons(bank) == 5

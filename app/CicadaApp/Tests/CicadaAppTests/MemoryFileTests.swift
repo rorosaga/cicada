@@ -144,6 +144,8 @@ final class MemoryFileTests: XCTestCase {
         XCTAssertEqual(review.received?.earlier?.mergeId, "old")
         XCTAssertEqual(review.pairs.first?.bSays, ["Theirs"])
         XCTAssertTrue(review.pairs.filter(\.ticked).isEmpty)
+        XCTAssertEqual(review.willBeNew([]), ["concept": 1, "project": 1], "one left apart is a new page too")
+        XCTAssertEqual(review.willBeNew([review.pairs[0].id]), ["concept": 1])
         let row = try JSONDecoder().decode(BringInHistoryRow.self, from: Data(#"{"mergeId":"m","name":"Alpha, from Rob","state":"done","file":true,"received":true}"#.utf8))
         XCTAssertEqual(BringInHistoryRows.title(row), "Brought in \u{201C}Alpha, from Rob\u{201D}")
     }

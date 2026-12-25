@@ -249,7 +249,7 @@ struct BringInReviewView: View {
                     line(Copy.BringIn.conversationsLabel, Copy.BringIn.conversations(review))
                     SettingsDivider()
                 }
-                line(Copy.BringIn.newPagesLabel, Copy.BringIn.newPages(review.newPages))
+                line(Copy.BringIn.newPagesLabel, Copy.BringIn.newPages(review.willBeNew(ticked)))
                 if let carried = review.carried, !carried.isEmpty {
                     SettingsDivider()
                     line(Copy.BringIn.carriedLabel, Copy.BringIn.kinds(carried))
@@ -351,7 +351,7 @@ struct BringInReviewView: View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
             SectionLabel(title)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, text in
-                Text(text).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
+                Text(DayWords.inText(text)).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
         }
