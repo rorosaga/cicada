@@ -60,6 +60,8 @@ only. `POST /inbox/silence?on=true|false` sets it and answers the same; it settl
 `GET ...?marks=true` adds `marks: {item id: mark}`, a digest of each question and of what would be done with it. A go whose
 body is `{"only": marks}` (or part of them) is for those alone: any other question, or one that changed since it was read,
 counts under `left.not_listed` and waits for a go without a list.
+`POST /inbox/{id}/opened` (204) says the person has that question's card in front of them: its id and the day are kept in
+Cicada's home (`question_seen`), once a day; an id with no open question is ignored.
 **The web-check sweep (ruling 27b, 2026-10-19).** `POST /inbox/web-check?dryRun=true|false[&limit=N][&includeRecent=true]`
 answers counts only (dry run) or `{"status": "started"}` and runs in the background; `GET /inbox/web-check` its counts.
 409 while Sleep, the tidy or another sweep runs. Not a Store domain, no ETag (`features.md`).

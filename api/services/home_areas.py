@@ -35,6 +35,7 @@ PRIVATE: dict[str, str] = {
     "inbox_catchup": "questions waiting for a catch-up",
     "question_revisits": "open questions Sleep looks at again",
     "fading-offers": "offers to keep fading pages",
+    "question-seen": "the days a question was opened or carried into a conversation",
     "goodreads_waiting.json": "a Goodreads export waiting to be read",
     "site_later.json": "pages saved to read later",
     "spool": "captures waiting for the backend (also written by the app and the hooks)",

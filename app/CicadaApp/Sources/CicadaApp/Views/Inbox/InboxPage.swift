@@ -18,6 +18,10 @@ struct InboxPage: View {
     @Environment(Store.self) private var store
     private var labelledSidebar: Bool { SidebarFold.shared.labelled }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.controlActiveState) private var windowState
+
+    /// One question in front of the person: a new one, or the window coming forward, says it again.
+    private struct Shown: Equatable { let id: String?; let inFront: Bool }
 
     enum Focus: Hashable { case list, question, reader }
     @FocusState private var focus: Focus?
@@ -57,6 +61,9 @@ struct InboxPage: View {
             viewModel.reconcile()
             viewModel.reconcileReview()
             Task { await loadBelow() }   // a run may have settled some; an undo brought one back
+        }
+        .onChange(of: Shown(id: viewModel.shownQuestionId, inFront: windowState == .key), initial: true) { _, now in
+            viewModel.questionShown(now.id, inFront: now.inFront)
         }
         // Per memory: a switch reloads it even when the two memories' question ids happen to match (`inbox-001`…).
         .task(id: store.bank) {

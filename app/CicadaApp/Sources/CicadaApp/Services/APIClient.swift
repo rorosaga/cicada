@@ -2627,6 +2627,12 @@ actor APIClient {
         _ = try? await post("/entities/\(id)/read", body: ["surface": "app"]) as Data
     }
 
+    /// G98 — the person has this question's card in front of them: the backend keeps its id and the day. Fire-and-forget,
+    /// like the read above; an older backend or a question settled meanwhile is no error.
+    func recordQuestionOpened(id: String) async {
+        _ = try? await post("/inbox/\(encodedID(id))/opened") as Data
+    }
+
     // MARK: - Conversations (G48)
 
     /// `GET /conversations/recent?limit=&harness=&origin=` — conversations

@@ -21,6 +21,19 @@ final class InboxViewModel {
     /// callback hooks). `nil` when no menu bar is attached (previews/tests).
     var onResolved: (() async -> Void)?
 
+    /// G98 — wired by the App to `APIClient.recordQuestionOpened`. `nil` in previews and tests: a made-up id never
+    /// reaches a real backend.
+    var onQuestionShown: ((String) -> Void)?
+
+    /// The question whose card is on screen: the quick review's, else the open one.
+    var shownQuestionId: String? { review != nil ? reviewItem?.id : openItem?.id }
+
+    /// The card is in front of the person. A window behind another one shows it to nobody, so it says nothing.
+    func questionShown(_ id: String?, inFront: Bool) {
+        guard inFront, let id else { return }
+        onQuestionShown?(id)
+    }
+
     init(store: Store) {
         self.store = store
         // The menu-bar badge follows the SEND, not the tap: the POST is what changes the server's count.

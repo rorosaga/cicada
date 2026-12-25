@@ -120,6 +120,61 @@ def test_a_conflict_keeps_the_value_said_last_marked_unsure_and_undo_holds(memor
     assert "inbox-001" in _open(memory), "the next night leaves it with the person"
 
 
+def _fade(memory, eid="alpha-project", **change) -> None:
+    """What a night's fading writes: every open fact and the page a little weaker, charged through tomorrow."""
+    path = memory / "entities" / f"{eid}.md"
+    page = markdown_parser.parse(path)
+    claims = parse_claims(page.body)
+    for c in claims:
+        if is_current(c):
+            c.confidence, c.decayed_through = round(c.confidence * 0.9, 4), ago(-1)
+            for key, value in change.items():
+                setattr(c, key, value)
+    fm = dict(page.frontmatter)
+    fm.update(confidence=0.31, version=int(fm.get("version") or 1) + 1)
+    markdown_parser.write(path, fm, write_claims(page.body, claims))
+    ti._commit(memory)
+    bank_index.invalidate(memory)
+
+
+@pytest.mark.parametrize("both", [False, True])
+def test_undo_holds_after_a_night_of_fading_and_keeps_the_fading(memory, both):
+    _conflict(memory, both=both)
+    before = _claims(memory)
+    assert ti._settle(memory, _decide(memory)[0])
+    _fade(memory)
+    _fade(memory)
+    faded = _claims(memory)["Autumn"]
+    inbox_tend.undo(memory, "inbox-001")
+    got = _claims(memory)
+    assert set(got) == set(before) and all(is_current(c) and c.unsure is None for c in got.values())
+    assert got["Spring"] == before["Spring"], "what the settle closed was not fading: back as it was"
+    if both:
+        assert (got["Autumn"].confidence, got["Autumn"].decayed_through) == (faded.confidence, faded.decayed_through)
+    fm = markdown_parser.parse(memory / "entities" / "alpha-project.md").frontmatter
+    assert fm["confidence"] == 0.31, "the page's own fading stays"
+
+
+def test_undo_still_refuses_when_more_than_fading_changed_the_fact(memory):
+    _conflict(memory)
+    assert ti._settle(memory, _decide(memory)[0])
+    _fade(memory, text="Alpha Project launches in late Autumn")
+    page = (memory / "entities" / "alpha-project.md").read_bytes()
+    with pytest.raises(inbox_tend.NotUndoable):
+        inbox_tend.undo(memory, "inbox-001")
+    assert (memory / "entities" / "alpha-project.md").read_bytes() == page
+
+
+def test_a_side_nobody_can_be_heard_saying_leaves_the_question_open(memory):
+    _conflict(memory, b_by="assistant")
+    path = _path(memory)
+    fm = dict(markdown_parser.parse(path).frontmatter)
+    fm["options"] = [{**o, "label": "launch done", "claim_id": "clm_gone"} if o.get("key") == "a" else o
+                     for o in fm["options"]]   # a label of the model's own; the page holds no fact for it
+    markdown_parser.write(path, fm, "Context.")
+    assert _decide(memory) == (None, "unknown_speaker")
+
+
 @pytest.mark.parametrize("a_by, b_by, kept, unsure", [
     ("assistant", "user", "b", False),
     ("assistant", "assistant", "b", True),

@@ -11,7 +11,10 @@ for a question no rule, judge or record search could close. This module holds wh
 * **The clock** (:func:`since`): 30 days from when the question could be answered. A day it was put off, or not served (its page
   gone or quiet), does not count, nor does the time before the last value on it was said.
 * **The person's own words beat silence** (:func:`newest`): a side they said is never closed by one they did not. With something
-  newer beside it the question stays theirs. Whose words a side is, is judged now, not read off the claim (:func:`_kind`); a value they picked is never closed at all; and a question an unread conversation names waits for Sleep to read it.
+  newer beside it the question stays theirs. So does one with a side no conversation of its says in those words (a label the
+  model made, "spring launch" for "we go live in April"): whose it is cannot be read, and it may be theirs. Whose words a side
+  is, is judged now, not read off the claim (:func:`_kind`); a value they picked is never closed at all; and a question an
+  unread conversation names waits for Sleep to read it.
 * **No guess at an order.** Two values of one day are ordered by the message each was last said in (one conversation) or when (two).
   With neither, or both in one message, there is no newest and the question stays.
 * **Not asked again the next night** (:func:`asked_and_quiet`, :func:`dropped_edit`): every writer that raises a "same as?" or
@@ -175,6 +178,7 @@ class _Side:
     kind: str = ""
     ts: str = ""
     turn: int = -1      # where the message holding it starts
+    found: bool = False # a conversation of its says it, so whose words it is can be read
 
 
 def _turn_of(turns: list, start: int):
@@ -259,6 +263,7 @@ def _side(memory_path: Path, fm: dict, option: dict, claim) -> _Side:
         side = _Side(option, None, False, str(option.get("last_referenced") or option.get("observed_at") or "")[:10])
     for episode in dict.fromkeys(str(e) for e in episodes):
         hits = _hits(memory_path, episode, label, _topic(fm), claim)
+        side.found = side.found or bool(hits)
         side.mine = side.mine or any(h[2] == "user" for h in hits)
         parsed = episode_ids.parse_episode_id(episode)
         if not hits or parsed is None or str(parsed[0]) != side.day:
@@ -324,6 +329,8 @@ def newest(memory_path: Path, fm: dict) -> tuple[_Side | None, bool, str]:
         return None, False, "value_closed"
     sides = [_side(memory_path, fm, o, c) for o, c in zip(options, found)]
     mine = [s for s in sides if s.mine]
+    if any(not (s.found or s.mine) for s in sides):
+        return None, False, "unknown_speaker"
     kept = _last(sides)
     if kept is None:
         return None, False, "no_newest"

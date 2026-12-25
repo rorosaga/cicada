@@ -398,6 +398,7 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     # Ruling 29: the one-time tidy settles each question under its own admission, refused while Sleep holds the pages.
     "POST /inbox/tidy": (ADMITTED, "api.services.inbox_tend._settle_one"),
     "POST /inbox/silence": (OUTSIDE, None),   # ruling 105 amended: a switch in Cicada's home; the next Sleep settles
+    "POST /inbox/{item_id}/opened": (OUTSIDE, None),   # an id and a day in Cicada's home (`question_seen`)
     # G272: the person's taps on a reminder from the phone, run_admitted by the route's decorator.
     "POST /reminders/{item_id}/done": (ADMITTED, None),
     "POST /reminders/{item_id}/drop": (ADMITTED, None),

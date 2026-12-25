@@ -2403,7 +2403,8 @@ def _hold_offered_value(option: dict, *, fm_item: dict, entity_id: str, name: st
         valid_from=_option_said_on(option, today),
         recorded_at=today,
         source_episodes=_option_episodes(option, fm_item),
-        evidence=_quote_spans(settings.memory_path),
+        # The words of the answer are the kept value's; a value kept only as history was not what they said.
+        evidence=_quote_spans(settings.memory_path) if holds_now else [],
     )
     claim_list.append(held)
     return held

@@ -1,4 +1,5 @@
 import asyncio
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
@@ -491,6 +492,17 @@ async def catchup_record(request: CatchupRecordRequest, http: Request, settings:
                                        phone_device_id(http))
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
+
+
+@router.post("/inbox/{item_id}/opened", status_code=204)
+async def question_opened(item_id: str, settings: Settings = Depends(get_settings)) -> Response:
+    """The person opened this question's card: its id and the day, in Cicada's home (`question_seen`). Nothing decides by it
+    yet, and an id no open question has is not noted."""
+    from api.services import question_seen
+
+    if re.fullmatch(r"inbox-\d{3,}", item_id) and (settings.memory_path / "inbox" / f"{item_id}.md").is_file():
+        await asyncio.to_thread(question_seen.note, settings.memory_path, [item_id], question_seen.OPENED)
+    return Response(status_code=204)
 
 
 @router.post("/inbox/{item_id}/resolve")

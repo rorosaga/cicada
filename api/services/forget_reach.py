@@ -133,6 +133,7 @@ HOME: dict[str, tuple[str, str]] = {
     "inbox_catchup": (SWEPT, "question ids"),
     "question_revisits": (SWEPT, "question ids"),
     "fading-offers": (SWEPT, "page ids"),
+    "question-seen": (SWEPT, "question ids"),
     "harness_seen": (SWEPT, "question ids"),
     "harness_sessions": (SHARED, "sessions running now"),
     "reminder-due-said.json": (SHARED, "reminders said"),
