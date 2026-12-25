@@ -174,7 +174,7 @@ def trash(root: Path, name: str) -> Path:
     it outside the bank: its numbers wait beside it (ruling 55), its people directory and the counters, records and
     headers derived from it go. Called by ``DELETE /banks/{name}`` and by a computer's own kept memory once it was
     brought into another one (G132); each refuses in its own words."""
-    from api.services import (fading_offers, header_snapshot, lazy_articles, page_reads, people_directory,
+    from api.services import (fading_offers, given_away, header_snapshot, lazy_articles, page_reads, people_directory,
                               phone_numbers, saved_posts, source_edits, training_record)
 
     # The bank's id, read first: the trash drops its registry record, and its read counter (`page_reads`, outside every
@@ -189,6 +189,7 @@ def trash(root: Path, name: str) -> Path:
     page_reads.forget_bank(counter_id)        # which pages the person read is theirs: it goes with the bank
     lazy_articles.forget_bank(counter_id)     # the Writer shadow's ids go with the bank too
     source_edits.forget_bank(counter_id)      # G244: an agent's edit waiting for a sync goes with its bank
+    given_away.forget_bank(counter_id)        # G279: to whom pages of it were given goes with it
     fading_offers.forget_bank(counter_id)     # ruling 86 (e): when a fading question was offered goes with its bank
     saved_posts.forget(held_path)             # G246: the records derived from its files go with it
     header_snapshot.forget(held_path)         # its parsed headers go with it

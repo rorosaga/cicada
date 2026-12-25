@@ -5123,6 +5123,24 @@ actor APIClient {
         request.httpBody = try JSONSerialization.data(withJSONObject: [
             "password": password, "numbers": numbers, "recentlyDeleted": recentlyDeleted] as [String: Any])
         request.timeoutInterval = 3600
+        return try await memoryFile(request)
+    }
+
+    /// `POST /banks/{name}/export/for-someone/look` — every line these pages would give out; a project stands for its pages.
+    func lookForSomeone(name: String, pages: [String]) async throws -> ShareLook {
+        try await post("/banks/\(encodedBank(name))/export/for-someone/look", body: ["pages": pages], timeout: 600)
+    }
+
+    /// `POST /banks/{name}/export/for-someone` — those lines and nothing else, to a temporary file the caller moves.
+    func exportForSomeone(name: String, to: String, of: [String], lines: [String: [String]], password: String?) async throws -> URL {
+        var request = makeRequest("/banks/\(encodedBank(name))/export/for-someone", method: "POST", json: true)
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "to": to, "of": of, "lines": lines, "password": password ?? NSNull()] as [String: Any])
+        request.timeoutInterval = 600
+        return try await memoryFile(request)
+    }
+
+    private func memoryFile(_ request: URLRequest) async throws -> URL {
         let (tmp, response) = try await session.download(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.serverUnreachable }
         guard (200...299).contains(http.statusCode) else {

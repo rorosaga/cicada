@@ -67,9 +67,55 @@ final class BankExportRenderTests: XCTestCase {
         }
     }
 
+    /// Pages for someone else: which, what stays, the reading of it, and the words to tell (G279 stage 3).
+    func testRenderTheSheetsForSomeoneElse() async throws {
+        guard let dir = ProcessInfo.processInfo.environment["BANK_EXPORT_RENDER_DIR"], !dir.isEmpty else {
+            throw XCTSkip("set BANK_EXPORT_RENDER_DIR to render the sheets for someone else")
+        }
+        let bank = try JSONDecoder().decode(MemoryBank.self, from: Data(#"{"name": "demo", "active": true}"#.utf8))
+        let pages = [("alpha-project", "Alpha Project", EntityType.project), ("gripper-part", "Gripper", .concept),
+                     ("weight-sorter", "Weight Sorter", .tool)].map {
+            ProjectAttachCandidate(id: $0.0, name: $0.1, type: $0.2, kind: .other, source: $0.2.rawValue.capitalized, mark: nil,
+                                   aliases: [], lastReferenced: "2026-12-20")
+        }
+        func model(_ phase: ShareModel.Phase = .ready, to: String = "Sam") -> ShareModel {
+            let m = ShareModel(pages: [], calls: ShareCalls(
+                look: { _ in try await Task.sleep(for: .seconds(60)); throw CancellationError() },
+                export: { _, _, _, _ in throw CancellationError() }, destination: { _ in nil }, confirm: { false }), phase: phase)
+            if phase == .ready { m.show(ShareForSomeoneTests.look); m.to = to }
+            return m
+        }
+        let before = CicadaTheme.mode
+        defer { CicadaTheme.mode = before }
+        for mode in [ColorScheme.light, .dark] {
+            CicadaTheme.mode = mode == .dark ? .dark : .light
+            let tail = mode == .dark ? "dark" : "light"
+            try write(ExportSheet(bank: bank, onCancel: {}, onExport: { _ in }, candidates: pages), "s1-who-\(tail)", mode, dir)
+            try write(SharePickSheet(candidates: pages, picked: [pages[0]], onBack: {}, onCancel: {}, onNext: { _ in }), "s2-pick-\(tail)", mode, dir)
+            try write(ShareSheet(model: model(.reading), onBack: {}, onClose: {}), "s3-reading-\(tail)", mode, dir)
+            try write(ShareSheet(model: model(), onBack: {}, onClose: {}), "s4-review-\(tail)", mode, dir)
+            let open = model(to: "")
+            open.hasPassword = false
+            try write(ShareSheet(model: open, onClose: {}), "s5-no-password-\(tail)", mode, dir)
+            try write(ShareSheet(model: model(), step: .read, onClose: {}), "s6-read-first-\(tail)", mode, dir)
+            try write(ShareSheet(model: model(), step: .left, onClose: {}), "s7-left-out-\(tail)", mode, dir)
+            let made = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            let target = made.appendingPathExtension("cicada")
+            try Data().write(to: made)
+            defer { try? FileManager.default.removeItem(at: target) }
+            let saved = ShareModel(pages: [], calls: ShareCalls(look: { _ in ShareForSomeoneTests.look }, export: { _, _, _, _ in made },
+                                                                destination: { _ in target }, confirm: { true }))
+            await saved.read()
+            saved.to = "Sam"
+            await saved.export()
+            try write(ShareSheet(model: saved, onClose: {}), "s8-saved-\(tail)", mode, dir)
+        }
+    }
+
     /// Drawn in a window that is never shown, so the switches draw as they do in the app.
     private func write(_ view: some View, _ name: String, _ mode: ColorScheme, _ dir: String) throws {
-        let host = NSHostingView(rootView: view.background(CicadaTheme.bgBase).environment(\.colorScheme, mode))
+        let store = Store(cache: SnapshotCache(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)))
+        let host = NSHostingView(rootView: view.background(CicadaTheme.bgBase).environment(\.colorScheme, mode).environment(store))
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: mode == .dark ? .darkAqua : .aqua)
