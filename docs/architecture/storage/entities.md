@@ -68,6 +68,44 @@ not know is named, never dropped in silence. Exports from before this file open 
 objects and refs from their `.git`, never its config or hooks. The two Macs do not stay in step afterwards, and the sheet
 says so. There is no command-line form.
 
+**Pages for someone else** (ruling 126c; G279; `api/services/for_someone.py`). `POST
+/banks/{name}/export/for-someone/look {pages}` answers every line those pages would give, a project standing for its
+pages (people, saves and proposed pages unticked): the paragraphs, the key facts and the current facts, each with its day
+and a state. `go`: the person's own to give, meaning a fact they said or wrote, or a line whose every conversation is
+between them and their AI apps. `others`: somebody else said or wrote it (a message, a meeting, an invite, a saved page,
+a paste). `unsourced`: no conversation is on record. `never`: a password, card, ID, phone number or a locked note's
+words, a line that repeats a conversation (`said`), one somebody sent (`received`), or one that rests on a conversation
+that is gone (`gone`: it can't be compared); a secret answers only its kind, never its words, and no request moves any of them. A page
+whose own name is one of these gives nothing (`nameStays`). `POST …/export/for-someone {to, lines,
+password, of}` takes the ids of the lines the person left ticked, works them out again from the memory and refuses all of it
+(409 `changed`) when one is no longer there, so what was read is what goes. `of` is what the look was
+asked about: it names the file, and every later file of the same pages carries the same `share`. The file is a `.cicada` for `someone`:
+`pages.json` and `contents.json`, sealed like the one above, or as `memory.zip` when `password` is null. Never a
+conversation or its id, an earlier version, or a page nobody picked beyond its name; pages go by their place in the file,
+not their id, which may be an older name. A line is its words, its day and, for a fact, a tie to another page of the same
+file, named by a canonical predicate. **Never the words a fact rests on, nor a line that repeats any conversation**
+(`said_words.py`): six words in a row, a whole sentence however short, or what the line puts in quotation marks, compared as
+words, whoever spoke. A line is compared with the conversations it rests on and all the ones its page comes from; one with
+no record, or written by an agent or the person themselves, with every conversation, because an agent can look one up word
+for word and write it down. The conversation is read as it is now, not as it was before an edit. Such a line stays whole,
+is listed with why, and nothing is reworded; and a fact that is the person's own sentence is one of them. `$CICADA_HOME/given/<memory id>.json`
+(`given_away.py`) keeps to whom, when and which page and conversation ids, no words, so a later Delete can say whose copy
+stays; it goes with its memory.
+
+**Pages somebody else sent** (ruling 126d; G279; `api/services/from_someone.py`). Opening a `.cicada` for
+`someone` answers `can: "receive"`: its title, the name it claims, the people here, and every line, to be read first.
+`read` holds the file to its shape (sums, types, 60 pages, 40,000 lines, 6 million characters, 32 MB) and writes every
+string again as one line of plain words: no line break, link, picture, comment, code block, number token or character that
+turns text around. Anything else is refused whole (422 `damaged`). `POST /memory-files/{id}/use {"as": "bring_in",
+"from": {"page"} or {"name"}}` needs the person's own answer to who sent it, never their own page. `as_memory` then
+makes a small memory of it: one episode, `source: received`, where every turn is `speaker:<name>:`; pages with
+`received: {from, page, share, made}`, their paragraphs opening *<name> wrote:*; facts with `observer: external:<name>`,
+`source_trust: external`, `origin: received`, their day, and a `speaker` span into that episode. A fact with no tie is
+kept under `states`, which no rule reads. The bring-in carries it across with `received` in its plan: nothing is ticked,
+no conversation is matched, the person's page is never offered, and a pair left unticked goes to `_merge_rejected.yaml`.
+`share` is the same in every file of the same pages, so the review offers to take the earlier one out first
+(`apply {"replace": <mergeId>}`, refused when the person changed what it brought).
+
 **One door for conversations** (G281 stage 2, slice 1; `api/services/private_store.py`). Every read, listing and write
 of a conversation goes through `private_store`, so a later slice can seal them behind it; until then each call does what
 the code it replaced did, byte for byte. A conversation is still named by `<memory>/episodes/<id>.md` (ids, citations by

@@ -31,7 +31,8 @@ def test_the_classes_follow_their_rules():
                 "PUT /devices/tailnet/hostname"}
     # The password-protected export reads this computer's own copy, as the plain one (a GET) does: a POST only so the
     # password is never in an address. It writes nothing to any bank.
-    reads_here = {"POST /banks/{name}/export", "POST /banks/{name}/export/for-my-mac"}
+    reads_here = {"POST /banks/{name}/export", "POST /banks/{name}/export/for-my-mac",
+                  "POST /banks/{name}/export/for-someone/look", "POST /banks/{name}/export/for-someone"}
     for key, cls in r.items():
         if key in own_node | reads_here:
             assert cls == replica_routes.LOCAL, key

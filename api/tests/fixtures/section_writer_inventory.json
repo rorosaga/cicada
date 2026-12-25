@@ -2424,5 +2424,19 @@
       "frontmatter": "fm",
       "disposition": "preserve_frontmatter_guarded"
     }
+  ],
+  "services/from_someone.py": [
+    {
+      "function": "as_memory",
+      "method": "write",
+      "frontmatter": "{'id': eid, 'timestamp': f\"{got['made']}T12:00:00+00:00\", 'received_at': f'{today.isoformat()}T12:00:00+00:00', 'source': SOURCE, 'origin': SOURCE, 'title': f\"{got['title']}, from {name}\", 'processed': True, 'correspondent': {'name': name, 'kind': 'person', 'decided_by': 'person'}, 'received': received}",
+      "disposition": "fresh_frontmatter_untracked"
+    },
+    {
+      "function": "as_memory",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "uninstrumented_guarded"
+    }
   ]
 }

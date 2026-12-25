@@ -29,6 +29,12 @@ struct ConversationDeleteSheet: View {
                 DeleteChoiceRow(title: Copy.RecentlyDeleted.forgetTitle, lines: model.forgetLines, isDefault: false,
                                 isDisabled: model.working || model.count == .counting) { choose(forget: true) }
             }
+            ForEach(model.given, id: \.to) { row in
+                Text(Copy.Share.gave(row.to, DayWords.day(iso: row.on, .long) ?? row.on))
+                    .font(CicadaTheme.bodyFont)
+                    .foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let problem = model.problem {
                 Text(problem)
                     .font(CicadaTheme.captionFont)

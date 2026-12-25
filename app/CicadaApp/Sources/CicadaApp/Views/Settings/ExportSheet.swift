@@ -19,20 +19,23 @@ enum ExportAsk: Equatable {
 
 /// An export asks one question first: who is it for? The answer decides what goes in (G279).
 struct ExportSheet: View {
-    enum Step: Equatable { case who, copyToKeep, myOtherMac }
+    enum Step: Equatable { case who, copyToKeep, myOtherMac, pick, someone([String]) }
 
     let bank: MemoryBank
     let onCancel: () -> Void
     let onExport: (ExportAsk) -> Void
     var onPair: () -> Void = {}
+    /// The pages of the memory that is open; a memory that isn't can't offer them.
+    var candidates: [ProjectAttachCandidate] = []
     @State private var step: Step
 
     init(bank: MemoryBank, step: Step = .who, onCancel: @escaping () -> Void, onExport: @escaping (ExportAsk) -> Void,
-         onPair: @escaping () -> Void = {}) {
+         onPair: @escaping () -> Void = {}, candidates: [ProjectAttachCandidate] = []) {
         self.bank = bank
         self.onCancel = onCancel
         self.onExport = onExport
         self.onPair = onPair
+        self.candidates = candidates
         _step = State(initialValue: step)
     }
 
@@ -45,6 +48,10 @@ struct ExportSheet: View {
             }
         case .myOtherMac:
             MacExportSheet(onBack: { step = .who }, onCancel: onCancel, onExport: onExport, onPair: onPair)
+        case .pick:
+            SharePickSheet(candidates: candidates, onBack: { step = .who }, onCancel: onCancel) { step = .someone($0) }
+        case .someone(let pages):
+            ShareSheet(model: ShareModel(pages: pages, calls: .live(bank: bank.name)), onBack: { step = .pick }, onClose: onCancel)
         }
     }
 
@@ -54,6 +61,11 @@ struct ExportSheet: View {
             VStack(spacing: 0) {
                 choice(Copy.MemoryFile.forMyMac, Copy.MemoryFile.forMyMacDetail) { step = .myOtherMac }
                     .accessibilityIdentifier("export.myOtherMac")
+                if !candidates.isEmpty {
+                    SettingsDivider()
+                    choice(Copy.Share.forSomeone, Copy.Share.forSomeoneDetail) { step = .pick }
+                        .accessibilityIdentifier("export.forSomeone")
+                }
                 SettingsDivider()
                 choice(Copy.MemoryFile.toKeep, Copy.MemoryFile.toKeepDetail) { step = .copyToKeep }
                     .accessibilityIdentifier("export.copyToKeep")

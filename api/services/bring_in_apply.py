@@ -632,6 +632,13 @@ def _step_choices(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: 
                for name, page in merge_rejections.same_rows(b)
                if merge_rejections._pair(name, pages.get(page, page)) not in have   # noqa: SLF001
                and not (a / "entities" / f"{name}.md").exists() and merge_rejections.said_same(a, name) is None)
+    if plan.get("received"):             # two pages the person left apart: no later step joins them by their names
+        ticks = j.get("ticks") or {}
+        for row in plan["pages"]["rows"]:
+            for p in row.get("pairs") or ():
+                if ticks.get(row["b"]) != p["a"] and merge_rejections._pair(row["import_id"], p["a"]) not in have:   # noqa: SLF001
+                    merge_rejections.add_rejected(a, row["import_id"], p["a"])
+                    rejected += 1
     if rejected or split or same:
         paths.append(merge_rejections.FILE)
     a_redirects = page_redirects.load(a)
@@ -726,7 +733,7 @@ def _history(a: Path, b: Path, plan: dict, merge_id: str, bank_id: str, j: dict)
             if have != head:
                 raise ApplyRefused("sha_mismatch", "The other memory changed after it was sealed; it was taken back.")
         name = j.get("name") or "the other computer"
-        msg = _message(SUBJECT_CLOSE.format(name=name), [f"{ref}: kept (trigger: {TRIGGER}/history)"], merge_id,
+        msg = _message(f"Brought in {name}" if plan.get("received") else SUBJECT_CLOSE.format(name=name), [f"{ref}: kept (trigger: {TRIGGER}/history)"], merge_id,
                        [f"{MERGED_FROM_TRAILER}: {bank_id}@{head}"])
         before = _head(a)
         with git_service.write_lock(a):

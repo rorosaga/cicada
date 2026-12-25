@@ -12,7 +12,7 @@ struct MemoryFileLook: Decodable, Equatable {
 
 /// `POST /memory-files/{id}/open` — what it holds, and what can be done with it on this Mac.
 struct MemoryFileOpened: Decodable, Equatable {
-    enum Can: String, Decodable { case open, bringIn = "bring_in", beside }
+    enum Can: String, Decodable { case open, bringIn = "bring_in", beside, receive }
     var id: String
     var name: String
     var made: String?
@@ -24,4 +24,40 @@ struct MemoryFileOpened: Decodable, Equatable {
     var unknown: [String]
     var can: Can
     var why: String?
+    /// For `receive`, somebody else's pages: who the file says it is from, the people here, the ones it could be, and
+    /// every line it holds.
+    var from: String?
+    var people: [Person]?
+    var likely: [String]?
+    var sent: [Page]?
+
+    struct Person: Decodable, Equatable, Identifiable {
+        var id: String
+        var name: String
+    }
+
+    struct Page: Decodable, Equatable {
+        var name: String
+        var type: String
+        var lines: [Line]
+    }
+
+    struct Line: Decodable, Equatable {
+        var kind: String
+        var text: String
+        var date: String?
+    }
+}
+
+/// Who somebody's pages are from, as the person answers it. The file's own word is only a claim.
+enum PagesSender: Hashable {
+    case page(String)
+    case name(String)
+
+    var body: [String: Any] {
+        switch self {
+        case .page(let id): ["page": id]
+        case .name(let name): ["name": name]
+        }
+    }
 }
