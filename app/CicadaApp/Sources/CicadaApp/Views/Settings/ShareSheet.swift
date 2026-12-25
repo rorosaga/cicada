@@ -136,10 +136,7 @@ struct ShareSheet: View {
         HStack(spacing: CicadaTheme.spacingMD) {
             Text(password).font(CicadaTheme.bodyFont.monospaced()).foregroundStyle(CicadaTheme.textPrimary).textSelection(.enabled)
             Spacer(minLength: CicadaTheme.spacingMD)
-            Button(Copy.Share.copy) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(password, forType: .string)
-            }
+            Button(Copy.Share.copy) { AppPasteboard.copy(password) }
         }
         .padding(.vertical, CicadaTheme.spacingSM)
         .padding(.horizontal, CicadaTheme.spacingMD)
