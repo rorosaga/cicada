@@ -121,7 +121,7 @@ outside a bank:** B's checkout and its stores leave the merge folder after an ap
 their own homes and ports with made-up banks, pairs them, and checks the whole path, `kill -9` at each of 15 points,
 B down at each end, and the relay, asking both every 100 ms who is a home. CLI: `cicada home bring-in-device <device>`, `bring-in-apply <id>`, `bring-in-undo <id>`.
 
-**From a file** (proposed ruling, `TODO.md`; G279; `bring_in_remote.plan_from_file`): a `.cicada` file or an older export
+**From a file** (ruling 126b; G279; `bring_in_remote.plan_from_file`): a `.cicada` file or an older export
 is B with no computer behind it. `POST /memory-files/<id>/use {"as": "bring_in"}` plans from it; the review, apply, undo
 and history are the ones above, the history row says `file: true`, and nothing is sealed, told or followed: `followed` and
 `sourceRestored` are null. A plan closed or failed drops the file, so it is opened again rather than retried.

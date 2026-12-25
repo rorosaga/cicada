@@ -47,7 +47,7 @@ nothing masked; the sheet says so, and only a plain `true` asks for it. A value 
 a word of this bank and is masked only where it was said (`RARE_CONVERSATIONS`), as everywhere else. The file's layout is
 unchanged: one top folder named after the bank. There is no command-line export.
 
-**A memory as one file, for the person's other Mac** (proposed ruling, `TODO.md`; G279; `api/services/memory_file.py`,
+**A memory as one file, for the person's other Mac** (ruling 126b; G279; `api/services/memory_file.py`,
 `sealed_memory.py`, `routers/memory_file.py`). `POST /banks/{name}/export/for-my-mac {password, numbers, recentlyDeleted}`
 answers a `.cicada` file: a stored zip of `cicada.json` (format, purpose, version, day: readable before the password, no
 name and no count), `key.age` (a key made for this file, sealed by the password) and `memory.age` (everything else, sealed
