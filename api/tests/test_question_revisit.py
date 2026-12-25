@@ -390,15 +390,17 @@ def _conflict(memory: Path, *, later: str | None) -> None:
     _commit(memory)
 
 
+#: The first reader's own second look (`inbox_tend._confirmed`), before this step's.
+STATES = {"of": "where Tool A runs", "same": True, "states": True}
 PICK_B = {"answered": True, "option": "b", "conversation": "C1", "quote": "Tool A runs on beta-os now, I moved everything"}
 
 
-def test_a_conflict_is_settled_by_the_persons_newest_words_read_twice(memory):
+def test_a_conflict_is_settled_by_the_persons_newest_words_and_two_more_looks_at_them(memory):
     _conflict(memory, later="user: Tool A runs on beta-os now, I moved everything last week.\n")
     calls: list = []
-    fn = _llm(PICK_B, {"option": "b"}, calls=calls)
+    fn = _llm(PICK_B, STATES, {"option": "b"}, calls=calls)
     report = run(question_revisit.tend(memory, _Settings(memory), fn, model="fake-main"))
-    assert report.settled == 1 and len(calls) == 2 and "WRONG" in calls[1]
+    assert report.settled == 1 and len(calls) == 3 and "WRONG" in calls[2]
     row = web_settle.list_settled(memory)[0]
     assert row["rule"] == "said_on_record" and row["episode"] == "ep_2026-10-01_001"
     claims = {c.id: c for c in parse_claims((memory / "entities" / "tool-a.md").read_text())}
@@ -407,7 +409,7 @@ def test_a_conflict_is_settled_by_the_persons_newest_words_read_twice(memory):
 
 def test_a_second_read_that_names_another_option_leaves_the_conflict_alone(memory):
     _conflict(memory, later="user: Tool A runs on beta-os now, I moved everything last week.\n")
-    report = run(question_revisit.tend(memory, _Settings(memory), _llm(PICK_B, {"option": "none"}), model="fake-main"))
+    report = run(question_revisit.tend(memory, _Settings(memory), _llm(PICK_B, STATES, {"option": "none"}), model="fake-main"))
     assert report.settled == 0 and (memory / "inbox" / "inbox-002.md").exists()
 
 

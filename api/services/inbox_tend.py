@@ -231,6 +231,8 @@ MAX_LINES = 6
 MAX_LINE_CHARS = 400
 MAX_PAGE_CHARS = 2000
 MAX_ANSWER_CHARS = 120
+#: What is already held about the subject of a "who or what is it?", shown to its two readers.
+MAX_HELD_CHARS = 700
 _GENERIC_KEYS = frozenset({"both", "neither", "other", "remind_later"})
 #: Move 3: the kinds the whole record may answer, and how many questions one drain searches it for (the tidy with
 #: ``judge=true``: every one).
@@ -2014,10 +2016,11 @@ def _followup_choices(memory_path: Path, fm: dict) -> tuple[dict[str, str], str,
 
 
 def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
-                     tagged: bool = False, latest: bool = False) -> tuple[str, dict[str, str]]:
+                     tagged: bool = False, latest: bool = False, held: str = "") -> tuple[str, dict[str, str]]:
     """The engine's prompt for one question over the person's own lines, and the option keys it may answer with.
     ``tagged``: each line starts with its conversation's tag (``[C1, <day>]``) and the reply names the tag. ``latest``: the
-    lines are in the order said, and where two disagree the later one is the answer."""
+    lines are in the order said, and where two disagree the later one is the answer. ``held``: what a "who or what is it?"
+    was asked with (:func:`_already_held`)."""
     kind = str(fm.get("kind") or "")
     name = str(fm.get("entity_name") or fm.get("entity_mention") or fm.get("entity_id") or "")
     choices: dict[str, str] = {}
@@ -2046,7 +2049,10 @@ def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
         # The answer is checked against the quote by the person's own words (`answer_supported`): so it is the quote's
         # own words, in the person's language, never a rewording of them (audit 2026-11-24: "Their sister, who is moving
         # to Valencia" from "Mi hermana Lucía se muda …" was refused, the question stayed for the person).
-        how = (f"Give the answer in \"answer\": the words of that same line that say it, copied character for "
+        how = (f"What the memory already holds about it: {held or 'nothing'}\n"
+               "An answer adds to that: who or what it is (a role or a job, the kind of thing, whose it is), what they are to "
+               "the person, or how the two know each other.\n"
+               f"Give the answer in \"answer\": the words of that same line that say it, copied character for "
                f"character, in the person's own language and not reworded or translated (at most "
                f"{MAX_ANSWER_CHARS} characters).")
     numbered = "\n".join(lines if tagged else [f"{i + 1}. {ln}" for i, ln in enumerate(lines)])
@@ -2066,6 +2072,16 @@ def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
         f"Reply JSON {reply}."
     )
     return prompt, choices
+
+
+def _already_held(path: Path, fm: dict) -> str:
+    """What was known of X when "who or what is X?" was asked: the question's own text, never the page as it reads now. A
+    run writes what it read before it reads the questions, so the page may hold the answer from the very line that gives it."""
+    try:
+        text = markdown_parser.parse(path).body
+    except Exception:  # noqa: BLE001 - gone or unreadable: what its header kept
+        text = ""
+    return " ".join((text or str(fm.get("suggested_classification") or "")).split())[:MAX_HELD_CHARS] or "nothing"
 
 
 def persons_span(memory_path: Path, episode_id: str, quote: str):
@@ -2180,6 +2196,26 @@ def answer_supported(memory_path: Path, fm: dict, request: dict, quote: str, *, 
     return False
 
 
+#: Words of a ``value-of-…`` label that name no matter by themselves.
+_PLAIN_MATTER = frozenset("state status value current latest new number count total amount date time name type".split())
+
+
+def _says_the_matter(fm: dict, label: str, quote: str) -> bool:
+    """Is a bare option said of the thing asked about? "off", "live", "7" are said of anything: "theirs is off" closed what
+    the state of another switch is (2026-12-25), and a model asked whether it does says yes one time in three. So for a
+    ``value-of-<matter>`` conflict, an option of one or two words counts only in words that also name the matter. A longer
+    option says what it is about."""
+    from api.services import inbox_ask_gate
+
+    predicate = str(fm.get("predicate") or "")
+    if str(fm.get("kind") or "") != "conflict" or not predicate.startswith("value-of-") or len(_fold_name(label).split()) > 2:
+        return True
+    plain = {inbox_ask_gate.stem(w) for w in _PLAIN_MATTER}
+    own = {inbox_ask_gate.stem(w) for name in inbox_ask_gate.names(fm) for w in name.split()}
+    matter = {inbox_ask_gate.stem(w) for w in _fold_name(predicate[len("value-of-"):].replace("-", " ")).split()} - plain - own
+    return not matter or bool(matter & {inbox_ask_gate.stem(w) for w in _fold_name(quote).split()})
+
+
 def _answer_decision(memory_path: Path, path: Path, fm: dict, reply: dict, choices: dict[str, str],
                      episode_id: str, model: str | None, rule: str) -> tuple[Decision | None, str]:
     """The engine's reply → a decision, only on the person's own words located exactly in ``episode_id``."""
@@ -2199,18 +2235,25 @@ def _answer_decision(memory_path: Path, path: Path, fm: dict, reply: dict, choic
         request = {"action": "resolve", "option_key": key}
         if not answer_supported(memory_path, fm, request, quote, label=choices[key]):
             return None, "quote_says_otherwise"
+        if not _says_the_matter(fm, choices[key], quote):
+            return None, "matter_not_said"
         return Decision(path.stem, kind, rule, request, answer=choices[key], quote=words, model=model), ""
     if kind == "merge_suggestion":
         key = str(reply.get("option") or "").strip()
         target = str(fm.get("merge_target_hint") or "")
         if key not in choices or not target:
             return None, "no_option"
+        if len({_fold_name(n) for n in choices["merge"].split(" is ", 1)}) == 1:
+            return None, "same_name"   # "Alex is Alex": two of one name, which no words of that name tell apart
         request = ({"action": "merge", "merge_target": target} if key == "merge"
                    else {"action": "reject", "merge_target": target})
         return Decision(path.stem, kind, rule, request, answer=choices[key], quote=words, model=model), ""
     answer = " ".join(str(reply.get("answer") or "").split())[:MAX_ANSWER_CHARS]
     if not answer:
         return None, "no_answer"
+    if str(fm.get("asks") or "") != "name" and not inbox_ask_gate.named_in(
+            inbox_ask_gate.with_page_names(memory_path, fm), quote):
+        return None, "subject_not_named"   # words that do not say X cannot, by themselves, say who or what X is
     if str(fm.get("asks") or "") == "name" and name_or_thing.names_a_thing(memory_path, answer, quote):
         return None, "names_a_thing"   # a company's or a product's name is nobody's: the question stays open
     if str(fm.get("asks") or "") == "name" and answer_supported(
@@ -2231,36 +2274,85 @@ def _answer_decision(memory_path: Path, path: Path, fm: dict, reply: dict, choic
 async def read_answer(memory_path: Path, path: Path, fm: dict, episode_id: str, lines: list[str],
                       llm_fn) -> tuple[Decision | None, str]:
     """Ask the engine whether the person's lines answer the question; a decision only on their located words."""
-    prompt, choices = _question_prompt(memory_path, fm, lines)
+    prompt, choices = _question_prompt(memory_path, fm, lines, held=_already_held(path, fm))
     reply, model = await _ask(llm_fn, prompt)
     d, why = _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, "said_in_conversation")
-    return await _confirmed(llm_fn, fm, d, why)
+    return await _confirmed(memory_path, path, llm_fn, fm, d, why)
 
 
-async def _confirmed(llm_fn, fm: dict, d: Decision | None, why: str) -> tuple[Decision | None, str]:
-    """A free-text answer taken from the person's words is read twice (ruling 74a: a read is added where it buys
-    accuracy). The first read copies the words and the code finds them; this one sees only the line, the question and the
-    answer and says whether the line itself states it. The check that the answer's words are in the quote cannot tell a
-    line that defines the subject from one that merely names it, and it refused a right answer in another language
-    (audit 2026-11-24: "Mi hermana Lucía …" and an answer in English); with the answer now the line's own words, this
-    read is what keeps a passing mention from settling "who is it?". A decision that is not a free-text answer passes."""
-    if d is None or d.kind != "clarification" or str((d.request or {}).get("action") or "") != "answer" or d.quote is None:
+async def _confirmed(memory_path: Path, path: Path, llm_fn, fm: dict, d: Decision | None,
+                     why: str) -> tuple[Decision | None, str]:
+    """An answer taken from the person's words is read twice (ruling 74a: a read is added where it buys accuracy). The
+    first read copies the words and the code finds them; this one sees only the line, the question and the answer, and says
+    what the line does. The code's own check cannot tell a line that answers from one that merely holds the words.
+
+    * "who or what is X?": the line has to say who or what it is, of this X, and something not held already. Asked as one
+      yes or no, "had a call with him, he sent me the exercise" passed as who somebody is (a real night, 2026-12-25), and
+      "you run the X team" as what X is; so what the line does is asked for by name.
+    * a picked option (a conflict, a "same as?", how something went), since 2026-12-25: that the line states that option of
+      this very thing. "Theirs is off" had closed what the state of another switch is.
+
+    A name question's nickname passes: it settles nothing."""
+    action = str((d.request or {}).get("action") or "") if d is not None else ""
+    if d is None or d.quote is None or action == NICKNAME_ACTION:
         return d, why
-    line = d.quote.get("quote") or ""
+    head = ("A person wrote this line in one of their own conversations:\n\n"
+            f"\"{d.quote.get('quote') or ''}\"\n\nOpen question about their memory: {_asked(memory_path, fm)}\n")
+    if d.kind == "clarification" and str(fm.get("asks") or "") != "name":
+        prompt = (
+            f"{head}What the memory already holds about it: {_already_held(path, fm)}\n"
+            f"Proposed answer: {d.answer}\n\n"
+            "Judge the line by itself.\n"
+            "\"says\": what it does with the subject of the question. \"what_it_is\": it states who or what the subject is: "
+            "their role or job, what kind of thing it is, whose it is, what they are to the person or how the two know each "
+            "other. \"what_happened\": it tells something the subject did, sent or said, or that was done with it. "
+            "\"its_name\": it only gives or repeats what it is called, also with a word around it (\"the X team\" for X). "
+            "\"mention\": the subject only comes up.\n"
+            "\"same\": true only when nothing suggests the line may mean another one of that name.\n"
+            "\"new\": false when what the memory already holds states that already, or the line does not say who or what the "
+            "subject is; what it only leads one to expect is still new.\n"
+            "Reply JSON {\"says\": \"what_it_is\"|\"what_happened\"|\"its_name\"|\"mention\", \"same\": true|false, "
+            "\"new\": true|false}.")
+        reply, _model = await _ask(llm_fn, prompt)
+        ok = reply.get("says") == "what_it_is" and reply.get("same") is True and reply.get("new") is True
+        return (d, why) if ok else (None, "answer_not_stated")
+    named = str(fm.get("asks") or "") == "name"
     prompt = (
-        "A person wrote this line in one of their own conversations:\n\n"
-        f"\"{line}\"\n\nOpen question about their memory: {fm.get('question') or fm.get('title') or ''}\n"
-        f"Proposed answer: {d.answer}\n\n"
-        "Does that line, by itself, plainly state the answer to the question: what or who it is, in the line's own "
-        "terms? A line that only mentions the subject, or from which the answer would have to be guessed, does not. "
+        f"{head}{_option_facts(memory_path, fm)}Proposed answer: {d.answer}\n\n"
+        "Judge the line by itself.\n"
+        "\"of\": in a few words, what the line says this of: which thing or person, and which matter.\n"
+        "\"same\": true only when that is the very thing and the very matter the question asks about. False when it is "
+        "another one, or when the line leaves open which one it means.\n"
+        "\"states\": true only when the line plainly states the proposed answer. False when it only mentions the subject, or "
+        "when the answer would have to be guessed. "
         + ("The question asks for a person's own name: the name of a company, a product, a project or a place, or of "
-           "somebody else in the line, does not answer it. " if str(fm.get("asks") or "") == "name" else "") +
-        "Reply JSON {\"states\": true|false}."
-    )
+           "somebody else in the line, does not answer it. " if named else "") +
+        "\nReply JSON {\"of\": \"<words>\", \"same\": true|false, \"states\": true|false}.")
     reply, _model = await _ask(llm_fn, prompt)
-    if reply.get("states") is True:
-        return d, why
-    return None, "answer_not_stated"
+    return (d, why) if reply.get("states") is True and reply.get("same") is True else (None, "answer_not_stated")
+
+
+def _option_facts(memory_path: Path, fm: dict) -> str:
+    """The facts a conflict's options stand for, whole: its question may name the matter by a label nobody said."""
+    from api.services.claims import parse_claims
+
+    ids = [str(o.get("claim_id")) for o in inbox_questions.normalize_options(fm.get("options")) if o.get("claim_id")]
+    page = _page(memory_path, str(fm.get("entity_id") or "")) if ids and str(fm.get("kind") or "") == "conflict" else None
+    if page is None:
+        return ""
+    try:
+        held = {c.id: c.text for c in parse_claims(page[2])}
+    except Exception:  # noqa: BLE001
+        return ""
+    facts = [" ".join(str(held[i]).split())[:MAX_LINE_CHARS] for i in ids if held.get(i)]
+    return "What the memory holds, one of which is true:\n" + "\n".join(f"- {f}" for f in facts) + "\n" if facts else ""
+
+
+def _asked(memory_path: Path, fm: dict) -> str:
+    """The question in the words it is put to the person in (a follow-up's are made when it is served, never stored)."""
+    if str(fm.get("kind") or "") == "followup":
+        return _followup_choices(memory_path, fm)[1]
+    return str(fm.get("question") or fm.get("title") or f"About {fm.get('entity_name') or fm.get('entity_id') or ''}")
 
 
 # --------------------------------------------------------------------------- move 3: answered anywhere in the record
@@ -2415,7 +2507,7 @@ def record_lines(memory_path: Path, fm: dict) -> list[tuple[str, str, str]]:
 #: (ids and a hash; a restart reads each once more).
 _RECORD_READ: dict[tuple[str, str], str] = {}
 _NOT_ANSWERED = frozenset({"not_answered", "quote_not_found", "no_option", "no_answer", "quote_says_otherwise",
-                           "answer_not_stated"})
+                           "answer_not_stated", "same_name", "subject_not_named", "matter_not_said"})
 
 
 def _record_key(memory_path: Path, path: Path) -> tuple[str, str]:
@@ -2445,14 +2537,15 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *,
     key = _record_key(memory_path, path)
     if memory is not None and memory.get(key) == seen:
         return None, "not_on_record"
-    prompt, choices = _question_prompt(memory_path, fm, lines, tagged=True, latest=latest)
+    prompt, choices = _question_prompt(memory_path, fm, lines, tagged=True, latest=latest,
+                                       held=_already_held(path, fm))
     reply, model = await _ask(llm_fn, prompt)
     d, why = None, "not_answered"
     if reply.get("answered") is True:
         episode_id = episodes.get(str(reply.get("conversation") or "").strip().strip("[]").split(",")[0].strip(), "")
         d, why = ((None, "quote_not_found") if not episode_id else
                   _answer_decision(memory_path, path, fm, reply, choices, episode_id, model, rule))
-        d, why = await _confirmed(llm_fn, fm, d, why)
+        d, why = await _confirmed(memory_path, path, llm_fn, fm, d, why)
     if d is not None:
         d.guard = guard
         if memory is not None:
