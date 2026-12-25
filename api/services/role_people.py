@@ -759,7 +759,7 @@ def calls_them(quote: str, names: list[str], cls: str) -> bool:
     name = rf"(?<!\w)(?:{either(names)})(?!\w)(?!\s+(?-i:[A-Z]))"
     not_told = "".join(rf"(?<!\b{verb}\s)" for verb in ("tell", "told", "ask", "asked", "show", "showed", "text", "texted",
                                                        "gave", "give", "dije a", "digo a"))
-    dash = r"(?:\s*\(\s*|\s+[-–—]+\s+)"
+    dash = r"(?:\s*\(\s*|\s+[-\u2013\u2014]+\s+)"
     # "she" is the one person the words just before it name: nobody else, by a name or by a relation, stands in between.
     for found in re.finditer(rf"{name}(?P<between>[^\n.!?]{{0,80}}[.!?,;:]\s*)(?:(?:yes|yeah|yep|si|and|y)\b[\s,]*)*"
                              rf"(?:s?he|ella|el)(?:\s+(?:is|es)|'s)\s+{my}(?!')", text, re.IGNORECASE):
