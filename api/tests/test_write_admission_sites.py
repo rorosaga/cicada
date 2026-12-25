@@ -530,6 +530,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     # G279: the same for the person's other Mac; a file being opened waits in $CICADA_HOME/incoming, and only `use`
     # makes a memory of it (a new folder, then the switch) or hands it to the bring-in's plan.
     "POST /banks/{name}/export/for-my-mac": (OUTSIDE, None),
+    "POST /banks/{name}/export/for-someone/look": (NONE, None),
+    "POST /banks/{name}/export/for-someone": (OUTSIDE, None),   # and to whom, in $CICADA_HOME/given
     "POST /memory-files": (OUTSIDE, None),
     "POST /memory-files/{file_id}/open": (OUTSIDE, None),
     "POST /memory-files/{file_id}/use": (BANKS, None),

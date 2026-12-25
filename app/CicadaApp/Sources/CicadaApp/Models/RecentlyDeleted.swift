@@ -16,12 +16,19 @@ struct ForgetPreview: Codable, Equatable {
     var questionsRemoved = 0
     var filesChanged = 0
     var keptBecause: [String] = []
+    /// Who was given something it stood behind (G279): their copy stays.
+    var given: [Given] = []
+
+    struct Given: Codable, Equatable {
+        var to: String
+        var on: String
+    }
 
     enum CodingKeys: String, CodingKey {
         case pagesRemoved = "pages_removed", pagesKept = "pages_kept", claimsRemoved = "claims_removed"
         case claimsTrimmed = "claims_trimmed", linesRemoved = "lines_removed", edgesRemoved = "edges_removed"
         case hubEntriesRemoved = "hub_entries_removed", heldNamesChanged = "held_names_changed"
-        case questionsRemoved = "questions_removed", filesChanged = "files_changed", keptBecause = "kept_because"
+        case questionsRemoved = "questions_removed", filesChanged = "files_changed", keptBecause = "kept_because", given
     }
 
     init() {}
@@ -40,6 +47,7 @@ struct ForgetPreview: Codable, Equatable {
         questionsRemoved = int(.questionsRemoved)
         filesChanged = int(.filesChanged)
         keptBecause = (try? c.decodeIfPresent([String].self, forKey: .keptBecause)) ?? []
+        given = (try? c.decodeIfPresent([Given].self, forKey: .given)) ?? []
     }
 
     /// Nothing but this conversation rests on anything else: the second choice removes no more than the first.

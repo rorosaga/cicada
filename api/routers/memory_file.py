@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.config import Settings, get_settings
 from api.routers.banks import EXPORT_WAITS, _activated, _refuse_switch_during_drain, only_here
-from api.services import bank_registry, memory_file, private_store, sealed_export
+from api.services import bank_registry, for_someone, memory_file, private_store, sealed_export
 
 router = APIRouter()
 HERE = "Do this on the computer that keeps this memory."
@@ -61,6 +61,54 @@ async def export_for_my_mac(name: str, request: Request, settings: Settings = De
         return _refused(exc)
     except sealed_export.SealError as exc:
         raise HTTPException(500, memory_file.FAILED if str(exc) == sealed_export.FAILED else str(exc)) from None
+    return FileResponse(path, media_type="application/octet-stream", filename=path.name,
+                        background=BackgroundTask(private_store.unlink, path, missing_ok=True))
+
+
+@router.post("/banks/{name}/export/for-someone/look")
+async def look_for_someone(name: str, request: Request, settings: Settings = Depends(get_settings)):
+    """``{"pages": ["<id>", …]}`` in, a project standing for its pages; every line they would give out, each saying
+    whether it goes, waits for a tick or never goes (`for_someone.look`). Nothing is written."""
+    only_here(request, HERE)
+    body = await _body(request)
+    pages = body.get("pages")
+    if not isinstance(pages, list) or not all(isinstance(p, str) for p in pages):
+        raise HTTPException(400, "Say which pages.")
+    try:
+        return await run_in_threadpool(lambda: for_someone.look(settings.memory_root, name, pages))
+    except bank_registry.UnknownBank as exc:
+        raise HTTPException(404, str(exc))
+    except memory_file.FileRefused as exc:
+        return _refused(exc)
+
+
+@router.post("/banks/{name}/export/for-someone")
+async def export_for_someone(name: str, request: Request, settings: Settings = Depends(get_settings)):
+    """``{"to": "…", "lines": {"<page>": ["<line id>", …]}, "password": "…" | null}`` in, the ``.cicada`` file out:
+    those lines and nothing else. ``"of"``: the pages the look was asked about, which name the file. 409 while Sleep runs, or when one of them changed since it was looked at."""
+    only_here(request, HERE)
+    body = await _body(request)
+    lines = body.get("lines")
+    if not isinstance(lines, dict) or not all(isinstance(v, list) and all(isinstance(i, str) for i in v)
+                                              for v in lines.values()):
+        raise HTTPException(400, "Say which lines.")
+    of = body.get("of")
+    if of is not None and not (isinstance(of, list) and all(isinstance(p, str) for p in of)):
+        raise HTTPException(400, "Say which pages.")
+    if "password" not in body:      # a file with no password is asked for, never what a missing word gives
+        raise HTTPException(400, "Say the password, or that there is none.")
+    if _sleeping():
+        raise HTTPException(409, EXPORT_WAITS)
+    try:
+        path = await run_in_threadpool(lambda: for_someone.make(
+            settings.memory_root, name, body.get("to"), lines, body["password"], of=of))
+    except bank_registry.UnknownBank as exc:
+        raise HTTPException(404, str(exc))
+    except memory_file.FileRefused as exc:
+        return _refused(exc)
+    except sealed_export.SealError as exc:
+        status = 500 if str(exc) in (sealed_export.FAILED, sealed_export.MISSING) else 400
+        raise HTTPException(status, memory_file.FAILED if str(exc) == sealed_export.FAILED else str(exc)) from None
     return FileResponse(path, media_type="application/octet-stream", filename=path.name,
                         background=BackgroundTask(private_store.unlink, path, missing_ok=True))
 
