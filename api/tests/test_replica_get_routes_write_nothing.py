@@ -37,7 +37,7 @@ def _snapshot(bank: Path) -> dict[str, str]:
 @pytest.fixture
 def copy(tmp_path, monkeypatch):
     from api import config
-    from api.services import replica
+    from api.services import backup, replica
 
     bank = _bank(tmp_path)
     monkeypatch.setenv("CICADA_HOME", str(tmp_path / "home"))
@@ -48,8 +48,11 @@ def copy(tmp_path, monkeypatch):
     from api.main import app
 
     with TestClient(app) as client:
+        assert backup._THREAD.is_alive(), "a copy asks its home whether it keeps the backups"
         yield client, bank, app
     config.get_settings.cache_clear()
+    # It once outlived the app, and 30 seconds later wrote a `backup` folder into another test's home.
+    assert not backup._THREAD.is_alive(), "the backup schedule ends with the app that started it"
 
 
 def test_every_get_route_on_a_copy_writes_nothing_and_never_answers_500(copy):

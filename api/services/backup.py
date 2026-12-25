@@ -663,25 +663,29 @@ def _send_restore(request, r: dict) -> None:
 
 
 _THREAD: threading.Thread | None = None
-_STOP = threading.Event()
+_STOP = threading.Event()   # the running schedule's own: `start` makes a new one, so an old thread never comes back to life
 _WAKE = threading.Event()
+FIRST_S = 30
 
 
 def start() -> None:
     """The backup computer's one schedule (a copy runs no other): ask the home every :data:`POLL_S` seconds whether it
-    is the backup place, and act only when it is."""
-    global _THREAD
-    if _THREAD is not None and _THREAD.is_alive():
+    is the backup place, and act only when it is. :func:`stop` ends it with the backend that started it."""
+    global _THREAD, _STOP
+    if _THREAD is not None and _THREAD.is_alive() and not _STOP.is_set():
         return
-    _STOP.clear()
+    stopped = _STOP = threading.Event()
+    _WAKE.clear()
 
     def loop() -> None:
-        time.sleep(30)
-        while not _STOP.is_set():
+        stopped.wait(FIRST_S)
+        while not stopped.is_set():
             try:
                 run_once()
             except Exception as exc:  # noqa: BLE001 - one failed pass never stops the next
                 logger.warning(f"backup: a pass failed ({type(exc).__name__})")
+            if stopped.is_set():
+                return
             _WAKE.wait(POLL_S)
             _WAKE.clear()
 
@@ -693,6 +697,8 @@ def wake() -> None:
     _WAKE.set()
 
 
-def stop() -> None:
+def stop(timeout: float = 2.0) -> None:
     _STOP.set()
     _WAKE.set()
+    if _THREAD is not None and _THREAD is not threading.current_thread():
+        _THREAD.join(timeout)

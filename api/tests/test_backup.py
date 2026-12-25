@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
+import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -371,3 +373,31 @@ def test_a_device_token_may_not_choose_the_backup_or_restore_but_the_backup_comp
         assert auth._refusal(device, method, path, proven=True) is None  # noqa: SLF001
     phone = _Device("dev_phone", kind="capture")
     assert auth._refusal(phone, "GET", "/backup/device/plan", proven=True)  # noqa: SLF001
+
+
+def test_the_schedule_stops_and_starts_again(monkeypatch):
+    passes = []
+    monkeypatch.setattr(backup, "FIRST_S", 0)
+    monkeypatch.setattr(backup, "run_once", lambda: passes.append(threading.current_thread()))
+
+    def ran(thread, n=1):
+        end = time.monotonic() + 10
+        while passes.count(thread) < n and time.monotonic() < end:
+            time.sleep(0.01)
+        return passes.count(thread) >= n
+
+    try:
+        backup.start()
+        first = backup._THREAD
+        backup.start()
+        assert backup._THREAD is first and ran(first), "one schedule, however often it is started"
+        backup.stop()
+        done = len(passes)
+        assert not first.is_alive()
+        backup.wake()
+        assert len(passes) == done, "nothing runs once it has stopped"
+        backup.start()
+        assert backup._THREAD is not first and ran(backup._THREAD)
+    finally:
+        backup.stop()
+
