@@ -81,7 +81,7 @@ final class BankExportRenderTests: XCTestCase {
         func model(_ phase: ShareModel.Phase = .ready, to: String = "Sam") -> ShareModel {
             let m = ShareModel(pages: [], calls: ShareCalls(
                 look: { _ in try await Task.sleep(for: .seconds(60)); throw CancellationError() },
-                export: { _, _, _ in throw CancellationError() }, destination: { _ in nil }, confirm: { false }), phase: phase)
+                export: { _, _, _, _ in throw CancellationError() }, destination: { _ in nil }, confirm: { false }), phase: phase)
             if phase == .ready { m.show(ShareForSomeoneTests.look); m.to = to }
             return m
         }
@@ -103,7 +103,7 @@ final class BankExportRenderTests: XCTestCase {
             let target = made.appendingPathExtension("cicada")
             try Data().write(to: made)
             defer { try? FileManager.default.removeItem(at: target) }
-            let saved = ShareModel(pages: [], calls: ShareCalls(look: { _ in ShareForSomeoneTests.look }, export: { _, _, _ in made },
+            let saved = ShareModel(pages: [], calls: ShareCalls(look: { _ in ShareForSomeoneTests.look }, export: { _, _, _, _ in made },
                                                                 destination: { _ in target }, confirm: { true }))
             await saved.read()
             saved.to = "Sam"

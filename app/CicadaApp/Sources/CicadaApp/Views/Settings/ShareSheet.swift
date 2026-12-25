@@ -321,7 +321,7 @@ extension ShareCalls {
     static func live(bank: String) -> ShareCalls {
         ShareCalls(
             look: { try await APIClient.shared.lookForSomeone(name: bank, pages: $0) },
-            export: { try await APIClient.shared.exportForSomeone(name: bank, to: $0, lines: $1, password: $2) },
+            export: { try await APIClient.shared.exportForSomeone(name: bank, to: $0, of: $1, lines: $2, password: $3) },
             destination: { name in
                 let panel = NSSavePanel()
                 panel.nameFieldStringValue = name

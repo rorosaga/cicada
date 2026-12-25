@@ -85,20 +85,23 @@ async def look_for_someone(name: str, request: Request, settings: Settings = Dep
 @router.post("/banks/{name}/export/for-someone")
 async def export_for_someone(name: str, request: Request, settings: Settings = Depends(get_settings)):
     """``{"to": "…", "lines": {"<page>": ["<line id>", …]}, "password": "…" | null}`` in, the ``.cicada`` file out:
-    those lines and nothing else. 409 while Sleep runs, or when one of them changed since it was looked at."""
+    those lines and nothing else. ``"of"``: the pages the look was asked about, which name the file. 409 while Sleep runs, or when one of them changed since it was looked at."""
     only_here(request, HERE)
     body = await _body(request)
     lines = body.get("lines")
     if not isinstance(lines, dict) or not all(isinstance(v, list) and all(isinstance(i, str) for i in v)
                                               for v in lines.values()):
         raise HTTPException(400, "Say which lines.")
+    of = body.get("of")
+    if of is not None and not (isinstance(of, list) and all(isinstance(p, str) for p in of)):
+        raise HTTPException(400, "Say which pages.")
     if "password" not in body:      # a file with no password is asked for, never what a missing word gives
         raise HTTPException(400, "Say the password, or that there is none.")
     if _sleeping():
         raise HTTPException(409, EXPORT_WAITS)
     try:
         path = await run_in_threadpool(lambda: for_someone.make(
-            settings.memory_root, name, body.get("to"), lines, body["password"]))
+            settings.memory_root, name, body.get("to"), lines, body["password"], of=of))
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
     except memory_file.FileRefused as exc:
