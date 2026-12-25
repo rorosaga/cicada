@@ -305,7 +305,7 @@ def _outer(**header) -> bytes:
 @pytest.mark.parametrize("data,code", [
     (b"", "not_ours"), (b"hello", "not_ours"), (b"PK\x03\x04" + b"\0" * 80, "not_ours"),
     (_outer(cicada_memory=2), "newer"), (_outer(**{"for": "someone"}), "newer"), (_outer(cicada_memory="1"), "not_ours"),
-])
+], ids=["empty", "words", "cut-zip", "newer", "for-a-group", "no-number"])      # a zip's own bytes hold the second it was made
 def test_what_is_not_one_is_refused_before_a_password(macs, data, code):
     client = macs.be("new")
     resp = client.post("/memory-files", content=data)
