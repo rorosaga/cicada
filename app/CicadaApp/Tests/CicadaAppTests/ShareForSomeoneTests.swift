@@ -8,17 +8,19 @@ final class ShareForSomeoneTests: XCTestCase {
     static let look = try! JSONDecoder().decode(ShareLook.self, from: Data(#"""
     {"title": "Alpha Project", "morePages": 0, "password": "maple-orbit-tin-river-lamp", "pages": [
      {"id": "alpha-project", "name": "Alpha Project", "type": "project", "ticked": true, "more": 0, "lines": [
-      {"id": "a1", "kind": "text", "text": "Alpha Project is a small arm that sorts parts by weight.", "date": "2026-05-01", "state": "go", "why": null, "quote": null},
-      {"id": "a2", "kind": "fact", "text": "The arm has six joints", "date": "2026-05-01", "state": "go", "why": null, "quote": "it has six joints now"},
-      {"id": "a3", "kind": "fact", "text": "The motor is a bad pick", "date": "2026-05-02", "state": "others", "why": null, "quote": null},
-      {"id": "a4", "kind": "text", "text": "Buy bolts before Friday.", "date": null, "state": "unsourced", "why": null, "quote": null},
-      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "password", "quote": null},
-      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "number", "quote": null},
-      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "number", "quote": null}]},
+      {"id": "a1", "kind": "text", "text": "Alpha Project is a small arm that sorts parts by weight.", "date": "2026-05-01", "state": "go", "why": null},
+      {"id": "a2", "kind": "fact", "text": "The arm has six joints", "date": "2026-05-01", "state": "go", "why": null},
+      {"id": "a3", "kind": "fact", "text": "The motor is a bad pick", "date": "2026-05-02", "state": "others", "why": null},
+      {"id": "a4", "kind": "text", "text": "Buy bolts before Friday.", "date": null, "state": "unsourced", "why": null},
+      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "said"},
+      {"id": "", "kind": "text", "text": "", "date": null, "state": "never", "why": "said"},
+      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "password"},
+      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "number"},
+      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "number"}]},
      {"id": "gripper-part", "name": "Gripper", "type": "concept", "ticked": true, "more": 0, "lines": [
-      {"id": "g1", "kind": "fact", "text": "The gripper holds two kilos", "date": "2026-05-03", "state": "go", "why": null, "quote": null}]},
+      {"id": "g1", "kind": "fact", "text": "The gripper holds two kilos", "date": "2026-05-03", "state": "go", "why": null}]},
      {"id": "bob-example", "name": "Bob Example", "type": "person", "ticked": false, "more": 0, "lines": [
-      {"id": "b1", "kind": "fact", "text": "Bob works in the lab", "date": "2026-05-03", "state": "go", "why": null, "quote": null}]}]}
+      {"id": "b1", "kind": "fact", "text": "Bob works in the lab", "date": "2026-05-03", "state": "go", "why": null}]}]}
     """#.utf8))
 
     private func model(export: @escaping (String, [String], [String: [String]], String?) async throws -> URL = { _, _, _, _ in throw URLError(.unknown) },
@@ -32,7 +34,7 @@ final class ShareForSomeoneTests: XCTestCase {
         await m.read()
         XCTAssertEqual(m.picks, ["alpha-project": ["a1", "a2"], "gripper-part": ["g1"]])
         XCTAssertEqual(Copy.Share.left(others: m.left(.others), unsourced: m.left(.unsourced), kept: m.kept),
-                       "1 line others told you, 1 line with no conversation behind it, 1 password, 2 phone numbers")
+                       "1 line others told you, 1 line with no conversation behind it, 2 lines that repeat a conversation, 1 password, 2 phone numbers")
         XCTAssertFalse(m.ready, "it isn't for anyone yet")
     }
 
@@ -92,6 +94,18 @@ final class ShareForSomeoneTests: XCTestCase {
         await changed.export()
         XCTAssertEqual(changed.phase, .ready)
         XCTAssertEqual(changed.problem, "Something in these pages changed since you looked. Look again, then export.")
+    }
+
+    /// The sentence is the rule `said_words` holds, and what never goes is counted by why.
+    func testTheSheetSaysWhatOfAConversationStaysAndWhatElseTheFileHas() throws {
+        XCTAssertEqual(Copy.Share.conversations, "No conversation goes, nor six words in a row from one you have here.")
+        XCTAssertEqual(Copy.Share.neverGo(["said": 1, "gone": 1]),
+                       "1 line that repeats a conversation, 1 line from a conversation that's gone: never in this file.")
+        XCTAssertEqual(Copy.Share.alsoThere("Sam"),
+                       "The file also has your name, the day, what kind each page is and which facts link two of them. Sam's name isn't in it.")
+        let named = try JSONDecoder().decode(ShareLook.Page.self, from: Data(
+            #"{"id": "a", "name": "A", "type": "concept", "ticked": true, "nameStays": true, "more": 0, "lines": []}"#.utf8))
+        XCTAssertEqual(named.nameStays, true)
     }
 
     func testTheFilesNameIsTheProjectsAndCanNameNoFolder() {

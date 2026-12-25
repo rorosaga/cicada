@@ -116,7 +116,8 @@ struct ShareSheet: View {
 
     private func pageRow(_ page: ShareLook.Page) -> some View {
         let given = model.given(page)
-        let detail = !model.isOn(page) ? Copy.Share.onlyTheName(model.name, person: page.type == "person")
+        let detail = page.nameStays == true ? Copy.Share.nameStays
+            : !model.isOn(page) ? Copy.Share.onlyTheName(model.name, person: page.type == "person")
             : given.isEmpty ? Copy.Share.nothingToGive : Copy.Share.gives(given)
         return Toggle(isOn: Binding(get: { model.isOn(page) }, set: { model.set(page, $0) })) {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
@@ -192,7 +193,7 @@ struct ShareSheet: View {
     private func lineRow(_ line: ShareLook.Line, in page: ShareLook.Page, whose: Bool = false) -> some View {
         let day = DayWords.day(iso: line.date, .long)
         let why = !whose ? nil : line.state == .others ? Copy.Share.othersTitle : Copy.Share.unsourcedTitle
-        let under = [why, day, line.quote.map { "\u{201C}\($0)\u{201D}" }].compactMap { $0 }.joined(separator: " · ")
+        let under = [why, day].compactMap { $0 }.joined(separator: " · ")
         return Toggle(isOn: Binding(get: { model.isOn(line, in: page) }, set: { model.set(line, in: page, $0) })) {
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                 Text(line.text).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary)

@@ -10,8 +10,13 @@ their day. Never a conversation, a history, a hidden number, Recently Deleted or
   person's own with their AI apps, their notes, or a line that is theirs in a talk with other people.
 
 What someone else said or wrote (a message, a meeting, a saved page, a file that isn't theirs) is ``others``; a line
-with no conversation on record is ``unsourced``. Both stay out until the person ticks that line. A password, card, ID or
-phone number, and anything from a locked note, is ``never``: no tick moves it, here or in a request.
+with no conversation on record is ``unsourced``. Both stay out until the person ticks that line.
+
+**What no tick moves** is ``never``, here or in a request: a password, card, ID or phone number; anything from a locked
+note; and **a line that repeats a conversation** (`said_words`), whoever said it and wherever it was said. A fact that is
+the person's own sentence word for word is one: it says how they said it, and what goes to somebody else is only what is
+so. A line that rests on a conversation that is gone can't be compared with it, so it stays too. Nothing is
+reworded: the line stays whole, and is counted.
 
 **What was read is what goes.** Every line has an id made from its page and its words. The file is built again from the
 memory from the ids the person left ticked; one that isn't there any more stops it, in words, so nothing the person
@@ -35,7 +40,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import private_store, sealed_export, sealed_memory
+from api.services import private_store, said_words, sealed_export, sealed_memory
 from api.services.memory_file import CONTENTS, SUFFIX, FileRefused
 
 FOR_SOMEONE = "someone"
@@ -43,11 +48,11 @@ PAGES = "pages.json"
 #: The part's name when the file has no password: the same zip `sealed_memory` would have sealed.
 OPEN_PART = "memory.zip"
 GO, OTHERS, UNSOURCED, NEVER = "go", "others", "unsourced", "never"
+SAID, GONE, LOCKED = "said", "gone", "locked"
 TEXT, FACT = "text", "fact"
 MOST_PAGES = 60
 #: Lines of one page. The longest pages hold thousands of facts nobody could read through; what is over is counted.
 MOST_LINES = 600
-MOST_QUOTE = 300
 _SECTIONS = {"summary": TEXT, "article": TEXT, "key_facts": FACT}
 _WIKILINK = re.compile(r"\[\[([^\]|]+)(?:\|([^\]]+))?\]\]")
 _LINK = re.compile(r"!?\[([^\]]*)\]\([^)\s]*(?:\s+\"[^\"]*\")?\)")
@@ -55,6 +60,7 @@ _LINK = re.compile(r"!?\[([^\]]*)\]\([^)\s]*(?:\s+\"[^\"]*\")?\)")
 CHANGED = "Something in these pages changed since you looked. Look again, then export."
 NOTHING = "Tick at least one line to give."
 NO_NAME = "Say who it is for."
+UNCHECKED = "These pages couldn't be compared with your conversations, so nothing was exported. Try again."
 
 
 @dataclass
@@ -64,9 +70,8 @@ class Line:
     text: str
     state: str
     date: str | None = None
-    why: str | None = None                # for `never`: password, card, bank, id, key, seed, number, locked
+    why: str | None = None                # for `never`: said, gone, locked, or a secret's kind
     claim: object | None = None
-    quote: str | None = None
     episodes: tuple[str, ...] = ()
 
     @property
@@ -75,11 +80,11 @@ class Line:
 
     def shown(self) -> dict:
         """What the person reads before they give it: everything the file would say of this line. One that never goes is
-        counted by its kind: its words are a password or a number, and stay off the screen."""
+        counted by its kind, and its words stay off the screen."""
         if self.state == NEVER:
-            return {"id": "", "kind": self.kind, "text": "", "date": None, "state": NEVER, "why": self.why, "quote": None}
+            return {"id": "", "kind": self.kind, "text": "", "date": None, "state": NEVER, "why": self.why}
         return {"id": self.id, "kind": self.kind, "text": self.text, "date": self.date, "state": self.state,
-                "why": None, "quote": self.quote}
+                "why": None}
 
 
 @dataclass
@@ -131,17 +136,25 @@ class _Sources:
         return bool(roles) and roles <= {"user", "assistant"}
 
     def said(self, ev) -> bool:
-        """Is this quote in the person's own turn, as the conversation's record says today?"""
+        """Does this evidence stand in the person's own turn, as the conversation's record says today?"""
         from api.services import evidence
 
         episode = self.of(ev.episode)
         return (ev.kind == "user" and ev.is_span() and episode.exists and not episode.invite
                 and evidence.whose_now(self.bank, ev) == "user")
 
+    def stays(self, rows: list) -> str | None:
+        """Why a line these rows stand behind goes to nobody, ticked or not: a locked note's words, or a
+        conversation that is gone, which it can't be compared with."""
+        from api.services import evidence
+
+        behind = [(ev.episode, self.of(ev.episode)) for ev in rows]
+        if any(e.locked for _eid, e in behind):
+            return LOCKED
+        return GONE if any(evidence.is_episode_id(eid) and not e.exists for eid, e in behind) else None
+
     def may_go(self, rows: list, *, one_is_enough: bool) -> str:
-        """``go``, ``others`` or ``unsourced`` for a line these rows stand behind; ``never`` for a locked note's."""
-        if any(self.of(ev.episode).locked for ev in rows):
-            return NEVER
+        """``go``, ``others`` or ``unsourced`` for a line these rows stand behind."""
         if not rows:
             return UNSOURCED
         mine = [self.said(ev) for ev in rows]
@@ -160,15 +173,6 @@ class _Sources:
         if not episode.exists:
             return UNSOURCED
         return GO if episode.mine else OTHERS
-
-    def quote(self, ev) -> str | None:
-        from api.services import evidence
-
-        body = self.of(ev.episode).body
-        if evidence.span_status(body, end=ev.end, hash=ev.hash) == evidence.SPAN_STALE:
-            return None
-        text = " ".join(body[ev.start:ev.end].split())
-        return text if 0 < len(text) <= MOST_QUOTE else None
 
 
 class _Secrets:
@@ -234,66 +238,94 @@ def _said_day(episodes) -> str | None:
     return _day(max(days, default=None))
 
 
-def _lines(bank: Path, page: str, sources: _Sources, held: _Secrets, names: dict[str, str]) -> tuple[list[Line], int]:
-    """One page's lines, and how many more it has than anybody could read."""
-    from api.services import fact_policy, markdown_parser, page_relevance, section_provenance
+@dataclass
+class _Draft:
+    """A line as its page has it, before anyone asked whether it may go."""
+    kind: str
+    text: str
+    rows: list
+    claim: object | None = None
+    date: str | None = None
+    human: bool = False
+
+
+@dataclass
+class _Page:
+    name: str
+    drafts: list[_Draft]
+
+
+def _read_page(bank: Path, page: str, names: dict[str, str]) -> _Page:
+    from api.services import markdown_parser, page_relevance, section_provenance
     from api.services.claim_reads import page_claims
+    from api.services.claim_reconciler import is_human
     from api.services.claims import Evidence, is_current, is_mark, is_record
 
     path = bank / "entities" / f"{page}.md"
     doc = markdown_parser.parse(path, ledger=False, facts=True)
     matched = section_provenance.matched(doc.frontmatter, doc.body)
-    out: list[Line] = []
-    named = held.kind(names.get(page, page))      # a page named after a value can't be given at all
-
-    def add(kind: str, text: str, rows: list, *, claim=None, date=None, human=False) -> None:
-        if not text or len(out) >= MOST_LINES:
-            return
-        episodes = tuple(dict.fromkeys(ev.episode for ev in rows if ev.episode))
-        state = sources.may_go(rows, one_is_enough=claim is not None)
-        if human and state != NEVER:
-            state = GO
-        # The fact as the file says it (`_given`) is read too: a number may stand only in its value.
-        said = f"{text}\n{claim.predicate}: {claim.object}" if claim is not None else text
-        why = "locked" if state == NEVER else named or held.kind(said, claim, episodes)
-        quote = None
-        if claim is not None and why is None:
-            quote = next((q for ev in rows if sources.said(ev) and (q := sources.quote(ev))), None)
-            if quote and held.kind(quote, None, episodes):
-                quote = None
-        out.append(Line(page, kind, text, NEVER if why else state, date or _said_day(episodes), why, claim, quote,
-                        episodes))
-
-    more = 0
+    out = []
     for section, items in section_provenance.scan(_known(doc.body)).items():
-        if section not in _SECTIONS:
-            continue
-        for item in items:
-            more += len(out) >= MOST_LINES
+        for item in items if section in _SECTIONS else ():
             record = matched.get(section, {}).get(item.key)
-            add(_SECTIONS[section], _plain(item.text, names), list(record[1]) if record else [])
-    told: dict[str, list[str]] = {}
-    for line in out:
-        told.setdefault(line.state, []).append(line.text)
-    from api.services.claim_reconciler import is_human
-
+            out.append(_Draft(_SECTIONS[section], _plain(item.text, names), list(record[1]) if record else []))
     claims = [c for c in page_claims(path) or [] if is_current(c) and not is_record(c) and not is_mark(c)]
     claims.sort(key=lambda c: str(c.valid_from or c.recorded_at or ""), reverse=True)
     for claim in claims:
-        if len(out) >= MOST_LINES:
-            more += 1
-            continue
         rows = list(claim.evidence or [])
         cited = {ev.episode for ev in rows}
         rows += [Evidence(episode=e) for e in claim.source_episodes or [] if e and e not in cited]
-        before = len(out)
-        add(FACT, _plain(page_relevance.said(claim, names), names), [ev for ev in rows if ev.episode], claim=claim,
-            date=_day(claim.valid_from), human=is_human(claim))
-        # A fact a line of the page already says is given once.
-        if len(out) > before and fact_policy.covered(out[-1].text, told.get(out[-1].state, [])):
-            out.pop()
-    unique = {line.id: line for line in reversed(out)}
-    return [line for line in out if unique.pop(line.id, None) is not None], more
+        out.append(_Draft(FACT, _plain(page_relevance.said(claim, names), names), [ev for ev in rows if ev.episode], claim,
+                          _day(claim.valid_from), is_human(claim)))
+    return _Page(names.get(page, page), [d for d in out if d.text])
+
+
+@dataclass
+class _Held:
+    """The picked pages as they are now, and everything their lines are asked against."""
+    bank: Path
+    names: dict[str, str]
+    pages: dict[str, _Page]
+    sources: _Sources
+    secrets: _Secrets
+    repeats: said_words.Repeats
+
+    def name_stays(self, page: str) -> bool:
+        """A page named after a secret, or in a conversation's words, can't be given at all."""
+        name = self.pages[page].name
+        return self.secrets.kind(name) is not None or self.repeats.name(name)
+
+    def _why(self, line: _Draft, episodes: tuple[str, ...]) -> str | None:
+        """Why a line never goes, or None."""
+        # The value of a fact is read too: a number may stand only there.
+        said = f"{line.text}\n{line.claim.predicate}: {line.claim.object}" if line.claim is not None else line.text
+        return (self.sources.stays(line.rows) or self.secrets.kind(said, line.claim, episodes)
+                or (SAID if self.repeats.line(line.text) else None))
+
+    def lines(self, page: str) -> tuple[list[Line], int]:
+        """One page's lines, and how many more it has than anybody could read."""
+        from api.services import fact_policy
+
+        held = self.pages[page]
+        named = (self.secrets.kind(held.name) or SAID) if self.name_stays(page) else None
+        out: list[Line] = []
+        told: dict[str, list[str]] = {}
+        more = 0
+        for d in held.drafts:
+            if len(out) >= MOST_LINES:
+                more += 1
+                continue
+            episodes = tuple(dict.fromkeys(ev.episode for ev in d.rows if ev.episode))
+            why = named or self._why(d, episodes)
+            state = NEVER if why else GO if d.human else self.sources.may_go(d.rows, one_is_enough=d.claim is not None)
+            # A fact a line of the page already says is given once.
+            if d.claim is not None and fact_policy.covered(d.text, told.get(state, [])):
+                continue
+            if d.claim is None:
+                told.setdefault(state, []).append(d.text)
+            out.append(Line(page, d.kind, d.text, state, d.date or _said_day(episodes), why, d.claim, episodes))
+        unique = {line.id: line for line in reversed(out)}
+        return [line for line in out if unique.pop(line.id, None) is not None], more
 
 
 def _project_pages(bank: Path, project: str) -> list[tuple[str, bool]]:
@@ -314,11 +346,18 @@ def _project_pages(bank: Path, project: str) -> list[tuple[str, bool]]:
     return list(dict.fromkeys(out))
 
 
-def _held(root: Path, name: str) -> tuple[Path, _Sources, _Secrets, dict[str, str]]:
-    from api.services import bank_registry, page_relevance
+def _held(root: Path, name: str, bank: Path, pages: list[str]) -> _Held:
+    from api.services import page_relevance
 
-    bank = Path(bank_registry.bank_dir(root, name))
-    return bank, _Sources(bank), _Secrets(root, name, bank), page_relevance.page_names(bank)
+    names = page_relevance.page_names(bank)
+    read = {page: _read_page(bank, page, names) for page in pages}
+    repeats = said_words.Repeats({d.text for p in read.values() for d in p.drafts}, {p.name for p in read.values()})
+    try:
+        for path in private_store.paths(private_store.folder(bank)):
+            repeats.read(private_store.read_text(path, errors="replace"))
+    except OSError:
+        raise FileRefused(UNCHECKED, "unchecked", 500) from None
+    return _Held(bank, names, read, _Sources(bank), _Secrets(root, name, bank), repeats)
 
 
 def _check(bank: Path, pages: list[str]) -> list[str]:
@@ -335,8 +374,10 @@ def _check(bank: Path, pages: list[str]) -> list[str]:
 def look(root: Path, name: str, pages: list[str]) -> dict:
     """What each page would give, line by line, for the person to read and tick. A project brings its pages
     (:func:`_project_pages`); any other page picked is ticked, a person too. Nothing is written.
-    ``{title, pages: [{id, name, type, ticked, more, lines: [...]}], morePages, password}``."""
-    bank, sources, held, names = _held(root, name)
+    ``{title, pages: [{id, name, type, ticked, nameStays, more, lines: [...]}], morePages, password}``."""
+    from api.services import bank_registry
+
+    bank = Path(bank_registry.bank_dir(root, name))
     ticked: dict[str, bool] = {}
     for page in _check(bank, pages):
         inside = _project_pages(bank, page) if _type(bank, page) == "project" else [(page, True)]
@@ -344,11 +385,12 @@ def look(root: Path, name: str, pages: list[str]) -> dict:
             ticked[found] = tick or ticked.get(found, False)
     over = max(0, len(ticked) - MOST_PAGES)
     ticked = dict(list(ticked.items())[:MOST_PAGES])
+    held = _held(root, name, bank, _check(bank, list(ticked)))
     out = []
-    for page in _check(bank, list(ticked)):
-        lines, more = _lines(bank, page, sources, held, names)
-        out.append({"id": page, "name": names.get(page, page), "type": _type(bank, page), "ticked": ticked[page],
-                    "more": more, "lines": [line.shown() for line in lines]})
+    for page, read in held.pages.items():
+        lines, more = held.lines(page)
+        out.append({"id": page, "name": read.name, "type": _type(bank, page), "ticked": ticked[page],
+                    "nameStays": held.name_stays(page), "more": more, "lines": [line.shown() for line in lines]})
     return {"title": out[0]["name"], "pages": out, "morePages": over, "password": password()}
 
 
@@ -372,13 +414,27 @@ def password() -> str:
     return "-".join(secrets.choice(_words()) for _ in range(5))
 
 
-def _given(line: Line, picked: dict[str, str], names: dict[str, str]) -> dict:
-    """One line as the file says it: what was read, and the page of this file it ties to. Never another value."""
-    out = {"kind": line.kind, "text": line.text, "date": line.date, "quote": line.quote}
+@lru_cache(maxsize=1)
+def _ties() -> frozenset[str]:
+    from api.services import predicates
+
+    return frozenset(str(p) for p in predicates._load_seed_map().get("canonical") or [])   # noqa: SLF001
+
+
+def tie(raw: str) -> str:
+    """One of Cicada's own words for how two pages are tied, whatever the memory calls it."""
+    slug = re.sub(r"[\s_]+", "-", raw.strip().casefold())
+    return slug if slug in _ties() else "relates-to"
+
+
+def _given(line: Line, places: dict[str, str]) -> dict:
+    """One line as the file says it: what was read, and the page of this file it ties to. ``places``: a page to its place
+    in the file, because an id may be an older name. A tie goes by one of Cicada's own words for it."""
+    out = {"kind": line.kind, "text": line.text, "date": line.date}
     claim = line.claim
-    if claim is not None and claim.predicate:
-        if claim.object_kind == "node" and claim.object in picked and claim.object != line.page:
-            out["link"] = {"predicate": claim.predicate, "page": claim.object}      # two pages of the file, tied
+    if claim is not None and claim.predicate and claim.object_kind == "node" and claim.object in places \
+            and claim.object != line.page:
+        out["link"] = {"predicate": tie(claim.predicate), "page": places[claim.object]}
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -397,24 +453,25 @@ def make(root: Path, name: str, to: str, picks: dict[str, list[str]], secret: st
         raise FileRefused(NO_NAME, "no_name", 400)
     if secret is not None:
         secret = sealed_export.clean_password(secret)
-    bank, sources, held, names = _held(root, name)
+    bank = Path(bank_registry.bank_dir(root, name))
     if demo_guard.is_demo(bank):
         raise FileRefused("The demo memory is on every Mac already.", "demo")
     wanted = {page: set(ids) for page, ids in picks.items() if ids}
     if not wanted:
         raise FileRefused(NOTHING, "nothing", 400)
     chosen: dict[str, list[Line]] = {}
-    for page in _check(bank, list(wanted)):
-        lines = {line.id: line for line in _lines(bank, page, sources, held, names)[0]}
+    held = _held(root, name, bank, _check(bank, list(wanted)))
+    for page in held.pages:
+        lines = {line.id: line for line in held.lines(page)[0]}
         if any(i not in lines or lines[i].state == NEVER for i in wanted[page]):
             raise FileRefused(CHANGED, "changed")
         chosen[page] = [line for i, line in lines.items() if i in wanted[page]]
     first = [p for p in of or () if p in chosen]
     chosen = {p: chosen[p] for p in (*first, *sorted(chosen.keys() - set(first), key=lambda p: (_type(bank, p) != "project", p)))}
     same = sorted(set(of)) if of else [next(iter(chosen))]
-    picked = {page: names.get(page, page) for page in chosen}
-    pages = [{"id": page, "name": picked[page], "type": _type(bank, page),
-              "lines": [_given(line, picked, names) for line in lines]} for page, lines in chosen.items()]
+    places = {page: f"p{n}" for n, page in enumerate(chosen)}
+    pages = [{"id": places[page], "name": held.pages[page].name, "type": _type(bank, page),
+              "lines": [_given(line, places) for line in lines]} for page, lines in chosen.items()]
     body = json.dumps({"pages": pages}, ensure_ascii=False).encode("utf-8")
     contents = {"format": sealed_memory.FORMAT, "for": FOR_SOMEONE, "cicada": __version__,
                 "made": now.isoformat(timespec="seconds"), "title": pages[0]["name"],
