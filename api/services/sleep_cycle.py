@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import dataclasses
 import inspect
 import math
 import time
@@ -13,7 +14,7 @@ from loguru import logger
 from api.config import Settings
 from api.services import authorship, bank_index, episode_ids, episode_revision, episode_scrub, evidence, git_service, machine_state, markdown_parser
 from api.services import corrections_record, grouped_save_read, question_steps, sleep_drain, sleep_reserve, sleep_spend, source_edits
-from api.services import claim_reads, facts_owed, private_store, run_finish, save_dates, tail_reads
+from api.services import claim_reads, facts_owed, private_store, run_finish, save_dates, sleep_update, tail_reads
 
 
 @dataclass
@@ -895,6 +896,8 @@ class _StageOutcome:
     # 2026-11-27: the drain stopped reading at its reading line on a key, leaving the question steps their part of the figure:
     # they run in the tail although ``skip_links`` is set, each call held to the whole figure (`sleep_spend.QUESTIONS_SHARE`).
     questions: bool = False
+    # The run stopped for an update and goes on by itself (`sleep_update`): it is not over, so its end is not run yet.
+    for_update: bool = False
     # Ruling 80: the released saves a night that ended at a line the person set had not reached (back to the pile in the tail).
     unread_saves: list = field(default_factory=list)
     # Sleep page v5 — what happened to each conversation of a drain's batch.
@@ -2854,6 +2857,7 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
     if not tail_only:
         _state.drain = None
     _state.drain_run = drain and not tail_only
+    sleep_update.forget()
     _state.tail_only = tail_only
     _state.writing = True   # the run's start flushes pending commits; `_drain` opens the window per batch
     # Sleep control: `cancelled` (the OUTPUT flag) always starts fresh — we
@@ -2961,8 +2965,11 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
         # while `status == "running"`, so every later cycle would be silently
         # refused with no way to recover short of restarting the process.
         try:
+            if outcome.for_update:
+                # Not the run's end: its upkeep and its full passes run once, when it has gone on and is over.
+                logger.info("Sleep stopped between two steps to let an update in")
             # The tail's commits sweep with `git add -A`: a hold, like a plain cycle — and never past a holder.
-            if window_refused or not await _open_window(memory_path):
+            elif window_refused or not await _open_window(memory_path):
                 logger.warning("Sleep's engine-free tail skipped: a write admitted before it still held the bank")
             else:
                 await _audit_edges_safely(memory_path, settings, committed=outcome.committed)
@@ -2976,9 +2983,13 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
                     **({"questions": True} if outcome.questions else {}),
                 )
                 _state.writing = False   # the pages are written; what follows only rebuilds what is derived
-            await _audit_touched_safely(memory_path)
+            if not outcome.for_update:
+                await _audit_touched_safely(memory_path)
         finally:
             pages.close()
+            if outcome.for_update:
+                sleep_update.stopped(memory_path)
+                await asyncio.to_thread(sleep_update.hold_awake, settings, memory_path)   # before this run's own goes
             keep_awake.release(cycle_id)  # G243: after the tail, on every exit path; it also dies with this process
             _state.status = "idle"
             _state.finished_monotonic = time.monotonic()
@@ -2991,41 +3002,48 @@ async def run(settings: Settings, cycle_id: str, *, user_triggered: bool = True,
                 _state.drain.active = False
                 if _state.drain.ended_mono is None:
                     _state.drain.ended_mono = time.monotonic()
-            # A search-model change waits for Sleep to end: the background re-embed starts now if one is due.
-            try:
-                from api.services import embedding_models
+            sleep_update.forget()
+            if not outcome.for_update:   # they would only be cut by the restart; the run's own end starts them
+                _start_what_waited(settings, memory_path, user_triggered=user_triggered)
 
-                embedding_models.start_reindex_if_needed(memory_path, settings)
-            except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
-                logger.debug(f"re-embed check skipped: {type(e).__name__}")
-            # The picture index gave way to this run (or a picture arrived during it): it goes on now.
-            try:
-                from api.services import image_index
 
-                image_index.start_refresh(memory_path, delay_s=image_index.SETTLE_S)
-            except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
-                logger.debug(f"picture refresh skipped: {type(e).__name__}")
-            try:
-                from api.services import media_pages
+def _start_what_waited(settings: Settings, memory_path: Path, *, user_triggered: bool) -> None:
+    """What gave way to a run starts when it is over, each on its own thread. Never raises."""
+    # A search-model change waits for Sleep to end: the background re-embed starts now if one is due.
+    try:
+        from api.services import embedding_models
 
-                media_pages.start_sync(memory_path, delay_s=media_pages.SETTLE_S)   # pages that waited for this run
-            except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
-                logger.debug(f"media pages skipped: {type(e).__name__}")
-            try:
-                # Ruling 84: Cicada's own agent works a few open questions, after the window, on its own thread.
-                from api.services import harness_questions
+        embedding_models.start_reindex_if_needed(memory_path, settings)
+    except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
+        logger.debug(f"re-embed check skipped: {type(e).__name__}")
+    # The picture index gave way to this run (or a picture arrived during it): it goes on now.
+    try:
+        from api.services import image_index
 
-                harness_questions.start_run(memory_path, settings, user_triggered=user_triggered)
-            except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
-                logger.debug(f"harness agent skipped: {type(e).__name__}")
-            try:
-                # G246 (ruling 81): the saves this run filed may have made a list's first item; its page is made in the
-                # writer's own commit once the window is open (a no-op before the flip, on a replica and on a demo bank).
-                from api.services import list_pages
+        image_index.start_refresh(memory_path, delay_s=image_index.SETTLE_S)
+    except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
+        logger.debug(f"picture refresh skipped: {type(e).__name__}")
+    try:
+        from api.services import media_pages
 
-                list_pages.start_sync(memory_path, delay_s=list_pages.SETTLE_S)
-            except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
-                logger.debug(f"list pages skipped: {type(e).__name__}")
+        media_pages.start_sync(memory_path, delay_s=media_pages.SETTLE_S)   # pages that waited for this run
+    except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
+        logger.debug(f"media pages skipped: {type(e).__name__}")
+    try:
+        # Ruling 84: Cicada's own agent works a few open questions, after the window, on its own thread.
+        from api.services import harness_questions
+
+        harness_questions.start_run(memory_path, settings, user_triggered=user_triggered)
+    except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
+        logger.debug(f"harness agent skipped: {type(e).__name__}")
+    try:
+        # G246 (ruling 81): the saves this run filed may have made a list's first item; its page is made in the
+        # writer's own commit once the window is open (a no-op before the flip, on a replica and on a demo bank).
+        from api.services import list_pages
+
+        list_pages.start_sync(memory_path, delay_s=list_pages.SETTLE_S)
+    except Exception as e:  # noqa: BLE001 — never a reason for a run to fail
+        logger.debug(f"list pages skipped: {type(e).__name__}")
 
 
 def _reset_batch_counters() -> None:
@@ -3198,6 +3216,10 @@ def _apply_drain_stop(ds: "sleep_drain.DrainState", stop: "sleep_drain.DrainStop
         _state.engine_detail = stop.sentence or _state.engine_detail
         _state.progress = f"{where}{stop.sentence}".strip() or "Stopped at the plan's limit"
         _state.cancel_requested = False
+    elif stop.reason == "update":
+        _state.error = None
+        _state.progress = f"{where}{stop.sentence}"
+        _state.cancel_requested = False
     elif stop.reason == "cancelled":
         _state.error = None
         _state.cancelled = True
@@ -3286,6 +3308,8 @@ async def _drain(
     except Exception:  # noqa: BLE001 - a settings stand-in with no registry reads the defaults
         registry = None
     opts = sleep_run_prefs.load(registry) if registry is not None else sleep_run_prefs.RunOptions()
+    went_on = sleep_update.carried(continue_from)   # this run stopped for an update: the same run, not a new Continue
+    opts = sleep_update.options(opts, went_on)
     size = sleep_run_prefs.effective_batch_size(opts, settings)
     old_last = bool(opts.light_old_saves)   # ruling 80: old bulk material after every other save, read by its own model
 
@@ -3318,7 +3342,11 @@ async def _drain(
     # nothing to read too.
     owed_only = bool(not remaining and only_ids is None and run_finish.on(settings)
                      and await asyncio.to_thread(run_finish.due, memory_path, settings))
-    if not remaining and not owed_only:
+    # A run that stopped for an update after its last batch still has its own end to do.
+    ending = bool(not remaining and went_on and continue_from.get("committed_batches"))
+    if ending:
+        owed_only = False
+    if not remaining and not owed_only and not ending:
         if continue_from:
             _drop_paused_record(memory_path)   # a Continue with nothing left ends the run
         logger.info("No unprocessed episodes found, skipping")
@@ -3336,6 +3364,7 @@ async def _drain(
     ds.background_ids = background
     ds.light_reads_on = old_last
     ds.memory_path = memory_path
+    ds.options = dataclasses.asdict(opts)
     ds.origin_of = await asyncio.to_thread(sleep_progress.origin_of_ids, memory_path, ids)
     ds.parked = {i: str((parked_map.get(i) or {}).get("reason") or "other") for i in ids if i in parked_now}
     ds.settled = set(ds.parked)
@@ -3366,6 +3395,9 @@ async def _drain(
         ds.filed_ids = {i for i in ids if i not in waiting_map and i not in parked_now}
         ds.settled |= ds.filed_ids
         ds.filed = max(ds.filed, len(ds.filed_ids))
+        ds.updates = continue_from.get("updates")   # how often this run made room, whatever it stopped for last
+        if went_on:
+            sleep_update.restore(ds, went_on)
     else:
         try:
             ds.first_run = (await sleep_debt._last_cycle_at(memory_path)) is None
@@ -3434,6 +3466,8 @@ async def _drain(
             # The question steps' part of it is kept back only while they have something to read, asked when reading
             # reaches its own line (questions arise during a run), by their own engine-free filters.
             ds.spend.reserve_check = lambda: question_steps.has_work(memory_path)
+            if went_on and went_on.get("spend"):
+                ds.spend.restore(went_on["spend"])   # the person's figure is the run's, whatever restarted in between
     _write_run_record(ds, memory_path, phase="running", engine_label=engine_lbl)
     _record_leg(ds, memory_path, "running")
     try:
@@ -3491,9 +3525,12 @@ async def _drain(
         """`run_finish`: what the batches left for the end, over all the run touched, one committed slice at a time. A line
         the person set, a pause or a limit ends it between two slices, and the pages still marked wait for the next run.
         ``first``: what an earlier run left, before this one reads anything; the once-per-run work stays for its end."""
-        out, seen, failed, n = last, set(), {}, 0
+        out, n = last, 0
+        seen, failed = (set(), {}) if first else (ds.finish_seen, ds.finish_failed)
         pages = await asyncio.to_thread(run_finish.waiting, memory_path, settings)
         while True:
+            if sleep_update.wanted(ds):
+                return out, sleep_update.stop()
             line = ds.guard or ds.spend
             reached = line is not None and line.is_reached()
             decays, links = not first and not ds.decay_ran, not first and not ds.links_ran
@@ -3547,7 +3584,8 @@ async def _drain(
         _state.writing = False
         # G243, Caffeinate: a machine running hot cools before the next batch (the person's switch; bounded).
         from api.services import keep_awake as _caffeinate
-        await _caffeinate.cool_down(settings)
+        if not sleep_update.wanted(ds):
+            await _caffeinate.cool_down(settings)
         if getattr(settings, "memory_path", pinned) != pinned:
             stop = sleep_drain.DrainStop(
                 "bank_switched",
@@ -3581,6 +3619,9 @@ async def _drain(
             break
         if _state.cancel_requested:
             stop = sleep_drain.DrainStop("cancelled")
+            break
+        if sleep_update.wanted(ds):
+            stop = sleep_update.stop()
             break
         line = ds.guard or ds.spend
         if ds.spend is not None:
@@ -3729,8 +3770,10 @@ async def _drain(
         _fold(last, [], decays=decays, links=links)
         stop = last.stop
 
+    if stop is not None and stop.reason == "update":
+        sleep_update.note_stop(ds)
     questions = False
-    if ds.spend is not None:
+    if ds.spend is not None and not (stop is not None and stop.reason == "update"):
         await asyncio.to_thread(ds.spend.settle_reserve)   # the final word on the part kept back, off the event loop
         # Reading is over: the tail's calls are held to the whole figure. A run that stopped at the reading line left the
         # question steps their part of it (they run, although the rest of the paid tail stays skipped).
@@ -3785,6 +3828,7 @@ async def _drain(
         skip_links=bool((stop is not None and stop.reason in ("plan_limit", "reserve"))
                         or (ds.spend is not None and ds.spend.is_reached()) or bool(ds.returned_saves)),
         unread_saves=list(ds.returned_saves), questions=questions,
+        for_update=bool(stop is not None and stop.reason == "update"),
     )
 
 
@@ -3809,6 +3853,8 @@ def _run_state(ds: "sleep_drain.DrainState", stop: "sleep_drain.DrainStop | None
         return "finished"
     if sleep_paused.reason_for(stop) is None:
         return "failed"
+    if stop.reason == "update":
+        return "paused"     # with nothing left to read too: its end is still to come
     still = [i for i in ds.frozen_ids if i not in ds.filed_ids and i not in ds.skipped_ids and i not in ds.parked]
     return "paused" if still else "finished"
 
@@ -3842,7 +3888,7 @@ def _settle_run_record(ds: "sleep_drain.DrainState", memory_path: Path,
             return
         still = [i for i in ds.frozen_ids if i not in ds.filed_ids and i not in ds.skipped_ids
                  and i not in ds.parked]
-        if not still:
+        if not still and reason != "update":
             sleep_paused.clear(memory_path)
             return
         rec = sleep_paused.build(ds, phase="paused", stop=stop, engine_label=engine_lbl)

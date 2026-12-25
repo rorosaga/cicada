@@ -44,6 +44,8 @@ from api.models.schemas import (
     SleepStatusResponse,
     SleepTriggerBody,
     SleepTriggerResponse,
+    SleepUpdateAnswer,
+    SleepUpdateAsk,
 )
 from api.services import (
     auth,
@@ -78,6 +80,7 @@ from api.services import (
     sleep_spend,
     sleep_runs,
     sleep_scheduler,
+    sleep_update,
     sync_service,
     telemetry,
     when,
@@ -167,6 +170,7 @@ async def trigger_sleep(
     # window between this call and its own first line.
     reserve_cycle(cycle_id, drain=True)
     sleep_autocontinue.disarm(settings.memory_path)   # a person's trigger replaces any armed automatic continue
+    sleep_update.end_wait()
     # Fix round 1, H1: explicit, not just the default — this IS the
     # human-pressed-Run path spec §7 scopes the toggle/auto engine
     # selection to. `drain=True` (owner, 2026-09-29): a person pressing
@@ -193,6 +197,7 @@ async def end_run(settings: Settings = Depends(get_settings), request: Request =
     if not record:
         return SleepEndRunResponse(status="none", message="There is no paused run.")
     sleep_autocontinue.disarm(settings.memory_path)
+    sleep_update.end_wait()
     sleep_paused.clear(settings.memory_path)
     sleep_runs.close_open_pause(settings.memory_path, str(record.get("run_id")))
     return SleepEndRunResponse(status="ended", message="The paused run was ended. Nothing waiting was changed.")
@@ -226,7 +231,7 @@ async def retry_parked(
 
 
 @router.post("/sleep/cancel", response_model=SleepCancelResponse)
-async def cancel_sleep(request: Request = None):
+async def cancel_sleep(request: Request = None, settings: Settings = Depends(get_settings)):
     """Cooperative-cancel whatever cycle is currently running.
 
     Same "no 404/409, an honest 200 body" convention as ``/sleep/trigger``'s
@@ -244,6 +249,8 @@ async def cancel_sleep(request: Request = None):
     sleep_phone_stamp(request, "pause or cancel")
     was_running, cycle_id = request_cancel()
     if not was_running:
+        if hasattr(settings, "memory_path") and sleep_update.keep_paused(settings.memory_path):
+            return SleepCancelResponse(status="paused", message="The run stays paused after the update.", cycle_id=None)
         return SleepCancelResponse(
             status="not_running",
             message="No sleep cycle is currently running",
@@ -269,6 +276,20 @@ async def cancel_sleep(request: Request = None):
         ),
         cycle_id=cycle_id,
     )
+
+
+@router.post("/sleep/update/ask", response_model=SleepUpdateAnswer)
+async def ask_for_an_update(body: SleepUpdateAsk, settings: Settings = Depends(get_settings)):
+    """An updater on this computer wants to restart Cicada. ``go``: nothing of Sleep runs. ``soon``: the run stops at its
+    next step and goes on by itself afterwards; ask again. ``wait``: not in this run, for ``why``. Asked again right
+    before anything moves, ``go`` also holds the stopped run a while longer. The server's own token only."""
+    return SleepUpdateAnswer(**sleep_update.ask(settings, body.version))
+
+
+@router.post("/sleep/update/done", response_model=SleepUpdateAnswer)
+async def update_done(settings: Settings = Depends(get_settings)):
+    """The updater finished, or gave up, and restarted nothing: a run it stopped goes on now."""
+    return SleepUpdateAnswer(state="going_on" if sleep_update.release(settings) else "none")
 
 
 def _remembered_embedding_problem(state, settings: Settings) -> str | None:
@@ -359,6 +380,7 @@ def _sleep_status_body(state, settings: Settings, debt, last_finished) -> SleepS
         cancelled=cancelled_is_visible(state),
         writing=is_writing(),
         inbox_tidy=_tidy_running(),
+        update_waiting=state.status == "running" and sleep_update.asked(),
         progress_pct=progress_pct(state),
         queue_by_origin=dict(state.queue_by_origin),
         read_by_origin=dict(state.read_by_origin),

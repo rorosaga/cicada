@@ -4796,7 +4796,9 @@ answer defers. `BackendSilence` is what keeps a hung backend updatable: three lo
 answer, two hours from the first to now, and no drain's `running` record (`$CICADA_HOME/sleep/<bank>/run.json`, rewritten
 at every batch commit) touched in those two hours. The looks are kept in `~/.cicada/update-backend-silent.json`, so they
 outlast a quit, and a real answer ends them; the helper is told `hung`, logs it, and still defers on a clear "running". A
-quit never goes past Sleep. The person's click may: one line names the cost and the button becomes *Restart Anyway*
+quit never goes past Sleep. *Restart to update* while Sleep reads asks the run to stop at its next step (`SleepRoom`, G294), says so on the
+same line, and installs by itself once the backend says nothing of Sleep runs; the new version goes on with the run. When the run
+won't stop or the backend predates the question, the person's click may go past it: one line names the cost and the button becomes *Restart Anyway*
 (DR-41 keeps its pressed states; a disabled button could not be insisted through). A detached
 helper (`posix_spawn` in its own session) waits for the app to exit, boots out `com.cicada.backend` if its plist
 exists, swaps the two copies by rename in the same folder, moves the old one to the Trash, bootstraps the service

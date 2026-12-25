@@ -87,27 +87,62 @@ enum SleepProbe {
     /// One GET with the backend's bearer token (when the file exists) and the given timeout.
     static func live(port: Int, tokenFile: URL) -> @Sendable (Duration) async -> Answer {
         { timeout in
-            let seconds = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
-            var request = URLRequest(url: statusURL(port: port), cachePolicy: .reloadIgnoringLocalCacheData,
-                                     timeoutInterval: seconds)
-            let mayRead = !AppPasteboard.isRunningTests || APIClient.testMayReadToken(at: tokenFile)
-            if mayRead, let raw = try? String(contentsOf: tokenFile, encoding: .utf8) {
-                let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
-            }
-            let config = URLSessionConfiguration.ephemeral
-            config.timeoutIntervalForRequest = seconds
-            config.connectionProxyDictionary = [:]
-            // Under XCTest the probe never reaches the backend running on this Mac (as `APIClient.shared`).
-            if AppPasteboard.isRunningTests { config.protocolClasses = [NoBackendURLProtocol.self] }
-            let session = URLSession(configuration: config)
-            defer { session.finishTasksAndInvalidate() }
             do {
-                let (data, response) = try await session.data(for: request)
+                let (data, response) = try await ask(statusURL(port: port), tokenFile: tokenFile, timeout: timeout)
                 return classify(statusCode: (response as? HTTPURLResponse)?.statusCode, body: data, error: nil)
             } catch {
                 return classify(statusCode: nil, body: nil, error: error)
             }
+        }
+    }
+
+    /// One request to this Mac's own backend, a GET or (with a body) a POST.
+    fileprivate static func ask(_ url: URL, body: Data? = nil, tokenFile: URL, timeout: Duration) async throws -> (Data, URLResponse) {
+        let seconds = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: seconds)
+        if let body {
+            request.httpMethod = "POST"
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let mayRead = !AppPasteboard.isRunningTests || APIClient.testMayReadToken(at: tokenFile)
+        if mayRead, let raw = try? String(contentsOf: tokenFile, encoding: .utf8) {
+            let token = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = seconds
+        config.connectionProxyDictionary = [:]
+        // Under XCTest the probe never reaches the backend running on this Mac (as `APIClient.shared`).
+        if AppPasteboard.isRunningTests { config.protocolClasses = [NoBackendURLProtocol.self] }
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        return try await session.data(for: request)
+    }
+}
+
+/// Asks a reading Sleep to stop between two steps so an update can go in (G294, `POST /sleep/update/ask`). `nil` is no
+/// answer, or a backend from before it knew the question: then the update waits as it always did.
+enum SleepRoom: String, Sendable {
+    case go, soon, wait
+
+    static func ask(port: Int, tokenFile: URL) -> @Sendable (String, Duration) async -> SleepRoom? {
+        { version, timeout in
+            guard let body = try? JSONEncoder().encode(["version": version]),
+                  let url = URL(string: "http://127.0.0.1:\(port)/sleep/update/ask"),
+                  let (data, response) = try? await SleepProbe.ask(url, body: body, tokenFile: tokenFile, timeout: timeout),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  let state = object["state"] as? String else { return nil }
+            return SleepRoom(rawValue: state)
+        }
+    }
+
+    /// The update did not go in: a run that stopped for it goes on now rather than when its wait is up.
+    static func done(port: Int, tokenFile: URL) -> @Sendable () async -> Void {
+        {
+            guard let url = URL(string: "http://127.0.0.1:\(port)/sleep/update/done") else { return }
+            _ = try? await SleepProbe.ask(url, body: Data("{}".utf8), tokenFile: tokenFile, timeout: .seconds(2))
         }
     }
 }
