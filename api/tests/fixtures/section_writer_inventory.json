@@ -2416,5 +2416,13 @@
       "frontmatter": "page.frontmatter",
       "disposition": "preserve_frontmatter_guarded"
     }
+  ],
+  "services/join_undo.py": [
+    {
+      "function": "put",
+      "method": "write",
+      "frontmatter": "fm",
+      "disposition": "preserve_frontmatter_guarded"
+    }
   ]
 }

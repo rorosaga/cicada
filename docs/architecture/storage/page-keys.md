@@ -356,7 +356,8 @@ G118 slice 3 — trigger traces (`write_trace`): which turn made an agent write.
   engine-free, no fetch, per active page — a **person** page's GitHub, X, Instagram, LinkedIn, Google Scholar or ORCID
   profile URL (`source_proposals.profile_of`, one canonical form each) written in the page's own text, or in a line of
   the person's OWN turn (`user`, not an agent's saved note) in one of the page's newest 40 conversations that also
-  names the page; a **project/tool** page's GitHub repository whose name is the page's own; and (vision item 1,
+  names the page (never by a short name alone when a LinkedIn address itself names somebody else, `somebody_elses`,
+  2026-12-25; a held guess of that kind is taken back, `withdraw_on`); a **project/tool** page's GitHub repository whose name is the page's own; and (vision item 1,
   2026-10-28) on a **project, company, concept, tool or place** page, every **link the person saved whose read is about
   the page** (`source_proposals.saved_link_hits`): a saved-link episode (`url` + `media_entity_id`) that one of the
   page's live claims rests on, or a saved-link page whose live `about` claim (link recon) names it (`about_index`, one
