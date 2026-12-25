@@ -193,6 +193,45 @@ def test_co_occurrence_is_never_proof(memory, line, ref, adopted):
     assert _questions(memory) == []
 
 
+LI = "https://www.linkedin.com/in/"
+
+
+@pytest.mark.parametrize("line,slug,held", [
+    # The night of 2026-12-25: the address alone "named" the page, by a stranger's surname.
+    ("{}", "vivian-lenny-9509a4166", False),
+    ("Lenny sent me {} today", "carol-diaz", False),
+    # A full name beside the link, the page's own surname, a form of its given name, or an address of one word: as before.
+    ("Lennart Example goes by {} there", "carol-diaz", True),
+    ("Lenny is {}", "carol-example-1a2b3c", True),
+    ("Lenny is {}", "leonard-diaz", True),
+    ("Lenny is {}", "tideworks", True),
+], ids=["address-only", "short-name", "full-name", "own-surname", "form-of-the-name", "one-word"])
+def test_a_short_name_alone_never_ties_a_profile_that_names_somebody_else(memory, line, slug, held):
+    _entity(memory, "lennart-example", type="person", name="Lennart Example", body="## Summary\nA builder.\n",
+            source_episodes=[EP], aliases=["Lenny"])
+    _episode(memory, EP, f"user: {line.format(LI + slug)}\n\nassistant: Noted.")
+    source_proposals.propose(memory)
+    refs = [s["ref"] for s in fact_sources.list_sources(memory, "lennart-example")]
+    assert refs == ([LI + slug] if held else [])
+
+
+def test_a_guess_it_would_no_longer_make_is_taken_back_and_one_somebody_took_is_not(memory):
+    body = f"user: {LI}vivian-lenny-9509a4166\n{LI}carol-lenny-77\n\nassistant: Noted."
+    _episode(memory, EP, body)
+    def row(slug, **more):
+        at = body.index(LI + slug)
+        return {"ref": LI + slug, "kind": "url", "predicate": "linkedin", "added_by": "cicada", "added_at": "2026-12-25",
+                "evidence": {"episode": EP, "start": at, "end": at + len(LI + slug)}, **more}
+    _entity(memory, "lennart-example", type="person", name="Lennart Example", body="## Summary\nA builder.\n",
+            source_episodes=[EP], aliases=["Lenny"],
+            sources=[row("vivian-lenny-9509a4166", proposed=True), row("carol-lenny-77", accepted_by="user")])
+    report = source_proposals.propose(memory)
+    assert report.withdrawn == 1 and report.paths == ["entities/lennart-example.md"]
+    fm = _fm(memory, "lennart-example")
+    assert [s["ref"] for s in fm["sources"]] == [LI + "carol-lenny-77"] and "sources_removed" not in fm
+    assert source_proposals.propose(memory).paths == []
+
+
 def test_an_alias_handle_is_the_pages_name(memory):
     _person(memory, "## Summary\nA builder.\n", source_episodes=[EP], aliases=["bob the builder", "bobexample-dev"])
     _episode(memory, EP, "user: Bob Example posts as https://x.com/bobexample_dev these days\n\nassistant: ok")

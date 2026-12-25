@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from api.services import (bank_index, inbox_ask_gate, inbox_tend, inbox_wording, markdown_parser, merge_rejections,
+from api.services import (bank_index, inbox_ask_gate, inbox_tend, inbox_wording, join_undo, markdown_parser, merge_rejections,
                           predicates, same_name_doubts, search_index, two_names)
 from api.services.claims import Claim, write_claims
 
@@ -830,6 +830,238 @@ def test_undo_is_tried_on_a_copy_and_the_memory_stays_as_it_is(memory, monkeypat
     out = capsys.readouterr().out
     assert "entities/memo.md: as it was before the join" in out and "MISSING" not in out
     assert _git(memory, "rev-parse", "HEAD") == head and pages(memory) == {"guillermo-ibarra"} and settled_items(memory) == [item]
+
+
+# --------------------------------------------------------------------------- Undo after a whole night
+
+LINK = "https://www.linkedin.com/in/"
+
+
+def _night(memory, monkeypatch, judge) -> None:
+    """Sleep's WHOLE tail, as a real night runs it (2026-12-25), with every model scripted and nothing fetched."""
+    from types import SimpleNamespace
+
+    from api.services import engine_select, fact_class_pass, in_short, sleep_cycle
+
+    real = two_names.run_tail
+
+    async def names(mem, _settings, **_kw):
+        search_index.ensure_fresh(mem, wait=True, max_age_s=0)
+        return await real(mem, _Settings(mem), user_triggered=True, judge=judge, screen=screen_all(), today=TODAY)
+
+    async def nothing(settings, **_kw):
+        return settings, "none"
+
+    async def engine(_settings, **_kw):
+        return SimpleNamespace(), "claude-cli", "ok"
+
+    async def classed(result, _resolved):
+        for batch in result._batches:
+            batch.attempted = batch.returned = True
+            batch.answers = {f.claim_id: "evergreen" for f in batch.facts}
+        result.answered = sum(len(b.facts) for b in result._batches)
+
+    monkeypatch.setattr(two_names, "run_tail", names)
+    monkeypatch.setattr(engine_select, "resolve_settings", nothing)
+    monkeypatch.setattr(fact_class_pass, "engine_for", engine)
+    monkeypatch.setattr(fact_class_pass, "read", classed)
+    monkeypatch.setattr(in_short, "MIN_WORDS", 1)
+    monkeypatch.setattr(in_short, "MIN_CONVERSATIONS", 1)
+    monkeypatch.setattr(in_short, "WINDOW_DAYS", 36_500)
+    monkeypatch.setattr(in_short, "engine_for", engine)
+    monkeypatch.setattr(in_short, "default_llm_fn", lambda *_a, **_k: lambda **_kw: SimpleNamespace(
+        model="small-test", choices=[SimpleNamespace(message=SimpleNamespace(content="Both of them restored a tram. You met them once."))]))
+    settings = SimpleNamespace(memory_path=memory, llm_mode="byok", litellm_model="", in_short_per_run=10)
+    run(sleep_cycle._run_engine_independent_tail(memory, settings, sleep_cycle._StageOutcome(committed=True)))
+    bank_index.invalidate(memory)
+
+
+def _two_with_a_past(memory) -> None:
+    """Memo (the page that goes) and Guillermo Ibarra (the one that stays), each with an account the person gave, and in
+    Guillermo Ibarra's conversation one that only the short name ties to him."""
+    say(memory, "Memo", A_LINE, said=f"{A_LINE}\nMemo is {LINK}memotram")
+    say(memory, "Guillermo Ibarra", B_LINE, decay_class="evergreen",
+        said=f"{B_LINE}\nGuillermo Ibarra is {LINK}guillermo-ibarra-1a2b\nthe depot is on https://x.com/depot_memo_fans")
+
+
+def _shown(memory, eid: str, rev: str = "") -> tuple[dict, list[dict], str]:
+    from api.services.claims import parse_claims, strip_claims_block
+
+    path = memory / "entities" / f"{eid}.md"
+    if rev:
+        path = memory.parent / "older.md"
+        path.write_text(_git(memory, "show", f"{rev}:entities/{eid}.md"), encoding="utf-8", newline="\n")
+    page = markdown_parser.parse_afresh(path)
+    return page.frontmatter, [c.to_dict() for c in parse_claims(page.body)], strip_claims_block(page.body).strip()
+
+
+def test_a_join_is_taken_back_after_the_whole_night_that_made_it(memory, monkeypatch):
+    _two_with_a_past(memory)
+    _night(memory, monkeypatch, script(fact()))
+    item, = settled_items(memory)
+    assert pages(memory) == {"guillermo-ibarra"}
+    log = _git(memory, "log", "--format=%s", "--", "entities/guillermo-ibarra.md").split("\n")
+    assert [s.split(" 20")[0].split(":")[0] for s in log[:4]] == [
+        "Fact classes read", "In short", "Where to check", "Inbox settled by Sleep (merge_suggestion)"]
+    fm, claims, _prose = _shown(memory, "guillermo-ibarra")
+    his, theirs, fans = LINK + "guillermo-ibarra-1a2b", LINK + "memotram", "https://x.com/depot_memo_fans"
+    assert fm["in_short"] and {s["ref"] for s in fm["sources"]} == {his, theirs, fans}
+    assert [c.get("class_by") for c in claims] == ["model", "model"]
+    join = _git(memory, "log", "-1", "--format=%H", "--", f"inbox/settled/{item}.md").strip()
+    was = {eid: _shown(memory, eid, f"{join}^") for eid in ("memo", "guillermo-ibarra")}
+
+    inbox_tend.undo_committed(memory, item)
+    bank_index.invalidate(memory)
+    assert pages(memory) == {"memo", "guillermo-ibarra"} and opened(memory) == [] and settled_items(memory) == []
+    for eid, own in (("memo", theirs), ("guillermo-ibarra", his)):
+        fm, claims, prose = _shown(memory, eid)
+        before, facts, words = was[eid]
+        assert [s["ref"] for s in fm.pop("sources", [])] in ([own], [])     # what this page gives alone; never the other's
+        # What a fact fades by was read on the page that stayed: kept there, read again on the other.
+        fading = {k: claims[0].pop(k) for k in list(claims[0]) if k in join_undo._FADING and claims[0][k] != facts[0].get(k)}
+        assert (fading.get("class_by") == "model") is (eid != "memo")
+        facts = [{k: v for k, v in f.items() if k not in fading} for f in facts]
+        assert (fm, claims, prose) == (before, facts, words), eid
+    assert _git(memory, "status", "--porcelain") == ""
+    _night(memory, monkeypatch, script(fact()))                             # the next night: each finds its own, two for good
+    assert pages(memory) == {"memo", "guillermo-ibarra"}
+    assert {e: [s["ref"] for s in _shown(memory, e)[0]["sources"]] for e in pages(memory)} == {
+        "memo": [theirs], "guillermo-ibarra": [his]}
+
+
+def _step(memory, eid: str, change, trigger: str | None = "sleep/source-refresh") -> None:
+    """``change(frontmatter, claims)`` on a page, committed as the step ``trigger`` commits (None: left uncommitted)."""
+    from api.services.claims import parse_claims
+
+    path = memory / "entities" / f"{eid}.md"
+    page = markdown_parser.parse_afresh(path)
+    fm, claims = page.frontmatter, parse_claims(page.body)
+    change(fm, claims)
+    markdown_parser.write(path, fm, write_claims(page.body, claims))
+    if trigger is not None:
+        _commit(memory, f"A step\n\nentities/{eid}.md: updated (source: n/a, trigger: {trigger})" if trigger else "A step")
+
+
+def _new_fact(n: str, subject: str, line: str, **more) -> Claim:
+    return Claim(id=f"clm_2026-11-20_{n}", text=line, subject=subject, predicate="did", object=line, object_kind="literal", **more)
+
+
+@pytest.mark.parametrize("trigger", ["sleep/extraction", "agent/claude-code", "user/companion_app", "", None],
+                         ids=["a-conversation-read", "an-agent", "the-person", "nobody-said-who", "a-hand-edit"])
+def test_somebodys_later_words_on_the_joined_page_still_refuse_the_undo(memory, monkeypatch, trigger):
+    _two_with_a_past(memory)
+    _night(memory, monkeypatch, script(fact()))
+    item, = settled_items(memory)
+    _step(memory, "guillermo-ibarra",
+          lambda fm, claims: claims.append(_new_fact("0a0a0a0a", "guillermo-ibarra", "Ibarra sold the tram")), trigger)
+    page = memory / "entities" / "guillermo-ibarra.md"
+    head, before = _git(memory, "rev-parse", "HEAD"), page.read_bytes()
+    with pytest.raises(inbox_tend.NotUndoable):
+        inbox_tend.undo_committed(memory, item)
+    assert (_git(memory, "rev-parse", "HEAD"), page.read_bytes()) == (head, before) and settled_items(memory) == [item]
+
+
+@pytest.mark.parametrize("ledger", [False, True], ids=["on-the-page", "in-its-ledger"])
+def test_what_cicadas_steps_noted_on_the_joined_page_goes_back_with_the_page_it_is_about(memory, monkeypatch, ledger):
+    """A source read again, a stated end passed, a wrong link removed: each on the fact or link of the page it came from."""
+    from api.services import claims_ledger
+
+    if ledger:
+        monkeypatch.setattr(claims_ledger, "FENCE_MAX_CHARS", 300)
+        monkeypatch.setattr(claims_ledger, "SPILL_TO", 150)
+    shop, club, stale = "https://tram.example.org/memo", "https://club.example.org/ibarra", "https://old.example.org/memo"
+    row = {"kind": "url", "predicate": "website", "added_by": "user", "added_at": "2026-11-01"}
+    say(memory, "Memo", A_LINE, sources=[{"ref": shop, **row}, {"ref": stale, **row, "predicate": "blog", "added_by": "cicada"}])
+    say(memory, "Guillermo Ibarra", B_LINE, sources=[{"ref": club, **row, "predicate": "club"}])
+    assert tend(memory, script(fact())).joined == 1
+    item, = settled_items(memory)
+    was = {eid: _shown(memory, eid, "HEAD^") for eid in ("memo", "guillermo-ibarra")}
+    if ledger:
+        assert (memory / "entities" / "guillermo-ibarra.claims.jsonl").exists()
+
+    def night(fm, claims):
+        his, hers = sorted(claims, key=lambda c: c.object != B_LINE)
+        his.valid_to = "2026-11-20"
+        hers.valid_to, hers.superseded_by = "2026-11-20", "clm_2026-11-20_0b0b0b0b"
+        claims.append(_new_fact("0b0b0b0b", "guillermo-ibarra", "sold the green tram"))
+        claims.append(_new_fact("0c0c0c0c", "guillermo-ibarra", "chairs the club"))
+        for s in fm["sources"]:
+            s["refresh"] = {"at": "2026-11-20", "outcome": "read"}
+        fm["sources"] = [s for s in fm["sources"] if s["ref"] != stale]
+        fm["sources_removed"] = [{"ref": stale, "predicate": "blog", "by": "cicada", "at": "2026-11-20", "reason": "mismatch"}]
+
+    _step(memory, "guillermo-ibarra", night)
+    inbox_tend.undo_committed(memory, item)
+    memo_fm, memo_facts, memo_words = _shown(memory, "memo")
+    his_fm, his_facts, his_words = _shown(memory, "guillermo-ibarra")
+    assert [(c["object"], c["subject"], c.get("valid_to")) for c in memo_facts] == [
+        (A_LINE, "memo", "2026-11-20"), ("sold the green tram", "memo", None)]
+    assert [(c["object"], c["subject"], c.get("valid_to")) for c in his_facts] == [
+        (B_LINE, "guillermo-ibarra", "2026-11-20"), ("chairs the club", "guillermo-ibarra", None)]
+    assert [(s["ref"], s["refresh"]["at"]) for s in memo_fm["sources"]] == [(shop, "2026-11-20")]
+    assert [(s["ref"], s["refresh"]["at"]) for s in his_fm["sources"]] == [(club, "2026-11-20")]
+    assert [t["ref"] for t in memo_fm["sources_removed"]] == [stale] and "sources_removed" not in his_fm
+    assert (memo_words, his_words) == (was["memo"][2], was["guillermo-ibarra"][2])
+    assert _git(memory, "status", "--porcelain") == ""
+
+
+def test_a_held_name_joined_and_then_a_night_is_taken_back(memory):
+    say(memory, "Kit Moreau", "Kit Moreau measures the harbour", aliases=["@kitmor9"])
+    held_name(memory, "Kit", "tide maps", 1)
+    page = memory / "entities" / "kit-moreau.md"
+    before = page.read_bytes()
+    assert tend(memory, script(ONE), ids=["kit", "kit-moreau"]).joined == 1
+    item, = settled_items(memory)
+
+    def night(fm, claims):
+        for c in claims:
+            c.class_by = "model"
+        fm["in_short"] = {"text": "Kit makes tide maps.", "article": "x"}
+
+    _step(memory, "kit-moreau", night, "sleep/fact-classes")
+    inbox_tend.undo_committed(memory, item)
+    bank_index.invalidate(memory)
+    assert held_names(memory) == ["Kit"] and "tide maps" not in page.read_text(encoding="utf-8")
+    assert page.read_text(encoding="utf-8").replace(', "class_by": "model"', "").rstrip() == before.decode("utf-8").rstrip()
+
+
+def test_a_page_is_read_with_both_its_ledgers(memory):
+    """A long page's older facts and claims stand beside it: a link in one of them is the page's own."""
+    from api.services import facts_ledger, page_ledgers
+
+    eid = say(memory, "Guillermo Ibarra", B_LINE)
+    rel = f"entities/{eid}.md"
+    claims, facts = page_ledgers.rels(rel)
+    older = _new_fact("0d0d0d0d", eid, "raced a tram").to_dict()
+    held = {claims: json.dumps(older) + "\n", facts: facts_ledger._line(facts_ledger.Fact(f"His page is {LINK}ibarra")) + "\n"}
+    text = (memory / rel).read_bytes()
+    page = join_undo._read(memory, rel, lambda r: text if r == rel else held[r].encode("utf-8"))
+    assert [c["object"] for c in page.claims] == ["raced a tram", B_LINE] and f"{LINK}ibarra" in page.body
+
+
+def test_a_page_that_only_named_the_joined_one_goes_back_too_and_a_lost_fact_is_never_passed_over(memory):
+    say(memory, "Vallejo Depot", "The Vallejo depot opened late", kind="location", related=["Memo"])
+    memo(memory)
+    assert tend(memory, script(fact())).joined == 1
+    item, = settled_items(memory)
+    depot = memory / "entities" / "vallejo-depot.md"
+    assert "Guillermo Ibarra" in depot.read_text(encoding="utf-8")
+
+    def night(fm, claims):
+        fm["related"] = [*fm["related"]]
+        fm.pop("version")
+        claims[0].valid_to = "2026-11-20"
+        fm["in_short"] = {"text": "Where the tram stood.", "article": "x"}
+
+    _step(memory, "vallejo-depot", night, "sleep/expiry")
+    keep = _git(memory, "rev-parse", "HEAD").strip()
+    join = _git(memory, "log", "-1", "--format=%H", "--", f"inbox/settled/{item}.md").strip()
+    _step(memory, "guillermo-ibarra", lambda fm, claims: claims.pop(), "sleep/expiry")      # a step that lost a fact
+    assert join_undo.plan(memory, join, "entities/guillermo-ibarra.md", "entities/memo.md", joined_page=True) is None
+    _git(memory, "reset", "-q", "--hard", keep)
+    inbox_tend.undo_committed(memory, item)
+    fm, claims, _words = _shown(memory, "vallejo-depot")
+    assert fm["related"] == ["Memo"] and claims[0]["valid_to"] == "2026-11-20"
 
 
 def test_a_memory_in_a_format_this_cicada_does_not_know_is_not_copied(memory, tmp_path):
