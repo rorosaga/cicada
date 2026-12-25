@@ -9,8 +9,8 @@ Two moves, one writer.
 
 **1 — Answered in conversation** (:func:`run_pass`, once per run over all its conversations; :func:`conversation_pass`
 for a cycle that is no run of batches). For each open question whose subject the conversations touched, and only over the
-lines that could settle it (:func:`_may_answer`) (the ask gate's own relevance rule, ``inbox_ask_gate.relevant``, over the person's turns only),
-the engine reads the person's lines about it and says whether their own words already answer it, copying the words.
+lines that could settle it (:func:`_may_answer`; whether it is about them is the ask gate's own rule,
+``inbox_ask_gate.relevant``, over the person's turns only), the engine reads the person's lines about it and says whether their own words already answer it, copying the words.
 The words must be found, exactly (``evidence.verify``: exact → whitespace → case, never fuzzy), in one of the person's
 own turns (``kind: user``) — or nothing is settled. The conversation that raised a question never answers it (its
 words are already the question's cause or one option's evidence).
@@ -1982,6 +1982,7 @@ def _may_answer(memory_path: Path, fm: dict) -> Callable[[str], bool]:
       settled is left out;
     * a "same as?": the line names the other one too, by a name the two do not share ("Alex moved" says nothing about
       whether Alex is Alex Example);
+    * "who or what is X?": the line, as it is shown, names X: words that do not are refused anyway (`subject_not_named`);
     * anything else: every line about it."""
     from api.services import inbox_ask_gate
 
@@ -2003,6 +2004,9 @@ def _may_answer(memory_path: Path, fm: dict) -> Callable[[str], bool]:
         apart = [n for n in inbox_ask_gate.names(other) if n not in own]
         if apart:
             return lambda line: inbox_ask_gate.named_in({"aliases": apart}, line)
+    if kind == "clarification" and str(fm.get("asks") or "") != "name":
+        full = inbox_ask_gate.with_page_names(memory_path, fm)
+        return lambda line: inbox_ask_gate.named_in(full, line)
     return lambda line: True
 
 
@@ -2521,6 +2525,7 @@ def record_lines(memory_path: Path, fm: dict) -> list[tuple[str, str, str]]:
                   if e and e not in cited and _day(e) and _day(e) > floor]
     candidates.sort(key=lambda e: (_day(e), e), reverse=True)
     out: list[tuple[str, str, str]] = []
+    may = _may_answer(memory_path, fm)
     convos = 0
     for eid in candidates:
         if convos >= MAX_RECORD_EPISODES or len(out) >= MAX_RECORD_LINES:
@@ -2534,11 +2539,14 @@ def record_lines(memory_path: Path, fm: dict) -> list[tuple[str, str, str]]:
         about = [ln for ln in lines if inbox_ask_gate.named_in(full, ln)]
         if not about or not inbox_ask_gate.relevant(full, "\n".join(about))[0]:
             continue
+        about = [ln for ln in (" ".join(ln.split())[:MAX_LINE_CHARS] for ln in about) if may(ln)]
+        if not about:
+            continue
         convos += 1
         tag = f"C{convos}"
         for ln in about[-MAX_RECORD_LINES_PER_EPISODE:]:
             if len(out) < MAX_RECORD_LINES:
-                out.append((tag, eid, " ".join(ln.split())[:MAX_LINE_CHARS]))
+                out.append((tag, eid, ln))
     return out
 
 

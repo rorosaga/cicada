@@ -61,6 +61,15 @@ def test_a_same_as_question_is_read_only_over_a_line_that_names_both(memory, lin
     assert bool(_touched(memory, [ep["id"]])) is read
 
 
+def test_who_is_it_is_read_only_over_a_line_that_shows_the_name(memory):  # noqa: F811
+    """A long turn is shown cut: with the name past the cut, no words of what is shown could be taken."""
+    _gadget(memory)
+    late = ti._episode(memory, "ep_2026-10-01_001", "user: " + "I tidied the shed. " * 30 + "Example Gadget is there.")
+    early = ti._episode(memory, "ep_2026-10-02_001", "user: Example Gadget is there. " + "I tidied the shed. " * 30)
+    ti._commit(memory)
+    assert [eid for _p, _f, rows in _touched(memory, [late["id"], early["id"]]) for _t, eid, _l in rows] == [early["id"]]
+
+
 def test_two_of_one_name_cost_no_call(memory):  # noqa: F811
     ti._entity(memory, "alex-example", type="person", name="Alex", status="active")
     ti._item(memory, "inbox-001", kind="merge_suggestion", entity_id="alex", entity_name="Alex",
