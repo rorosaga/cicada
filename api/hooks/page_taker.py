@@ -86,7 +86,8 @@ TEXT_JS = r"""
   const buttons = all('button,[role=button],a[aria-expanded=false]', part).filter(b => seen(b) && !b.closest(SIDE));
   const meta = n => { const m = document.querySelector(`meta[property="${n}"],meta[name="${n}"]`); return m ? (m.content || '').trim() : ''; };
   return JSON.stringify({
-    text, more: buttons.some(b => MORE.test(label(b)) && !clamped(b)),
+    // By the words it shows: X names every post's own menu "More" for screen readers alone.
+    text, more: buttons.some(b => MORE.test(words(b).replace(/\s+/g, ' ')) && !b.hasAttribute('aria-haspopup') && !clamped(b)),
     replies: buttons.some(b => /\b(more|m[aá]s)\b.*(repl|comment|respuesta|comentario)/i.test(label(b))),
     description: (meta('og:description') || meta('description')).slice(0, 600),
     author: meta('author').slice(0, 80),

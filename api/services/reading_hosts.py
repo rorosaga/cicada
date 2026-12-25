@@ -360,9 +360,28 @@ _SEEN: dict[str, tuple[re.Pattern[str] | None, str]] = {
 _SEEN_HOSTS = ("linkedin.com", "instagram.com", "facebook.com", "tiktok.com", "x.com", "twitter.com")
 
 
+_ONE_POST_RE = re.compile(r"urn:li:(activity|share|ugcPost):\d{1,25}")
+
+
+def page_to_open(url: str) -> str:
+    """The address to open for ``url``. LinkedIn shares some posts as a link to the person's whole feed with that post
+    marked (``/feed/?highlightedUpdateUrn=``): the post's own page is what was saved. Any other address is itself."""
+    if site_of(url) != "linkedin" or not _any_on(host_of(url), _SEEN_HOSTS):
+        return url
+    try:
+        parsed = urlparse(url)
+        marked = dict(parse_qsl(parsed.query)).get("highlightedUpdateUrn", "")
+    except ValueError:
+        return url
+    if parsed.path.strip("/") != "feed" or not _ONE_POST_RE.fullmatch(marked):
+        return url
+    return f"https://www.linkedin.com/feed/update/{marked}/"
+
+
 def seen_by_others(url: str) -> str:
     """Why opening ``url`` in the person's signed-in browser may tell somebody that they looked, or ``""``. That is theirs
     to decide, so nothing opens such a page by itself. A short link (``lnkd.in``) does not say where it leads: seen."""
+    url = page_to_open(url)
     site = site_of(url)
     if site not in _SEEN:
         return ""

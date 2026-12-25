@@ -1077,7 +1077,7 @@ def cmd_read_pages(boot, args) -> Result:
             if not _paced(home / "read-pages.json", row["site"]):
                 notes.append(f"{row['siteLabel']} had its {READ_MAX_HOUR} pages this hour.")
                 continue
-            got = page_taker.run(harness, row["url"])
+            got = page_taker.run(harness, reading_hosts.page_to_open(row["url"]))
             if got["outcome"] == "no_browser" and pages:
                 notes.append("The browser went away, so the rest was not opened.")
                 break
@@ -1105,7 +1105,8 @@ def cmd_read_pages(boot, args) -> Result:
     more = sum(r["waiting"] - 1 for r in waiting["pages"])
     after = []
     if any(p["outcome"] in ("read", "cut_off") for p in pages):
-        after.append("Record each page you got text for: cicada_record_read(url, outcome=\"read\", summary, "
+        after.append("Record each page you got text for (if you do not see that tool yet, call cicada_reading_queue once and "
+                     "it joins your list): cicada_record_read(url, outcome=\"read\", summary, "
                      f"excerpts=[{{quote}}], via=\"{READ_VIA}\"), in your own words with a few short quotes. A page you do "
                      "not record stays in the queue.")
     if any(p.get("recorded") for p in pages):
