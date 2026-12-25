@@ -187,6 +187,7 @@ HOME: dict[str, tuple[str, str]] = {
     "merge": (KEPT, "a memory being brought in; its folder goes when that ends (`bring_in_apply`)"),
     "exports": (LEFTOVER, "an export on its way to the browser"),
     "incoming": (KEPT, "a memory from a file, which goes within a day (`memory_file.sweep`)"),
+    "given": (KEPT, "to whom pages were given, by id: a later delete says their copy stays (`given_away`)"),
     "backup": (OWN, "every dated version follows the rewritten history (`backup.record_purge`)"),
     # deleting
     "recently_deleted": (OWN, "the entry goes last"),

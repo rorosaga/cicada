@@ -115,6 +115,8 @@ ROUTES: dict[str, str] = {
     "POST /banks/{name}/duplicate": REFUSE,
     "POST /banks/{name}/export": LOCAL,          # reads this computer's copy, as the plain export (a GET) does
     "POST /banks/{name}/export/for-my-mac": LOCAL,
+    "POST /banks/{name}/export/for-someone/look": LOCAL,
+    "POST /banks/{name}/export/for-someone": LOCAL,
     # A memory from a file (G279) is this computer's own; one that follows a home has the home's.
     "POST /memory-files": REFUSE,
     "POST /memory-files/{file_id}/open": REFUSE,

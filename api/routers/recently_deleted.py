@@ -36,12 +36,13 @@ def _episodes(settings: Settings, ids: list[str]) -> list[str]:
 async def preview(body: DeleteBody, settings: Settings = Depends(get_settings)) -> dict:
     """What "Delete and forget what it taught" would also remove for any conversations, wherever the app shows one (a
     page's sources, a fact's citation, a search result): counts only, nothing written."""
-    from api.services import episode_forget
+    from api.services import episode_forget, given_away
 
     eps = _episodes(settings, body.episodes)
 
     def read() -> dict:
-        return episode_forget.summary(settings.memory_path, episode_forget.plan(settings.memory_path, eps))
+        out = episode_forget.summary(settings.memory_path, episode_forget.plan(settings.memory_path, eps))
+        return {**out, "given": given_away.of_conversations(settings.memory_path, eps)}   # G279: their copy stays
 
     return await run_in_threadpool(read)
 
