@@ -4489,15 +4489,23 @@ actor APIClient {
         }
     }
 
+    /// What an export would hold and mask. The first look at a large memory reads every conversation, hence the timeout.
+    func fetchExportContents(name: String) async throws -> BankExportContents {
+        try await get("/banks/\(encodedBank(name))/export/contents", timeout: 300)
+    }
+
     /// `GET /banks/{name}/export` downloaded to a temporary file the caller
     /// moves to where the person chose (R-O20). A large bank with its history
-    /// can take a while, hence the long timeout.
+    /// can take a while, hence the long timeout. Without `history`, passwords, cards and IDs are masked in it.
     /// With a `password`, `POST` of the same path: the zip inside an `age` file. The password rides this one request's
     /// body to this Mac's own backend and nothing else keeps it; a backend on another computer refuses it.
-    func exportBank(name: String, password: String? = nil) async throws -> URL {
-        var request = makeRequest("/banks/\(encodedBank(name))/export", method: password == nil ? "GET" : "POST",
+    func exportBank(name: String, history: Bool, password: String? = nil) async throws -> URL {
+        let query = password == nil && history ? "?history=true" : ""
+        var request = makeRequest("/banks/\(encodedBank(name))/export\(query)", method: password == nil ? "GET" : "POST",
                                   json: password != nil)
-        if let password { request.httpBody = try JSONSerialization.data(withJSONObject: ["password": password]) }
+        if let password {
+            request.httpBody = try JSONSerialization.data(withJSONObject: ["password": password, "history": history] as [String: Any])
+        }
         request.timeoutInterval = password == nil ? 300 : 900
         let (tmp, response) = try await session.download(for: request)
         guard let http = response as? HTTPURLResponse else { throw APIError.serverUnreachable }

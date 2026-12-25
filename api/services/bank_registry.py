@@ -999,14 +999,14 @@ def trash_bank(root: Path, name: str, *, now: datetime | None = None) -> Path:
     return dst
 
 
-def export_zip(root: Path, name: str, dest_dir: Path, *, now: datetime | None = None) -> Path:
-    """Zip one bank's pages and full history into `dest_dir` (inside
-    `$CICADA_HOME`; the caller streams and deletes it, R-O20). What travels: :func:`write_zip`."""
+def export_zip(root: Path, name: str, dest_dir: Path, *, history: bool = False, now: datetime | None = None) -> Path:
+    """Zip one bank into `dest_dir` (inside `$CICADA_HOME`; the caller streams and deletes it, R-O20). What travels:
+    :func:`write_zip`."""
     dest = export_path(root, name, dest_dir, now=now)
     fh = private_store.open_write(dest, mode=0o666, exclusive=True)
     try:
         with fh:
-            write_zip(root, name, fh)
+            write_zip(root, name, fh, history=history)
     except BaseException:
         private_store.unlink(dest, missing_ok=True)   # half an archive is never left (a full disk)
         raise
@@ -1039,35 +1039,68 @@ def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", now:
     return dest
 
 
-@private_store.raw("archives a whole memory as bytes, never reading what a file says")
-def write_zip(root: Path, name: str, out) -> None:
-    """One bank's archive, written to ``out``: a file, or the pipe of the protected export, which can't seek.
+@private_store.raw("lists a whole memory's files, never reading what one says")
+def export_files(root: Path, name: str) -> tuple[list[tuple[str, Path]], list[tuple[str, Path]]]:
+    """``(files, empty folders)`` of one bank as an export carries them, each with its name inside the bank.
 
-    The archive's top folder is the bank's name. Derived files are rebuilt on
-    first use and never travel (G99); a legacy root's other banks, registry and
-    trash are not this bank; symlinks are never followed, so nothing outside
-    the bank can ride along."""
+    Derived files are rebuilt on first use and never travel (G99); a legacy root's other banks, registry and trash are not
+    this bank; symlinks are never followed, so nothing outside the bank can ride along."""
     root = Path(root)
+    if name not in (load_registry(root).get("banks") or {}):
+        raise UnknownBank(f"Unknown bank '{name}'")
     src = bank_dir(root, name)
     in_place = src.resolve() == root.resolve()
+    files: list[tuple[str, Path]] = []
+    empty: list[tuple[str, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+        here = Path(dirpath)
+        rel = here.relative_to(src)
+        at_top = rel == Path(".")
+        dirnames[:] = [
+            d for d in dirnames
+            if not (here / d).is_symlink()
+            and not (at_top and (d == TRASH_DIRNAME or d in DERIVED_ARTIFACTS or (in_place and d in _ROOT_ONLY)))
+        ]
+        # An empty folder travels too: `git gc` (an emptied Recently Deleted runs it) leaves `.git/refs` empty, and
+        # without that folder git says the whole history is not a repository.
+        if not filenames and not dirnames and not at_top:
+            empty.append((rel.as_posix(), here))
+        for fn in filenames:
+            full = here / fn
+            if full.is_symlink():
+                continue
+            if at_top and (fn in DERIVED_ARTIFACTS or (in_place and fn in _ROOT_ONLY)):
+                continue
+            files.append(((rel / fn).as_posix(), full))
+    return files, empty
+
+
+@private_store.raw("archives a whole memory as bytes; `export_copy` reads what it masks")
+def write_zip(root: Path, name: str, out, *, history: bool = False) -> None:
+    """One bank's archive, written to ``out``: a file, or the pipe of the protected export, which can't seek. The
+    archive's top folder is the bank's name. What it can hold: :func:`export_files`.
+
+    By default a copy to keep: no earlier version of anything, and passwords, cards and IDs masked (`export_copy`). With
+    ``history``, every file as it is and the whole git history."""
+    from api.services import export_copy
+
+    files, empty = export_files(root, name)
+    copy = None
+    if not history:
+        copy = export_copy.plan(files)
+        files = [f for f in files if not export_copy.left_out(f[0])]
+        empty = [e for e in empty if not export_copy.left_out(e[0])]
     with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
-            here = Path(dirpath)
-            rel = here.relative_to(src)
-            at_top = rel == Path(".")
-            dirnames[:] = [
-                d for d in dirnames
-                if not (here / d).is_symlink()
-                and not (at_top and (d == TRASH_DIRNAME or d in DERIVED_ARTIFACTS or (in_place and d in _ROOT_ONLY)))
-            ]
-            # An empty folder travels too: `git gc` (an emptied Recently Deleted runs it) leaves `.git/refs` empty, and
-            # without that folder git says the whole history is not a repository.
-            if not filenames and not dirnames and not at_top:
-                zf.write(here, arcname=str(Path(name) / rel) + "/")
-            for fn in filenames:
-                full = here / fn
-                if full.is_symlink():
-                    continue
-                if at_top and (fn in DERIVED_ARTIFACTS or (in_place and fn in _ROOT_ONLY)):
-                    continue
-                zf.write(full, arcname=str(Path(name) / rel / fn))
+        for rel, folder in empty:
+            zf.write(folder, arcname=f"{name}/{rel}/")
+        for rel, full in files:
+            if copy is None:
+                zf.write(full, arcname=f"{name}/{rel}")
+                continue
+            try:
+                info = zipfile.ZipInfo.from_file(full, arcname=f"{name}/{copy.name(rel)}")
+                raw = full.read_bytes()
+            except FileNotFoundError:      # gone since the look: a page being written had a temporary file beside it
+                continue
+            info.compress_type = zipfile.ZIP_DEFLATED
+            zf.writestr(info, copy.data(rel, raw))

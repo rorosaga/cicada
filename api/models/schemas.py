@@ -5464,6 +5464,14 @@ class BankTrashResponse(BankListResponse):
     trashed_to: str = ""
 
 
+class BankExportContents(CamelModel):
+    """What an export without history holds, and how many values of each kind it masks (`sensitive_text.KINDS`)."""
+    pages: int = 0
+    conversations: int = 0
+    masked: dict[str, int] = {}
+    locked_notes: int = 0
+
+
 class SearchIndexStatus(CamelModel):
     """G139 — Settings → Privacy & data's search-index row. `state` is
     `search_index.ensure_fresh`'s own word."""

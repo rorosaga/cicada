@@ -29,10 +29,23 @@ an argument, a log or an answer, and nothing keeps it: lose it and nobody opens 
 only. The file is opened again and compared before it is handed over. **The plain zip is never on disk:** it goes to that
 child as it is made, so a crash, a full disk, or a program holding a file open on Windows leaves none behind. The
 library works in memory: 2.1 GB for a 317 MB zip, 3.4 GB for 1 GB, over which it is refused in words. **What both kinds
-hold is the same, and the app says it:** the pages, the conversations and the whole git history, so a conversation deleted
-in the last 30 days is still in that history until Recently Deleted is emptied; hidden numbers are out, because the bank
-holds tokens and the vault is outside it. An export carries empty folders: `git gc` leaves `.git/refs` with no file in
+hold is the same** (next paragraph); hidden numbers are out of either, because the bank holds tokens and the vault is
+outside it. An export carries empty folders: `git gc` leaves `.git/refs` with no file in
 it, and without that folder git calls the exported history no repository (until 2026-12-11 it was lost that way).
+
+**An export is a copy to keep** (ruling 126a; `api/services/export_copy.py`). By default it holds the files
+as they are now and no git history, so neither a password taken out with Remove nor a conversation in Recently Deleted is
+in it. What `sensitive_text` finds is masked as `[held back: <kind>]`, sure or not, kept or not (*Keep it* keeps it in the
+memory, not in a file that leaves it), through `sensitive_purge`'s structured removers, so a masked page still parses: a
+confident, distinctive, rare value from every file, any other from its own conversation and from what cites it. A value on
+a file that does not parse, in a key or in a file name goes as plain text. The hashes of a masked conversation go too: with
+every other word in the file, a hash finds a short password by trying. Also out: a locked note's words from before the lock,
+and databases. The bank is only read. A file that cannot be checked stops the export (500, in words). `GET
+/banks/{name}/export/contents` counts it all first: `{pages, conversations, masked: {<kind>: n}, lockedNotes}`, never a
+value. `?history=true`, or `"history": true` beside a password, gives the whole folder byte for byte with its git history,
+nothing masked; the sheet says so, and only a plain `true` asks for it. A value more than three other conversations hold is
+a word of this bank and is masked only where it was said (`RARE_CONVERSATIONS`), as everywhere else. The file's layout is
+unchanged: one top folder named after the bank. There is no command-line export.
 
 **One door for conversations** (G281 stage 2, slice 1; `api/services/private_store.py`). Every read, listing and write
 of a conversation goes through `private_store`, so a later slice can seal them behind it; until then each call does what

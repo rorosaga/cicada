@@ -190,8 +190,8 @@ struct PrivacyView: View {
         .task { await load() }
         // The save panel waits until the sheet has gone: it is modal, and would hold the closing sheet on screen.
         .sheet(item: $pendingExport, onDismiss: { let go = chosenExport; chosenExport = nil; go?() }) { bank in
-            BankExportSheet(bank: bank) { pendingExport = nil } onExport: { password in
-                chosenExport = { export(bank, password: password) }
+            BankExportSheet(bank: bank) { pendingExport = nil } onExport: { history, password in
+                chosenExport = { export(bank, history: history, password: password) }
                 pendingExport = nil
             }
         }
@@ -281,7 +281,7 @@ struct PrivacyView: View {
     }
 
     /// R-O20: choose where it goes first, so a cancel costs nothing. Ruling 111d: with a password, the same zip sealed.
-    private func export(_ bank: MemoryBank, password: String?) {
+    private func export(_ bank: MemoryBank, history: Bool, password: String?) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = BankExport.fileName(bank.name, sealed: password != nil)
         panel.allowedContentTypes = [password == nil ? .zip : UTType(filenameExtension: "age") ?? .data]
@@ -292,7 +292,7 @@ struct PrivacyView: View {
             exportNote = nil
             defer { exporting = nil }
             do {
-                let tmp = try await APIClient.shared.exportBank(name: bank.name, password: password)
+                let tmp = try await APIClient.shared.exportBank(name: bank.name, history: history, password: password)
                 // The save panel already asked "Replace?" for an existing file.
                 if FileManager.default.fileExists(atPath: destination.path) { try FileManager.default.removeItem(at: destination) }
                 try FileManager.default.moveItem(at: tmp, to: destination)

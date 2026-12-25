@@ -274,12 +274,37 @@ extension Copy {
     public static let banksDetail = "Each bank is its own memory, with its own history. Switch or copy one from the bank "
         + "menu in the search bar."
     public static let bankExportTitle = "Export a bank"
-    public static let bankExportDetail = "A zip of the bank's pages and full history. You choose where it goes."
-    /// Ruling 111d: the password-protected file beside the plain one, off until asked for.
+    /// What the export's sheet says is inside, and ruling 111d's password-protected file beside the plain one.
     public enum BankExport {
         public static func title(_ name: String) -> String { "Export \u{201C}\(name)\u{201D}" }
-        public static let contents = "A zip of its pages, conversations and full history. Conversations deleted in the "
-            + "last 30 days are still in that history. Hidden phone numbers are left out."
+        public static let pages = "Pages"
+        public static let conversations = "Conversations"
+        public static let secrets = "Passwords, cards and IDs"
+        public static let checking = "Checking\u{2026}"
+        public static let noneFound = "None found"
+        public static let asWritten = "Not masked"
+        public static func masked(_ n: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            "\(UsageFormat.count(n, locale: locale)) masked"
+        }
+        /// "3 passwords, 1 card number", in the order the kinds are always named.
+        public static func kinds(_ masked: [String: Int], _ locale: Locale = .autoupdatingCurrent) -> String {
+            let words = [("password", "password", "passwords"), ("key", "key", "keys"),
+                         ("card", "card number", "card numbers"), ("bank", "bank account", "bank accounts"),
+                         ("id", "ID number", "ID numbers"), ("seed", "recovery phrase", "recovery phrases")]
+            return words.compactMap { raw, one, many in
+                guard let n = masked[raw], n > 0 else { return nil }
+                return "\(UsageFormat.count(n, locale: locale)) \(n == 1 ? one : many)"
+            }.joined(separator: ", ")
+        }
+        public static let history = "Include history"
+        public static let historyOff = "Earlier versions stay here."
+        public static let historyOn = "Every earlier version, with passwords you removed and conversations deleted in the "
+            + "last 30 days. Nothing is masked."
+        public static func leftOut(lockedNotes n: Int) -> String {
+            guard n > 0 else { return "Hidden phone numbers are left out." }
+            return "Hidden phone numbers and \(UsageFormat.count(n)) locked \(n == 1 ? "note" : "notes") are left out."
+        }
+        public static let tryAgain = "Try again"
         public static let protect = "Protect with a password"
         public static let password = "Password"
         public static let again = "Password again"
