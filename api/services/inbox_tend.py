@@ -1976,8 +1976,9 @@ def _may_answer(memory_path: Path, fm: dict) -> Callable[[str], bool]:
     """Which of the person's lines could settle this question at all: a call is made only over those (2026-12-25; the first
     batch of a real night touched 137 open questions, and no line of 126 of them could have closed one).
 
-    * a conflict: the line says one of the options, the check its answer has to pass anyway (:func:`answer_supported`, over
-      a part of the same line), so nothing that would have settled is left out;
+    * a conflict: the line says one of the options, and a bare one beside its matter: the checks its answer has to pass
+      anyway, over a part of the same line (:func:`answer_supported`, :func:`_says_the_matter`), so nothing that would have
+      settled is left out;
     * a "same as?": the line names the other one too, by a name the two do not share ("Alex moved" says nothing about
       whether Alex is Alex Example);
     * anything else: every line about it."""
@@ -1985,14 +1986,18 @@ def _may_answer(memory_path: Path, fm: dict) -> Callable[[str], bool]:
 
     kind = str(fm.get("kind") or "")
     if kind == "conflict":
-        options = list(_option_words(memory_path, fm, _conflict_choices(fm)).values())
-        return lambda line: any(_says_option(said, *o) for said in [_fold_name(line)] for o in options)
+        choices = _conflict_choices(fm)
+        options = [(choices[key], says) for key, says in _option_words(memory_path, fm, choices).items()]
+        return lambda line: any(_says_option(said, *says) and _says_the_matter(fm, label, line)
+                                for said in [_fold_name(line)] for label, says in options)
     if kind == "merge_suggestion":
         target = str(fm.get("merge_target_hint") or "")
         page = _page(memory_path, target)
         name = str((page[1].get("name") if page else "") or target)
         other = {"entity_id": target, "entity_name": name,
                  "aliases": [re.sub(r"\s*\([^)]*\)", "", name), *((page[1].get("aliases") or []) if page else [])]}
+        if _fold_name(name) == _fold_name(fm.get("entity_name") or fm.get("entity_mention") or fm.get("entity_id")):
+            return lambda line: False   # two of one name: no words of that name settle it (`same_name`)
         own = set(inbox_ask_gate.names(inbox_ask_gate.with_page_names(memory_path, fm)))
         apart = [n for n in inbox_ask_gate.names(other) if n not in own]
         if apart:
@@ -2376,16 +2381,8 @@ async def _confirmed(memory_path: Path, path: Path, llm_fn, fm: dict, d: Decisio
 
 def _option_facts(memory_path: Path, fm: dict) -> str:
     """The facts a conflict's options stand for, whole: its question may name the matter by a label nobody said."""
-    from api.services.claims import parse_claims
-
     ids = [str(o.get("claim_id")) for o in inbox_questions.normalize_options(fm.get("options")) if o.get("claim_id")]
-    page = _page(memory_path, str(fm.get("entity_id") or "")) if ids and str(fm.get("kind") or "") == "conflict" else None
-    if page is None:
-        return ""
-    try:
-        held = {c.id: c.text for c in parse_claims(page[2])}
-    except Exception:  # noqa: BLE001
-        return ""
+    held = {c.id: c.text for c in _claims_of(memory_path, fm)} if ids and str(fm.get("kind") or "") == "conflict" else {}
     facts = [" ".join(str(held[i]).split())[:MAX_LINE_CHARS] for i in ids if held.get(i)]
     return "What the memory holds, one of which is true:\n" + "\n".join(f"- {f}" for f in facts) + "\n" if facts else ""
 

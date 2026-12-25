@@ -61,6 +61,15 @@ def test_a_same_as_question_is_read_only_over_a_line_that_names_both(memory, lin
     assert bool(_touched(memory, [ep["id"]])) is read
 
 
+def test_two_of_one_name_cost_no_call(memory):  # noqa: F811
+    ti._entity(memory, "alex-example", type="person", name="Alex", status="active")
+    ti._item(memory, "inbox-001", kind="merge_suggestion", entity_id="alex", entity_name="Alex",
+             merge_target_hint="alex-example", suggested_classification="person")
+    ep = ti._episode(memory, "ep_2026-10-01_001", "user: Alex moved to the coast.")
+    ti._commit(memory)
+    assert not _touched(memory, [ep["id"]])
+
+
 def test_the_line_that_answers_is_not_crowded_out_by_later_ones_that_cannot(memory):  # noqa: F811
     ti._tool_conflict(memory)
     ep = ti._episode(memory, "ep_2026-10-01_001", "\n\n".join(
