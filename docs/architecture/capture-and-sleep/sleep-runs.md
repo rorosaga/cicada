@@ -61,6 +61,8 @@ with nothing written (an edit whose evidence is the person's own words stays ope
 every rule. **The first run is held:** `inbox_silence/<bank>.json` in Cicada's home holds the switch and the nights a
 question was hidden (ids and days). With no switch set, a memory with a question of these kinds 30 days old or more is
 `held` and settles none; one without starts by itself. `POST /inbox/silence?on=true|false` sets it, and the next Sleep acts.
+**A go can carry a list** (`Pass.listed`): the questions somebody read, each by `mark` (its file and its settle); no other
+settles, that night or later, until a go without one.
 
 **Consolidate reads everything (owner, 2026-09-29; TODO ruling 13; scheduled runs too since 2026-09-30, ruling 16).** "I don't want to cap the max episodes per sleep —
 it's just progress Cicada has to go through." A **person-started** run (`POST /sleep/trigger`, so every Consolidate door:

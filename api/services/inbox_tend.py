@@ -3382,6 +3382,8 @@ async def policy_pass(memory_path: Path, settings, report: Report, *, llm_fn=Non
             # Ruling 105 amended (2026-12-21): last, once nothing on the record could close it. A question the judge has not
             # come to yet, or failed on, waits for it.
             d, quiet = await asyncio.to_thread(silence.decide, path, fm)
+            if d is not None and not silence.listed(fingerprint, d):
+                d, quiet = None, "not_listed"   # the go was for the questions somebody read: not this one, or not as it is now
             why = "" if d is not None else why if quiet == "waiting" else f"{why}+silence:{quiet}"
         if trace is not None:
             trace(trace_row(memory_path, path.stem, fm, d, why, verdicts, fingerprint, engine=engine))

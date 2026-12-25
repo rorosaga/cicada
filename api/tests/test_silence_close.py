@@ -376,6 +376,30 @@ def test_the_first_run_waits_for_a_go_where_old_questions_were_already_open(memo
     assert silence_close.state(memory) == "off"
 
 
+def test_a_go_with_a_list_settles_those_questions_as_they_were_read_and_no_other(memory):
+    for n in (1, 2, 3):
+        _same(memory, item=f"inbox-00{n}")
+    marks = silence_close.status(memory, marks=True)["marks"]
+    assert set(marks) == {"inbox-001", "inbox-002", "inbox-003"}
+    silence_close.switch(memory, True, {k: marks[k] for k in ("inbox-001", "inbox-002")})
+    path = _path(memory, "inbox-002")   # changed after it was read
+    markdown_parser.write(path, {**markdown_parser.parse(path).frontmatter, "priority": 0.9}, "Something new was said.")
+    ti._commit(memory)
+    bank_index.invalidate(memory)
+    seen = silence_close.status(memory)
+    assert (seen["waiting"], seen["left"]) == ({"merge_suggestion": 1}, {"not_listed": 2})
+    assert _pass(memory).settled == 1 and _open(memory) == {"inbox-002", "inbox-003"}
+    assert _pass(memory).settled == 0, "the list holds on the nights after too"
+    silence_close.switch(memory, True)
+    assert _pass(memory).settled == 2 and _open(memory) == set(), "a go without a list is for every question"
+
+
+def test_a_list_that_cannot_be_read_allows_nothing(memory):
+    _same(memory)
+    silence_close._save(memory, {"on": True, "only": "inbox-001"})
+    assert _pass(memory).settled == 0 and _open(memory) == {"inbox-001"}
+
+
 def test_a_memory_with_nothing_old_starts_by_itself_and_stays_started(memory):
     _same(memory, created=ago(3))
     _pass(memory)
@@ -412,4 +436,8 @@ def test_the_switch_over_http(memory, monkeypatch):
     assert client.get("/inbox/silence").json()["state"] == "held"
     assert client.post("/inbox/silence", params={"on": True}).json() == {
         "state": "on", "waiting": {"merge_suggestion": 1}, "left": {}}
+    marks = client.get("/inbox/silence", params={"marks": True}).json()["marks"]
+    assert set(marks) == {"inbox-001"}
+    assert client.post("/inbox/silence", params={"on": True}, json={"only": {}}).json()["left"] == {"not_listed": 1}
+    assert client.post("/inbox/silence", params={"on": True}, json={"only": marks}).json()["left"] == {}
     assert _open(memory) == {"inbox-001"}

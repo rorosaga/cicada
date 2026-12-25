@@ -17,10 +17,12 @@ for a question no rule, judge or record search could close. This module holds wh
 * **Not asked again the next night** (:func:`asked_and_quiet`, :func:`dropped_edit`): every writer that raises a "same as?" or
   Cicada's own page edit asks here first. A conversation on or after the close raises it anew, with 30 new days.
 * **The first run is held** (:meth:`Pass.start`): a memory that already holds a question older than 30 days settles none of them
-  until someone says go (``POST /inbox/silence``), so an update never empties an inbox by itself.
+  until someone says go (``POST /inbox/silence``), so an update never empties an inbox by itself. A go may carry a list
+  (:meth:`Pass.listed`): then only the questions on it settle, each as it was read, and everything else waits for a full go.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Iterable
@@ -55,8 +57,8 @@ def _state_file(memory_path: Path) -> Path:
 
 
 def _load(memory_path: Path) -> dict:
-    """``{"on": true|false, "hidden": {item id: the last day it was seen hidden}}``. Unreadable or missing reads as never
-    started, which settles nothing on a memory with a backlog."""
+    """``{"on": true|false, "hidden": {item id: the last day it was seen hidden}, "only": {item id: :func:`mark`}}`` (``only``:
+    the go was for these alone). Unreadable or missing reads as never started, which settles nothing on a memory with a backlog."""
     try:
         data = json.loads(_state_file(memory_path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -72,8 +74,18 @@ def _save(memory_path: Path, data: dict) -> None:
     inbox_tend._write_bytes(path, json.dumps(data, sort_keys=True).encode("utf-8"))
 
 
-def switch(memory_path: Path, on: bool) -> None:
-    _save(memory_path, {**_load(memory_path), "on": bool(on)})
+def switch(memory_path: Path, on: bool, only: dict[str, str] | None = None) -> None:
+    """The go or the stop. ``only`` (``{item id: mark}``, from :func:`status`): a go for those questions alone, as they were
+    read; without it the go is for every question, and a list from an earlier go is gone."""
+    saved = {k: v for k, v in _load(memory_path).items() if k != "only"}
+    _save(memory_path, {**saved, "on": bool(on), **({"only": dict(only)} if on and only is not None else {})})
+
+
+def mark(question: bytes, d) -> str:
+    """One question as somebody read it: its file and what silence would do with it, as a digest. Any change to either is
+    another mark."""
+    settle = json.dumps([d.item_id, d.rule, d.request, d.answer, d.unsure], sort_keys=True)
+    return hashlib.sha256(question + b"\0" + settle.encode("utf-8")).hexdigest()[:20]
 
 
 def _backlog(rows: list, today: date) -> bool:
@@ -94,8 +106,9 @@ def state(memory_path: Path, today: date | None = None, *, rows: list | None = N
     return "held" if _backlog(rows, today or date.today()) else "on"
 
 
-def status(memory_path: Path) -> dict:
-    """What a pass would settle now, as counts: ``{"state", "waiting": {kind: n}, "left": {why: n}}``. Writes nothing."""
+def status(memory_path: Path, *, marks: bool = False) -> dict:
+    """What a pass would settle now, as counts: ``{"state", "waiting": {kind: n}, "left": {why: n}}``. ``marks`` adds
+    ``{"marks": {item id: mark}}``, what a go for these alone hands back (:func:`switch`). Writes nothing."""
     from api.services import inbox_tend
 
     memory_path = Path(memory_path)
@@ -103,15 +116,20 @@ def status(memory_path: Path) -> dict:
     rows = inbox_tend.pending(memory_path)
     waiting: dict[str, int] = {}
     left: dict[str, int] = {}
+    read: dict[str, str] = {}
     for path, fm, _body in rows:
         if str(fm.get("kind") or "") not in KINDS or inbox_tend.policy(memory_path, path, fm)[0] is not None:
             continue
         d, why = run.decide(path, fm)
+        question = path.read_bytes() if d is not None else b""
+        if d is not None and not run.listed(question, d):
+            d, why = None, "not_listed"
         if d is not None:
             waiting[d.kind] = waiting.get(d.kind, 0) + 1
+            read[d.item_id] = mark(question, d)
         else:
             left[why] = left.get(why, 0) + 1
-    return {"state": state(memory_path, rows=rows), "waiting": waiting, "left": left}
+    return {"state": state(memory_path, rows=rows), "waiting": waiting, "left": left, **({"marks": read} if marks else {})}
 
 
 # --------------------------------------------------------------------------- the clock
@@ -326,7 +344,10 @@ class Pass:
         self.memory_path = Path(memory_path)
         self.today = today or date.today().isoformat()
         self.dry_run = dry_run
-        self.hidden: dict[str, str] = {str(k): str(v) for k, v in (_load(memory_path).get("hidden") or {}).items()}
+        saved = _load(memory_path)
+        self.hidden: dict[str, str] = {str(k): str(v) for k, v in (saved.get("hidden") or {}).items()}
+        #: The questions the go was for, by :func:`mark`; ``None``: every one. A list that is there but not a list allows none.
+        self.only: dict | None = (saved["only"] if isinstance(saved["only"], dict) else {}) if "only" in saved else None
         self._unread: list[str] | None = None
         self._asked: set[str] | None = None
 
@@ -351,6 +372,10 @@ class Pass:
                     logger.info(f"inbox silence: state not saved ({type(exc).__name__})")
                     return False   # what it cannot remember it does not act on
         return now == "on"
+
+    def listed(self, question: bytes, d) -> bool:
+        """Is this settle, of the question as its file stands (``question``), one the go was for?"""
+        return self.only is None or self.only.get(d.item_id) == mark(question, d)
 
     def decide(self, path: Path, fm: dict) -> tuple[object | None, str]:
         """The settle for one open question, or why it waits."""

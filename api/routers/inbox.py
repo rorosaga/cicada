@@ -3,6 +3,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from loguru import logger
+from pydantic import BaseModel
 
 from api.config import Settings, get_settings
 from api.models.schemas import (CatchupRecordRequest, CatchupTurnRequest, CheckCensus, InboxItem,
@@ -364,21 +365,29 @@ async def tidy_status(settings: Settings = Depends(get_settings)):
 
 
 @router.get("/inbox/silence")
-async def silence_status(settings: Settings = Depends(get_settings)):
+async def silence_status(marks: bool = Query(False), settings: Settings = Depends(get_settings)):
     """Ruling 105 amended (2026-12-21) — may 30 days of silence settle conflicts, "same as?" questions and page edits here:
     ``state`` ``on``, ``off`` or ``held`` (questions older than that were already open when the rule arrived, so its first run
-    waits for a go), with counts of what it would settle now. Never a title, a name or any text."""
+    waits for a go), with counts of what it would settle now. ``marks`` adds each one's id and mark, for a go that covers
+    those alone. Never a title, a name or any text."""
     from api.services import silence_close
 
-    return await asyncio.to_thread(silence_close.status, settings.memory_path)
+    return await asyncio.to_thread(silence_close.status, settings.memory_path, marks=marks)
+
+
+class SilenceGo(BaseModel):
+    #: ``{item id: mark}`` from ``GET /inbox/silence?marks=true``.
+    only: dict[str, str] | None = None
 
 
 @router.post("/inbox/silence")
-async def silence_switch(on: bool = Query(...), settings: Settings = Depends(get_settings)):
-    """The go (``on=true``) or stop for those three rules. Settles nothing itself: the next Sleep does, undoably."""
+async def silence_switch(on: bool = Query(...), go: SilenceGo | None = None, settings: Settings = Depends(get_settings)):
+    """The go (``on=true``) or stop for those three rules. Settles nothing itself: the next Sleep does, undoably. With
+    ``only`` in the body the go is for those questions as they were read; any other, or one that changed since, waits
+    for a go without a list."""
     from api.services import silence_close
 
-    await asyncio.to_thread(silence_close.switch, settings.memory_path, on)
+    await asyncio.to_thread(silence_close.switch, settings.memory_path, on, go.only if go is not None else None)
     return await asyncio.to_thread(silence_close.status, settings.memory_path)
 
 
