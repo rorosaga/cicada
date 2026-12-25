@@ -15,8 +15,8 @@ extension Copy {
         static let to = "For"
         static let namePrompt = "Their name"
         static let reading = "Reading these pages…"
-        /// Said word for word as `said_words` holds it: change one and the other is no longer true.
-        static let conversations = "No conversation goes, and no line repeats six words in a row from the ones its page comes from."
+        /// What counts as repeating one is `said_words`' rule: `docs/architecture/storage/entities.md` has it in full.
+        static let conversations = "Your conversations aren't in the file, and lines that repeat one stay out."
         private static func they(_ name: String) -> String { name.isEmpty ? "They" : name }
 
         /// What a page gives, on its row.
