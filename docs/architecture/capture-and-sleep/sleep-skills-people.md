@@ -413,8 +413,10 @@ and ids (a portability bug). `api/services/role_people.py` is the one place that
   or holds the pages; a page another writer left dirty in git, or one a merge would touch, is skipped and counted —
   what is dirty is read once, before the run writes, so the run's own writes never count; a second run changes
   nothing). Each placeholder page **merges** into a named person only when its relation is singular and exactly one
-  named person holds it on the record — an open, non-event claim (no `valid_to`, not superseded) or a
-  `graph_edges.yaml` edge whose predicate names **exactly** that relation: from the person to the owner "<head>",
+  named person holds it on the record, and only on the bar Sleep's own fold has (`stated_holder`, 2026-12-25): an
+  `owner_roles` entry, or an open claim whose quoted words of the person call them that; a claim or an edge alone still
+  makes a second holder, never a merge. What counts as holding it: an open, non-event claim (no `valid_to`, not superseded)
+  or a `graph_edges.yaml` edge whose predicate names **exactly** that relation: from the person to the owner "<head>",
   "<head>-of" or "is-<head>-of"; from the owner "has-<head>", or those forms for a symmetric relation ("partner-of").
   Any other token makes it another relation and no evidence: "father-in-law-of", "step-father-of",
   "business-partner-of", "former-partner-of". An `owner_roles` entry also counts; two holders is ambiguous and

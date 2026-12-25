@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G274](memory-evolution.md#g274) | Sleep answers "What's the name of your mother?" by itself only when the person's quoted words call somebody that and nothing on the record makes them another relative; a claim alone no longer puts two people on one page (5 of 5 benchmark memories before, 0 of 5 after) | merged | #1661 | 2026-12-25 |
 | [G166](memory-evolution.md#g166) | One command takes the text of waiting pages from the person's own signed-in Chrome (`cicada read pages`, run by their own agent): ticked sites only, it scrolls and never clicks, a sign-in or a refusal stops that site, its background tab is closed even when the command is killed; 2 to 4 s a page on made-up pages | merged | #1659 | 2026-12-25 |
 | [G294](memory-evolution.md#g294) | A long Sleep stops between two steps to let an update in and goes on by itself on the new version: at most 3 times a run, an hour apart, 15 minutes' wait | merged | #1651 | 2026-12-25 |
 | [G237](memory-evolution.md#g237) | Sleep reads each open question once per run, over everything the run said about it, and only over words that could settle it; none is left out by a cap any more, and a run that stops owes the rest to the next. On a real night 15 questions read for 165 reads before | merged | #1656 | 2026-12-25 |

@@ -26,7 +26,7 @@ import yaml
 from api.models.schemas import InboxResolveRequest
 from api.scripts import repair_placeholder_people
 from api.services import entity_resolver, inbox_service, markdown_parser, owner_identity, role_people, sleep_cycle
-from api.services.claims import Claim, parse_claims, write_claims
+from api.services.claims import Claim, Evidence, parse_claims, write_claims
 from api.tests.test_sleep_cycle_hold import _bank, _entity, _episode, _patch, _settings
 
 OWNER_ID, OWNER_NAME = "alpha-owner", "Alpha Owner"
@@ -237,8 +237,11 @@ def _split_bank(tmp_path: Path) -> Path:
     _page(memory, "alpha-owner's-father", {"name": "Alpha Owner's father", "source_episodes": [EP_B]},
           "## Summary\nA retired engineer.",
           [_claim("c-father-1", "alpha-owner's-father", "retired-from", "Engineering", object_kind="literal")])
+    said = "my dad Carl Example fixed the gate"   # the person's words call him that: a claim alone joins nobody
+    markdown_parser.write(memory / "episodes" / f"{EP_A}.md", {"id": EP_A, "timestamp": TS_A}, f"user: {said}\n")
     _page(memory, "carl-example", {"name": "Carl Example", "source_episodes": [EP_A]}, "## Summary\nAn engineer.",
-          [_claim("c-carl-1", "carl-example", "father-of", OWNER_ID)])
+          [_claim("c-carl-1", "carl-example", "father-of", OWNER_ID,
+                  evidence=[Evidence(episode=EP_A, start=6, end=6 + len(said), kind="user")])])
     _page(memory, "bob-example", {"name": "Bob Example"}, "## Summary\nA classmate.",
           [_claim("c-bob-1", "bob-example", "friend-of", OWNER_ID)])
     markdown_parser.write(memory / "entities" / "gamma-studio.md",
@@ -322,6 +325,7 @@ def test_the_repair_refuses_while_sleep_runs_and_writes_nothing(tmp_path):
     ([_claim("x1", "carl-example", "former-father-of", OWNER_ID)], "a past relation"),
     ([_claim("x1", "carl-example", "father-of", OWNER_ID, valid_to="2026-02-01")], "a closed claim"),
     ([_claim("x1", OWNER_ID, "father-of", "carl-example")], "the other direction"),
+    ([_claim("x1", "carl-example", "father-of", OWNER_ID)], "a claim that quotes nobody"),
     ([], "nothing on the record"),
 ])
 def test_no_merge_without_evidence(tmp_path, claims, why):

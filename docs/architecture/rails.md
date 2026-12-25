@@ -243,7 +243,8 @@ work, update both.
   name ("Vera Alsen" / "Teodor Alsen") is two people, in code (`given_names.apart`); only what could be one name is judged.
   A person known only by a relation to the owner is titled by the relation, never the owner's name, and asked their
   name on a second mention (41a); merged only on their answer or recorded evidence (`role_people`, `capture-and-sleep.md`).
-  Sleep folds one by rule only on the person's own words naming the one holder (`already_named`, G274).
+  Sleep folds one by rule only on the person's own quoted words calling the one holder that ("my girlfriend <name>"), and
+  never when the record makes them another relative or partner too (`already_named`, G274); a claim alone joins nobody.
 - **Temporal decay is a signal; age counts from when it was said** (2026-10-09/13, amends G170): what the
   conversations prove silent is charged once, when read; a one-off may archive by age, a page or claim on 2+ dated
   conversations floors at 0.39 and only live silence archives it; ruling 1's one-week cap governs live silence; a

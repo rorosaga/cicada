@@ -8,8 +8,9 @@ A placeholder person is a person page titled by a relation to the owner rather t
 "Replacement roommate (unnamed)", "my dad". For each one:
 
 * **merge** — when the relation is one only one person holds at a time (partner, spouse, mother, father…) and the
-  record names exactly one named person as holding it (an open claim or edge between the owner and that person
-  whose predicate names the relation, or a relation the person already confirmed), the page folds into that person
+  record names exactly one named person as holding it (a relation the person already confirmed, or an open claim whose
+  quoted words of the person call them that: the bar Sleep's own fold has, `role_people.stated_holder`; never a claim or an
+  edge alone), the page folds into that person
   through the one merge primitive: claims with their provenance, sources, history, edges and every reference move;
 * **retitle** — otherwise the page is titled by the relation alone ("Partner", "Former roommate"; never the owner's
   name), keeps its claims and references (they follow the new id), and is marked unnamed;
