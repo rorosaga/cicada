@@ -1128,9 +1128,11 @@
       "context": "general",
       "dateBasis": "turn",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-09-23",
         "effort": null,
         "end": 241,
         "episode": "ep_2026-09-23_003",
@@ -1262,9 +1264,11 @@
       "context": "general",
       "dateBasis": "stated",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-09-23",
         "effort": null,
         "end": 180,
         "episode": "ep_2026-09-23_003",
@@ -1639,9 +1643,11 @@
        "context": "general",
        "dateBasis": null,
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": "2026-07-22",
          "effort": null,
          "end": 131,
          "episode": "ep_2026-07-22_001",
@@ -1711,9 +1717,11 @@
       "context": "general",
       "dateBasis": "stated",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-09-23",
         "effort": null,
         "end": 180,
         "episode": "ep_2026-09-23_003",
@@ -1861,9 +1869,11 @@
        "context": "general",
        "dateBasis": null,
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": "2026-07-22",
          "effort": null,
          "end": 131,
          "episode": "ep_2026-07-22_001",
@@ -2498,9 +2508,11 @@
       "context": "general",
       "dateBasis": "turn",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-09-23",
         "effort": null,
         "end": 241,
         "episode": "ep_2026-09-23_003",
@@ -2632,9 +2644,11 @@
       "context": "general",
       "dateBasis": "stated",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-09-23",
         "effort": null,
         "end": 180,
         "episode": "ep_2026-09-23_003",
@@ -2920,9 +2934,11 @@
       "context": "general",
       "dateBasis": "episode",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-08-30",
         "effort": null,
         "end": 69,
         "episode": "ep_2026-08-30_002",
@@ -3074,9 +3090,11 @@
       "context": "general",
       "dateBasis": "episode",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-08-09",
         "effort": null,
         "end": 57,
         "episode": "ep_2026-08-09_001",
@@ -3230,9 +3248,11 @@
       "context": "general",
       "dateBasis": "turn",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-07-15",
         "effort": null,
         "end": 41,
         "episode": "ep_2026-07-15_001",
@@ -3355,9 +3375,11 @@
        "context": "general",
        "dateBasis": "person",
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": null,
          "effort": null,
          "end": -1,
          "episode": "",
@@ -3404,9 +3426,11 @@
        "context": "general",
        "dateBasis": null,
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": "2026-07-22",
          "effort": null,
          "end": 92,
          "episode": "ep_2026-07-22_001",
@@ -3468,9 +3492,11 @@
        "context": "general",
        "dateBasis": null,
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": "2026-07-22",
          "effort": null,
          "end": 131,
          "episode": "ep_2026-07-22_001",
@@ -3532,9 +3558,11 @@
        "context": "general",
        "dateBasis": null,
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": "2026-07-22",
          "effort": null,
          "end": 166,
          "episode": "ep_2026-07-22_001",
@@ -3596,9 +3624,11 @@
        "context": "general",
        "dateBasis": "person",
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": null,
          "effort": null,
          "end": -1,
          "episode": "",
@@ -3645,9 +3675,11 @@
        "context": "general",
        "dateBasis": null,
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": "2026-07-22",
          "effort": null,
          "end": 65,
          "episode": "ep_2026-07-22_001",
@@ -3721,9 +3753,11 @@
       "context": "general",
       "dateBasis": "stated",
       "decayClass": null,
+      "episodeDays": {},
       "epistemic": "explicit",
       "evidence": [
        {
+        "day": "2026-09-23",
         "effort": null,
         "end": 180,
         "episode": "ep_2026-09-23_003",
@@ -3871,9 +3905,11 @@
        "context": "general",
        "dateBasis": "person",
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": null,
          "effort": null,
          "end": -1,
          "episode": "",
@@ -3920,9 +3956,11 @@
        "context": "general",
        "dateBasis": null,
        "decayClass": null,
+       "episodeDays": {},
        "epistemic": "explicit",
        "evidence": [
         {
+         "day": "2026-07-22",
          "effort": null,
          "end": 92,
          "episode": "ep_2026-07-22_001",

@@ -55,6 +55,42 @@ final class RoomSentenceTests: XCTestCase {
         XCTAssertEqual(SleepStages.all.map(\.progressive), ["Reading", "Sorting", "Deciding", "Noticing", "Filing"])
     }
 
+    // MARK: An update goes in between two steps (G294)
+
+    func test_V9_aRunSaysAnUpdateGoesInAfterThisStep() {
+        let line = roomSentence(ctx(.sleeping(stage: 1)) {
+            $0.activeStage = 1; $0.read = 138; $0.total = 203; $0.updateWaiting = true
+        })
+        XCTAssertEqual(line.lead, "Reading 138 of 203.")
+        XCTAssertEqual(line.tail, "An update goes in after this step, then Sleep goes on.")
+    }
+
+    func test_V2_aRunStoppedForAnUpdateSaysItGoesOnOrWhyNot() throws {
+        func paused(_ json: String) throws -> SleepPausedRun {
+            try JSONDecoder().decode(SleepPausedRun.self, from: Data(json.utf8))
+        }
+        let goes = try paused(#"{"reason":"update","filed":74,"frozen":287,"update":{"goesOn":true,"blocked":null}}"#)
+        XCTAssertTrue(goes.goesOnAfterUpdate)
+        let line = roomSentence(ctx(.happy) { $0.paused = goes })
+        XCTAssertEqual(line.lead, "Letting an update in.")
+        XCTAssertEqual(line.tail, "Sleep goes on by itself. 74 of 287 filed.")
+        XCTAssertNotEqual(line.tone, .warning)
+
+        let held = try paused(#"{"reason":"update","filed":74,"frozen":287,"update":{"goesOn":false,"blocked":"too_late"}}"#)
+        XCTAssertFalse(held.goesOnAfterUpdate)
+        let stopped = roomSentence(ctx(.happy) { $0.paused = held })
+        XCTAssertEqual(stopped.lead, "Stopped for an update.")
+        XCTAssertEqual(stopped.tail, Copy.SleepV5.continueWhenYouLike(filed: 74, frozen: 287, en))
+        let row = LastCycleRow.runRows(drain: nil, paused: held, run: nil, detail: nil, parkedCount: 0,
+                                       runBilling: nil, reserveValue: nil).first { $0.kind == .paused }
+        XCTAssertTrue(row?.text.hasSuffix("It waited too long to go on by itself.") == true, row?.text ?? "no row")
+
+        for why in ["format", "kept_failing", "too_late", "bank_changed", "moved", "engine_changed", "no_scheduler"] {
+            XCTAssertNotNil(Copy.SleepV5.updateBlocked(why), why)
+        }
+        XCTAssertFalse(try paused(#"{"reason":"update"}"#).goesOnAfterUpdate, "no word on it is never a promise")
+    }
+
     func test_L6_T3_aFailureKeepsItsDiagnosisInDetails() {
         let line = roomSentence(ctx(.error) { $0.cycleError = "claude exited 1: rate limited\nTraceback (most recent call last)" })
         XCTAssertEqual(line.lead, "Reading stopped.")

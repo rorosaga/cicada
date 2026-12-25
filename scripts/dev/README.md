@@ -66,6 +66,15 @@ and it is not our service.
 `CICADA_AUTOUPDATE_FORCE=1` skips the check. The backend restarts only when runtime code moved (`api` outside
 `api/tests`, `mcp`, the dependency files) or when it is frozen (below); a test-only or benchmark-only merge never restarts it.
 
+**A run that is reading makes room (G294, 2026-12-25).** When the run in the answer is reading and what waits on `dev`
+changes something that runs (`api` outside its tests, `mcp`, `app`, `tailnet`, `enclave`), the tick asks
+`POST /sleep/update/ask {"version": sha}` and defers. The run stops at its next committed step. A later tick finds it
+stopped (`paused.reason` is `update` and `goesOn`), asks once more right before anything moves, and goes in. A run waits 15 minutes
+in all, however often it is asked; `touch ~/.cicada/sleep-update-off` turns this off at once. The new backend goes on with the run a minute after it starts. A tick that asked and
+restarted nothing (a failed sync, an app-only change) says so (`POST /sleep/update/done`), so the run goes on at once.
+`wait`, a backend from before the question (404) and a computer that keeps a copy are waited out as before. See
+`docs/architecture/capture-and-sleep/sleep-pauses.md`.
+
 **A backend that answers nothing is frozen, not busy (2026-11-26).** A Sleep run once spun on the event loop for about
 100 minutes, the process alive at 100% CPU, until it was restarted by hand. Its accept queue was full, so it **refused**
 connections at once; the ticks in that window read that as "nothing is listening", found nothing new on `dev` and said

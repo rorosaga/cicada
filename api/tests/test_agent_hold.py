@@ -194,6 +194,56 @@ def test_a_note_that_could_not_be_checked_in_time_is_not_sent(bank, monkeypatch)
     assert asyncio.run(capture._held_note(f"the router uses {NEW}", bank, None, spent_s=0.8)) is None
 
 
+def test_a_password_typed_a_moment_ago_is_in_no_note_on_a_busy_machine(bank, monkeypatch):
+    """Notes finished together share one look at the unread conversations (2026-12-25), and that look began after they
+    were built: a password captured just before them is held back in every one, with the process kept busy beside them.
+    A look that does not end in time sends nothing at all, and its row says the note was thrown away."""
+    import threading
+    import time
+
+    from api.routers import capture
+    from api.services import telemetry
+
+    monkeypatch.setenv("CICADA_TELEMETRY", "on")
+    said: dict[str, str] = {}
+    monkeypatch.setattr(hook_recall, "PROMPT_BUDGET_S", 5.0)
+    monkeypatch.setattr(capture, "HOLD_NOTE_BY_S", 60.0)     # a slow test machine: what is checked is what goes out
+    monkeypatch.setattr(hook_recall, "respond", lambda *_a, **_k: (
+        hook_recall.Injection(f"From Cicada: the router uses {said['now']}, not {OLD}", (), "injected"), None))
+    stop = threading.Event()
+
+    def busy():
+        while not stop.is_set():
+            sum(range(500))
+
+    def ask(n):
+        async def all_at_once():
+            return await asyncio.gather(*(capture.hook_context_answer(capture.HookContextRequest(
+                event="user_prompt_submit", harness="claude-code", session_id=f"now-{i}", prompt=WORDS), bank)
+                for i in range(n)))
+        return [a["additionalContext"] for a in asyncio.run(all_at_once())]
+
+    threads = [threading.Thread(target=busy, daemon=True)]
+    for t in threads:
+        t.start()
+    try:
+        for i in range(3):
+            said["now"] = f"Zt{i}-maple-7{i}"
+            _episode(bank, f"ep_2026-10-0{i + 1}_900", f"user: the router changed, my router password is {said['now']}")
+            notes = ask(4)
+            assert all(n and said["now"] not in n and "[held back: password]" in n and OLD in n for n in notes)
+        look = hold._look
+        monkeypatch.setattr(hold, "_look", lambda path: (time.sleep(0.5), look(path))[1])
+        monkeypatch.setattr(capture, "HOLD_NOTE_BY_S", 0.2)
+        assert ask(4) == [None] * 4, "not checked in time: nothing goes out"
+    finally:
+        stop.set()
+        for t in threads:
+            t.join(10)
+    rows = [e.refs for e in telemetry.read_events() if e.kind == telemetry.HOOK_RECALL_KIND]
+    assert [r.get("dropped", False) for r in rows] == [False] * 12 + [True] * 4
+
+
 def test_the_command_line_holds_it_from_an_agents_shell_and_not_from_the_persons_terminal(bank, monkeypatch, capsys):
     from api import cli, cli_app
 

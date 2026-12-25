@@ -103,6 +103,8 @@ struct SleepPageModel: Equatable {
     var nextClockEdge: Date? = nil
     /// The Pause was asked for and the run has not stopped yet.
     var pausing: Bool = false
+    /// The run stops for an update at its next step, then goes on by itself (G294).
+    var updateWaiting: Bool = false
 
     static func resolve(
         status: SleepStatusResponse?,
@@ -191,6 +193,7 @@ struct SleepPageModel: Equatable {
             cycleUpdated: status?.entitiesUpdated ?? 0
         )
         model.paused = shownPause
+        model.updateWaiting = isRunning && status?.updateWaiting == true
         model.notice = (isRunning || error != nil || shownPause != nil) ? nil : status?.notice
         model.batchSize = batchSize ?? (status.map { $0.batchSize > 0 ? $0.batchSize : 25 } ?? 25)
         model.readable = readable
@@ -281,6 +284,7 @@ extension SleepPageModel {
         context.planIsBack = planIsBack
         context.autoContinueWhen = autoContinueWhen
         context.pausing = pausing
+        context.updateWaiting = updateWaiting
         return context
     }
 }

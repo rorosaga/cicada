@@ -100,6 +100,8 @@ struct RunLine: Equatable {
                 note = Note(text: failure, style: .caution)
             } else if let progress, progress.couldNotBeRead > 0 {
                 note = Note(text: Copy.SleepV5.couldNotBeRead(progress.couldNotBeRead, locale), style: .caution)
+            } else if page.updateWaiting {
+                note = Note(text: Copy.SleepV5.updateWaitingTail)
             } else if running.number == SleepStages.all.count {
                 note = Note(text: Copy.SleepV5.filingWhisper)
             } else if let drain, canOpenOwnerPage, drain.active, drain.firstRun == true,

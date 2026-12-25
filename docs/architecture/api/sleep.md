@@ -217,6 +217,13 @@ updater's token file, log and Trash never resolve to the person's; and `SleepPro
 `GET /status` has no ETag (the app refetches it whenever the vector's `sleep` component moves). Its `sleep.writing`
 (G177) is `sleep_cycle.is_writing()` — the predicate behind every "Sleep is running" 409 — and the SSE `sleep` event and
 the `sleep` component carry it too, so the app's write controls follow a drain's write window, not `running`.
+**An updater asks a reading run for room (ruling 127, G294, 2026-12-25).** `POST /sleep/update/ask {"version"}` answers
+`{"state": "go" | "soon" | "wait", "why": null | "ending" | "tried" | "used" | "too_soon" | "off"}`; `POST /sleep/update/done` (it restarted
+nothing) answers `{"state": "going_on" | "none"}`. The server's own token only, `local` on a copy, never forwarded.
+`GET /sleep/status` gains `updateWaiting` (asked, not stopped yet) and, on a pause whose `reason` is `update`,
+`paused.update {goesOn, blocked}`; the compact SSE block's `autoArmed` is true while it goes on by itself. `POST /sleep/cancel`
+on such a pause answers `paused` and makes it the person's own. The rules are in `capture-and-sleep/sleep-pauses.md`.
+
 **A refused scheduled night is a `notice`, never an `error` (2026-11-26).** `GET /sleep/status` and `GET /status`
 (`sleep.notice`) carry `notice: {kind, text, detail, retryAt, tries, maxTries, gaveUp} | null` beside `error`. `kind` is
 `scheduled_run_refused` today (a client that does not know a kind shows its `text`); `text` is the one line the page

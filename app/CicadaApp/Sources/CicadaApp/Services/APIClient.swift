@@ -1288,9 +1288,11 @@ struct SleepStatusResponse: Codable {
     /// `reportsLastFinishedCycle` = there is none; an older backend omits the key (`reportsLastFinishedCycle` false).
     var lastFinishedCycle: LastFinishedCycle? = nil
     var reportsLastFinishedCycle = false
+    /// An update waits and the run stops for it at its next step (G294). `false` on an older backend.
+    var updateWaiting = false
 
     enum CodingKeys: String, CodingKey {
-        case drain, writing, paused, lastFinishedCycle
+        case drain, writing, paused, lastFinishedCycle, updateWaiting
         case status, cycleId, startedAt, progress, error, notice, indexWarning, stage, totalStages
         case episodesTotal, entitiesCreated, entitiesUpdated
         case relationshipsCreated, skillsDetected
@@ -1329,6 +1331,7 @@ struct SleepStatusResponse: Codable {
         drain = try? c.decodeIfPresent(SleepDrainInfo.self, forKey: .drain)
         writing = (try? c.decodeIfPresent(Bool.self, forKey: .writing)) ?? false
         paused = (try? c.decodeIfPresent(SleepPausedRun.self, forKey: .paused)) ?? nil
+        updateWaiting = ((try? c.decodeIfPresent(Bool.self, forKey: .updateWaiting)) ?? nil) ?? false
         reportsLastFinishedCycle = c.contains(.lastFinishedCycle)
         lastFinishedCycle = (try? c.decodeIfPresent(LastFinishedCycle.self, forKey: .lastFinishedCycle)) ?? nil
     }

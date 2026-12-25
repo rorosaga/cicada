@@ -104,7 +104,7 @@ struct SleepReserveStatus: Codable, Equatable, Hashable {
 /// A run that stopped with conversations still waiting and can be continued. Paused is a fact
 /// about a run, never a state of Sleep: `status` stays `idle`, nothing is held, and only the Sleep
 /// page's Continue resumes it (every other door routes there). `reason`:
-/// `user | plan_window | plan_weekly | reserve | overage | engine | restart`.
+/// `user | plan_window | plan_weekly | reserve | overage | engine | restart | update`.
 struct SleepPausedRun: Codable, Equatable {
     struct AutoContinue: Codable, Equatable {
         var armed: Bool
@@ -126,9 +126,26 @@ struct SleepPausedRun: Codable, Equatable {
         enum CodingKeys: String, CodingKey { case armed, at, left, blocked }
     }
 
+    /// Reason `update` only (G294): a run that stopped between two steps to let an update in. It goes on by itself, or
+    /// `blocked` names why it could not (`sleep_update._why_not`).
+    struct ForUpdate: Codable, Equatable {
+        var goesOn: Bool
+        var blocked: String?
+
+        init(goesOn: Bool = false, blocked: String? = nil) { self.goesOn = goesOn; self.blocked = blocked }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            goesOn = ((try? c.decodeIfPresent(Bool.self, forKey: .goesOn)) ?? nil) ?? false
+            blocked = (try? c.decodeIfPresent(String.self, forKey: .blocked)) ?? nil
+        }
+        enum CodingKeys: String, CodingKey { case goesOn, blocked }
+    }
+
     var runId: String
     var startedBy: String
     var reason: String
+    var update: ForUpdate? = nil
     /// `transient | needs_fix | offline`; older backends omit this and retain the fix guidance.
     var engineKind: String?
     /// For an `offline` pause, why (2026-11-03): `asleep | no_network | connection`.
@@ -151,6 +168,9 @@ struct SleepPausedRun: Codable, Equatable {
     var canContinue: Bool
     var engineLabel: String?
     var autoContinue: AutoContinue?
+
+    /// The run is only making room for an update: nothing for the person to do.
+    var goesOnAfterUpdate: Bool { reason == "update" && update?.goesOn == true }
 
     /// ROR-96 — the limit this run paused at has reset (ruling 15: a weekly limit still waits for the person's click,
     /// so the record outlives its limit). `false` without a vendor time: an absent reset is never guessed.
@@ -181,6 +201,7 @@ struct SleepPausedRun: Codable, Equatable {
         offlineCause = str(.offlineCause)
         networkBack = (try? c.decodeIfPresent(Bool.self, forKey: .networkBack)) ?? nil
         resumesByItself = (try? c.decodeIfPresent(Bool.self, forKey: .resumesByItself)) ?? nil
+        update = (try? c.decodeIfPresent(ForUpdate.self, forKey: .update)) ?? nil
         sentence = str(.sentence)
         resetsAt = (try? c.decodeIfPresent(Int.self, forKey: .resetsAt)) ?? nil
         limit = str(.limit)
@@ -193,7 +214,7 @@ struct SleepPausedRun: Codable, Equatable {
 
     enum CodingKeys: String, CodingKey {
         case runId, startedBy, reason, engineKind, sentence, resetsAt, limit, filed, frozen, calls, committedBatches
-        case pausedAt, canContinue, engineLabel, autoContinue, offlineCause, networkBack, resumesByItself
+        case pausedAt, canContinue, engineLabel, autoContinue, offlineCause, networkBack, resumesByItself, update
     }
 }
 

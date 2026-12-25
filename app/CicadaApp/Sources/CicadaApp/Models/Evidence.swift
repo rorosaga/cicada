@@ -56,6 +56,9 @@ struct Evidence: Codable, Hashable {
     /// agent turn it cites, when capture recorded them. Absent everywhere else.
     let model: String?
     let effort: String?
+    /// The day the words were said, as the person counts days (ruling 34). Absent on a page span and from an older
+    /// backend, where the day in the episode's id is shown.
+    let day: String?
 
     /// A span the Reader can land on and wash. Never true for `reasoning`
     /// (design §4.10) — offsets of -1 are "no sentence", not "sentence zero".
@@ -65,7 +68,7 @@ struct Evidence: Codable, Hashable {
     var isEpisode: Bool { episode.hasPrefix("ep_") }
 
     init(episode: String, start: Int, end: Int, kind: EvidenceKind, hash: String = "",
-         model: String? = nil, effort: String? = nil) {
+         model: String? = nil, effort: String? = nil, day: String? = nil) {
         self.episode = episode
         self.start = start
         self.end = end
@@ -73,9 +76,10 @@ struct Evidence: Codable, Hashable {
         self.hash = hash
         self.model = model
         self.effort = effort
+        self.day = day
     }
 
-    enum CodingKeys: String, CodingKey { case episode, start, end, kind, hash, model, effort }
+    enum CodingKeys: String, CodingKey { case episode, start, end, kind, hash, model, effort, day }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -89,6 +93,7 @@ struct Evidence: Codable, Hashable {
         // `try?`: a mistyped optional must never drop the whole span (C3).
         model = (try? c.decodeIfPresent(String.self, forKey: .model)) ?? nil
         effort = (try? c.decodeIfPresent(String.self, forKey: .effort)) ?? nil
+        day = (try? c.decodeIfPresent(String.self, forKey: .day)) ?? nil
     }
 }
 

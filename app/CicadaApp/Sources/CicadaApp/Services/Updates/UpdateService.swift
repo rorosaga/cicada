@@ -44,7 +44,8 @@ enum UpdateState: Equatable {
 /// cached status disables "Restart to update" (DR-41); at hand-off the backend is asked directly (`SleepProbe` — the
 /// cache is nil before the first poll); and the helper asks once more right before anything moves. A slow answer is
 /// busy; only `BackendSilence` calls a backend hung, and only the person's click on the line that names the cost goes
-/// past a Sleep still reading (owner 2026-11-05). A quit never does. A deferred install
+/// past a Sleep still reading (owner 2026-11-05). A quit never does. "Restart to update" while Sleep reads asks the run
+/// to stop between two steps (`SleepRoom`, G294); the new version's backend goes on with it by itself. A deferred install
 /// keeps its staged copy, and the next launch adopts it (`UpdateInstaller.recoverStaged`) — no second download.
 ///
 /// **Not at logout or shutdown.** A quit macOS starts on its way down (`NSWorkspace.willPowerOffNotification`)
@@ -62,6 +63,9 @@ final class UpdateService {
     static let lastLaunchedKey = "cicada.updates.lastLaunchedVersion"
     static let handOffProbeTimeout: Duration = .seconds(2)
     static let quitProbeTimeout: Duration = .milliseconds(1500)
+    /// How often a run that said "soon" is asked again, and for how long: 95 in 100 steps end within 13 minutes.
+    static let roomInterval: Duration = .seconds(15)
+    static let roomAsks = 180
 
     /// Every effect the service has on the world, injected so tests drive the state machine with fakes.
     struct Dependencies {
@@ -80,6 +84,10 @@ final class UpdateService {
         var isSleepWriting: @MainActor () -> Bool
         /// The backend asked directly, with a timeout (`SleepProbe`).
         var probeSleep: @Sendable (Duration) async -> SleepProbe.Answer = { _ in .noAnswer }
+        /// Asks a reading Sleep to stop between two steps, for this version (`SleepRoom`).
+        var askRoom: @Sendable (String, Duration) async -> SleepRoom? = { _, _ in nil }
+        var roomDone: @Sendable () async -> Void = {}
+        var roomWait: @Sendable () async -> Void = { try? await Task.sleep(for: UpdateService.roomInterval) }
         /// One look recorded on disk (`BackendSilence`); true when it finds the backend hung.
         var noteBackendLook: @MainActor (SleepProbe.Answer) -> Bool = { _ in false }
         /// `BackendAgentService.reinstallIfStopped`: true when the service runs afterwards.
@@ -100,6 +108,8 @@ final class UpdateService {
     private(set) var deferredVersion: String?
     /// "Restart to update" was turned down by the backend's fresh answer; cleared by the next restart that goes ahead.
     private(set) var sleepRefusedRestart = false
+    /// "Restart to update" was pressed while Sleep reads: the run stops at its next step, then this installs (G294).
+    private(set) var makingRoom = false
     /// Persisted per viewer. Turning it on is the person's own click, so it looks right away.
     var automatic: Bool {
         didSet {
@@ -318,18 +328,44 @@ final class UpdateService {
     }
 
     /// "Restart to update": ask the backend fresh, hand off with relaunch, then quit through the normal flow (a held
-    /// Inbox answer is still sent, the backend child still stopped). Deferred — a no-op with a sentence — while Sleep
-    /// writes or the backend won't say.
+    /// Inbox answer is still sent, the backend child still stopped). While Sleep reads, the run is asked for room and
+    /// this waits for its next step, the app still in use. Deferred with a sentence when it won't, or the backend won't say.
     func restartToUpdate() async {
-        guard isActive, !handedOff, case .ready(let manifest) = state else { return }
+        guard isActive, !handedOff, !makingRoom, case .ready(let manifest) = state else { return }
         let answer = await deps.probeSleep(Self.handOffProbeTimeout)
         // The state may have moved while the backend answered.
         guard !handedOff, state == .ready(manifest) else { return }
-        guard let gate = sleepGate(after: answer) else {
+        if let gate = sleepGate(after: answer) { return install(manifest, gate: gate) }
+        makingRoom = true
+        let room = await roomMade(for: manifest)
+        makingRoom = false
+        guard !handedOff, state == .ready(manifest) else { return }
+        guard room else {
             sleepRefusedRestart = true
             return
         }
-        install(manifest, gate: gate)
+        install(manifest, gate: .strict)
+        if !handedOff { await deps.roomDone() }
+    }
+
+    /// True once the run has stopped for this version and the backend itself says nothing of Sleep runs. A few answers
+    /// missing in a row, a "no", or a step that never ends is a no.
+    private func roomMade(for manifest: UpdateManifest) async -> Bool {
+        var missed = 0
+        for _ in 0..<Self.roomAsks {
+            let said = await deps.askRoom(manifest.version, Self.handOffProbeTimeout)
+            guard !handedOff, state == .ready(manifest) else { return false }
+            switch said {
+            case .go: return !SleepProbe.isBusy(await deps.probeSleep(Self.handOffProbeTimeout))
+            case .wait: return false
+            case .soon: missed = 0
+            case nil:
+                missed += 1
+                if missed == 3 { return false }
+            }
+            await deps.roomWait()
+        }
+        return false
     }
 
     /// The person read the line and went ahead: at most the batch in progress is lost, and it is read again.
@@ -418,6 +454,8 @@ final class UpdateService {
             },
             isSleepWriting: isSleepWriting,
             probeSleep: SleepProbe.live(port: runtime.port, tokenFile: installer.tokenFile),
+            askRoom: SleepRoom.ask(port: runtime.port, tokenFile: installer.tokenFile),
+            roomDone: SleepRoom.done(port: runtime.port, tokenFile: installer.tokenFile),
             noteBackendLook: { BackendSilence.note($0, home: runtime.cicadaHome) },
             repairService: repairService, kept: { installer.partial.kept }, isOnline: UpdateNetwork.isOnline,
             retryWait: UpdateNetwork.wait)

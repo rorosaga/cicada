@@ -265,7 +265,7 @@ _DEVICE_READABLE = frozenset({("GET", "/devices"), ("GET", "/devices/status")})
 #: G132 phase 2: a take-over is this computer's own act on the person's OK (never a device's); a move is not listed —
 #: the person's Sleep page on any of their full devices asks the home to move (`POST /sync/home/move`).
 #: G132 phase 3b: the relay setting, joining over the relay and the app's LAN finds are this computer's own acts.
-MASTER_ONLY_WRITE_PREFIXES = ("/remote", "/agent-api", "/sync/publish", "/sync/replica", "/sync/home/take-over",
+MASTER_ONLY_WRITE_PREFIXES = ("/sleep/update", "/remote", "/agent-api", "/sync/publish", "/sync/replica", "/sync/home/take-over",
                               "/sync/relay", "/sync/discovered", "/sync/network", "/sync/keys-managed",
                               "/sync/jobs-allowed",
                               # G132 bring-in: the person's own act on the home; it mints the other computer a token.

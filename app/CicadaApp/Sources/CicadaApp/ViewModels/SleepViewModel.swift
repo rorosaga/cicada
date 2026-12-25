@@ -539,10 +539,16 @@ final class SleepViewModel {
         // instance connected) must also short-circuit a redundant POST —
         // the request is idempotent server-side, but there is nothing to gain
         // from sending it again.
-        guard isRunning, !isCancelling else { return }
+        // A run that only makes room for an update takes a Pause too (G294): it then stays paused, at once.
+        let waitsForUpdate = !isRunning && pausedRun?.goesOnAfterUpdate == true
+        guard isRunning || waitsForUpdate, !isCancelling else { return }
         cancelRequested = true
         do {
             _ = try await requestCancel()
+            if waitsForUpdate {
+                cancelRequested = false
+                if let next = try? await fetchSleepStatus() { status = next }
+            }
         } catch {
             // The request itself failed (network blip) — nothing was
             // actually cancelled, so un-arm the button rather than leaving

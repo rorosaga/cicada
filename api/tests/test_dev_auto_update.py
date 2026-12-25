@@ -142,6 +142,9 @@ class Rig:
         _stub(self.bin / "curl", '''
             echo "curl $*" >> "$CALLS"
             [ -n "$CURL_EXIT" ] && exit "$CURL_EXIT"
+            case " $* " in *"/sleep/update/"*)      # no answer file: a backend from before it knew the question (404)
+              [ -f "$STATUS_FILE.room" ] || exit 22
+              cat "$STATUS_FILE.room"; exit 0 ;; esac
             if [ -n "$HTTP_ERROR_BODY" ]; then
               case " $* " in *" -sf "*|*" -fs "*|*" -f "*) exit 22 ;; esac
               cat "$HTTP_ERROR_BODY"; exit 0
@@ -1728,3 +1731,133 @@ def test_a_failed_enclave_build_keeps_the_helper_it_had(rig):
     assert rig.run(SWIFT_FAILS="1").returncode == 0
     assert helper.read_text() == "hand-built\n" and "fail: Enclave helper build" in rig.log()
     assert not list((rig.home / "bin").glob(".cicada-enclave.new.*"))
+
+
+# --- a running Sleep makes room (G294) ------------------------------------------------------------------------------
+
+
+READING = {"status": "running", "drain": {"active": True, "finished": False}}
+STOPPED = {"status": "idle", "drain": {"active": False, "finished": False},
+           "paused": {"reason": "update", "update": {"goesOn": True, "blocked": None}}}
+
+
+def _room(rig: Rig, state: str, why: str | None = None) -> None:
+    Path(f"{rig.status_file}.room").write_text(json.dumps({"state": state, "why": why}))
+
+
+def _asks(rig: Rig, what: str = "ask") -> int:
+    return rig.called().count(f"/sleep/update/{what}")
+
+
+@pytest.mark.parametrize("rel", ["api/app.py", "mcp/server.py", "app/CicadaApp/x.swift", "api/uv.lock"])
+def test_a_reading_run_is_asked_for_room_and_nothing_moves_yet(rig, rel):
+    sha = rig.push_change(rel)
+    rig.sleep_status(**READING)
+    _room(rig, "soon")
+    _assert_deferred(rig)
+    assert _asks(rig) == 1 and sha in rig.called() and f"it makes room for {sha[:7]} at its next step" in rig.log()
+    assert _asks(rig, "done") == 0
+
+
+@pytest.mark.parametrize("rel", ["docs/a.md", "api/tests/test_x.py", "benchmarks/b.py"])
+def test_a_change_that_runs_nowhere_never_stops_a_run(rig, rel):
+    rig.push_change(rel)
+    rig.sleep_status(**READING)
+    _room(rig, "soon")
+    _assert_deferred(rig)
+    assert _asks(rig) == 0
+
+
+def test_nothing_new_never_asks(rig):
+    rig.sleep_status(**READING)
+    _room(rig, "soon")
+    _assert_deferred(rig)
+    assert _asks(rig) == 0
+
+
+@pytest.mark.parametrize("body", [
+    {"status": "running"}, {"status": "running", "drain": {"active": False, "finished": True}},   # its upkeep: the last step
+    {"writing": True}, {"inboxTidy": True},
+])
+def test_what_is_not_a_reading_run_is_waited_out_as_before(rig, body):
+    rig.push_change("api/app.py")
+    rig.sleep_status(**body)
+    _room(rig, "soon")
+    _assert_deferred(rig)
+    assert _asks(rig) == 0
+
+
+def test_a_backend_that_does_not_know_the_question_is_waited_out_as_before(rig):
+    rig.push_change("api/app.py")
+    rig.sleep_status(**READING)
+    _assert_deferred(rig)
+    assert _asks(rig) == 1 and "makes room" not in rig.log()
+
+
+def test_a_run_that_says_wait_is_waited_out(rig):
+    rig.push_change("api/app.py")
+    rig.sleep_status(**READING)
+    _room(rig, "wait", "tried")
+    _assert_deferred(rig)
+    assert "it does not stop for" in rig.log()
+
+
+def test_a_copy_never_asks_the_homes_run(rig):
+    rig.push_change("api/app.py")
+    rig.sleep_status(**{**STOPPED, "replica": {"home": "h"}})
+    _room(rig, "go")
+    rig.run()
+    assert _asks(rig) == 0 and "kickstart" in rig.called()
+
+
+def test_a_stopped_run_is_asked_once_more_and_the_update_goes_in(rig):
+    sha = rig.push_change("api/app.py")
+    rig.sleep_status(**STOPPED)
+    _room(rig, "go")
+    assert rig.run().returncode == 0
+    called = rig.called()
+    assert rig.head() == sha and called.index("/sleep/update/ask") < called.index("kickstart")
+    assert _asks(rig, "done") == 0, "the new backend goes on with the run by itself"
+
+
+def test_a_run_that_went_on_in_the_meantime_is_not_moved_under(rig):
+    rig.push_change("api/app.py")
+    rig.sleep_status(**STOPPED)
+    _room(rig, "soon")
+    assert rig.run().returncode == 0
+    assert rig.head() == rig.base and "kickstart" not in rig.called()
+    assert "Sleep went on before the update could go in" in rig.log()
+
+
+def test_an_app_only_update_lets_the_run_go_on_before_the_build(rig):
+    rig.push_change("app/CicadaApp/x.swift")
+    rig.sleep_status(**STOPPED)
+    _room(rig, "go")
+    rig.run()
+    called = rig.called()
+    assert "kickstart" not in called and called.index("/sleep/update/done") < called.index("install_app")
+    assert _asks(rig, "done") == 1
+
+
+def test_an_update_that_fails_lets_the_run_go_on(linux):
+    linux.push_change("api/app.py")
+    linux.sleep_status(**STOPPED)
+    _room(linux, "go")
+    assert linux.run(RESTART_FAILS="1").returncode != 0
+    assert _asks(linux, "done") == 1 and "Sleep goes on now" in linux.log()
+
+
+def test_with_nothing_to_put_in_a_stopped_run_is_left_to_whoever_it_waits_for(rig):
+    rig.sleep_status(**STOPPED)
+    _room(rig, "go")
+    rig.run()
+    assert _asks(rig) == 0 and _asks(rig, "done") == 0
+
+
+def test_a_run_that_waits_for_the_person_is_not_asked(rig):
+    rig.push_change("api/app.py")
+    rig.sleep_status(status="idle", drain={"active": False, "finished": False},
+                     paused={"reason": "update", "update": {"goesOn": False, "blocked": "too_late"}})
+    _room(rig, "go")
+    rig.run()
+    assert _asks(rig) == 0 and "kickstart" in rig.called()

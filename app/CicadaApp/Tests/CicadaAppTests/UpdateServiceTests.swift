@@ -42,6 +42,15 @@ final class UpdateServiceTests: XCTestCase {
             get { probe.answer }
             set { probe.answer = newValue }
         }
+        /// What the backend says each time it is asked for room, and what the probe says from then on.
+        final class RoomBox: @unchecked Sendable {
+            var says: [SleepRoom?] = []
+            var asked: [String] = []
+            var done = 0
+            var waited = 0
+            var onWait: (@Sendable () async -> Void)?
+        }
+        let room = RoomBox()
         var repairResult = true
         var repairs = 0
         var checks = 0
@@ -80,6 +89,14 @@ final class UpdateServiceTests: XCTestCase {
                 recoverStaged: { [self] in cleanups += 1; return recovered },
                 isSleepWriting: { [self] in sleepWriting },
                 probeSleep: { [probe] _ in probe.answer },
+                askRoom: { [room, probe] version, _ in
+                    room.asked.append(version)
+                    let said = room.says.isEmpty ? nil : room.says.removeFirst()
+                    if said == .go { probe.answer = .idle }
+                    return said
+                },
+                roomDone: { [room] in room.done += 1 },
+                roomWait: { [room] in room.waited += 1; await room.onWait?() },
                 noteBackendLook: { [self] _ in backendHung },
                 repairService: { [self] in repairs += 1; return repairResult },
                 kept: { [self] in kept > 0 ? UpdatePartial.Kept(manifest: UpdateServiceTests.manifest, bytes: kept) : nil },
@@ -281,6 +298,83 @@ final class UpdateServiceTests: XCTestCase {
             XCTAssertEqual(fakes.handOffs, [true], "nothing answering runs no cycle: go ahead")
             XCTAssertFalse(s.sleepRefusedRestart)
         }
+    }
+
+    /// G294 — a reading Sleep stops at its next step, and the update then goes in by itself.
+    func testRestartWhileSleepReadsWaitsForItsNextStepThenInstalls() async {
+        let fakes = Fakes()
+        let s = await readyService(fakes)
+        fakes.sleepWriting = true        // the Store's cached answer stays behind; the backend's own is what counts
+        fakes.probeAnswer = .busy
+        fakes.room.says = [.soon, nil, .soon, .go]
+        fakes.room.onWait = { @MainActor in
+            XCTAssertTrue(s.makingRoom)
+            XCTAssertTrue(fakes.handOffs.isEmpty)
+            XCTAssertEqual(Copy.Updates.statusLine(s.state, now: fakes.now, makingRoom: s.makingRoom, sleepReading: true),
+                           Copy.Updates.makingRoom("0.3.1"))
+        }
+        await s.restartToUpdate()
+        XCTAssertEqual(fakes.room.asked, Array(repeating: "0.3.1", count: 4))
+        XCTAssertEqual(fakes.room.waited, 3)
+        XCTAssertEqual(fakes.handOffs, [true])
+        XCTAssertEqual(fakes.gates, [.strict], "the helper still looks once more")
+        XCTAssertEqual(fakes.terminations, 1)
+        XCTAssertFalse(s.makingRoom)
+        XCTAssertEqual(fakes.room.done, 0, "the new version goes on with the run by itself")
+    }
+
+    func testARunThatMakesNoRoomLeavesTheOldChoice() async {
+        for says in [[SleepRoom.wait], [nil, nil, nil], [.soon, .wait]] as [[SleepRoom?]] {
+            let fakes = Fakes()
+            let s = await readyService(fakes)
+            fakes.probeAnswer = .busy
+            fakes.room.says = says
+            await s.restartToUpdate()
+            XCTAssertTrue(fakes.handOffs.isEmpty)
+            XCTAssertTrue(s.sleepRefusedRestart)
+            XCTAssertFalse(s.makingRoom)
+            s.restartAnyway()
+            XCTAssertEqual(fakes.gates, [.insisted])
+        }
+    }
+
+    /// A copy's own Sleep never runs while its home's does: a "go" the status contradicts installs nothing.
+    func testAGoTheBackendsOwnStatusContradictsIsNoGo() async {
+        let fakes = Fakes()
+        let s = await readyService(fakes)
+        fakes.probeAnswer = .slow
+        fakes.room.says = [.soon, .go]
+        var deps = fakes.dependencies()
+        deps.askRoom = { [room = fakes.room] _, _ in room.says.isEmpty ? nil : room.says.removeFirst() }
+        let other = UpdateService(runtime: Self.releaseRuntime(), repoConfigured: true, currentVersion: "0.3.0",
+                                  defaults: defaults(), dependencies: deps)
+        await other.check(userInitiated: false)
+        await other.restartToUpdate()
+        XCTAssertTrue(fakes.handOffs.isEmpty)
+        XCTAssertTrue(other.sleepRefusedRestart)
+        _ = s
+    }
+
+    func testAnInstallThatCannotStartLetsSleepGoOn() async {
+        let fakes = Fakes()
+        let s = await readyService(fakes)
+        fakes.probeAnswer = .busy
+        fakes.room.says = [.go]
+        fakes.handOffError = UpdateInstaller.Failure.cannotWrite
+        await s.restartToUpdate()
+        XCTAssertEqual(fakes.terminations, 0)
+        XCTAssertEqual(fakes.room.done, 1)
+    }
+
+    func testGoingAheadAnywayEndsTheWait() async {
+        let fakes = Fakes()
+        let s = await readyService(fakes)
+        fakes.probeAnswer = .busy
+        fakes.room.says = [.soon, .go]
+        fakes.room.onWait = { @MainActor in s.restartAnyway() }
+        await s.restartToUpdate()
+        XCTAssertEqual(fakes.gates, [.insisted], "one helper, the person's")
+        XCTAssertEqual(fakes.terminations, 1)
     }
 
     func testAPersonWhoInsistsGoesAheadAndAQuitNeverDoes() async {

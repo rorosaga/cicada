@@ -1368,6 +1368,9 @@ class EvidenceModel(CamelModel):
     # (`turn_authorship.TurnAuthorship.for_span`); null everywhere else.
     model: Optional[str] = None
     effort: Optional[str] = None
+    # Derived at read: the day these words were said, as the person counts days (ruling 34), as ``EpisodeSpan.day``.
+    # Never the day in the id. Null for a page span, and from a caller with no bank to read.
+    day: Optional[str] = None
 
 
 class ParticipantModel(CamelModel):
@@ -1432,6 +1435,9 @@ class ClaimModel(CamelModel):
     # `author_model`/`author_effort` are joined at read for a harness write
     # (`turn_authorship.TurnAuthorship.for_claim`) and null when no captured
     # turn answers — the app then says the model wasn't shared.
+    # The day each conversation in ``source_episodes`` was said (ruling 34), by id: only for a claim with no evidence,
+    # whose "Mentioned here" chips have no span to carry it. Additive.
+    episode_days: dict[str, str] = Field(default_factory=dict)
     recorded_ts: Optional[str] = None
     author_model: Optional[str] = None
     author_effort: Optional[str] = None
@@ -4006,6 +4012,22 @@ class SleepPausedAutoContinue(CamelModel):
     blocked: Optional[str] = None
 
 
+class SleepUpdateAsk(BaseModel):
+    version: str = Field("", max_length=200)
+
+
+class SleepUpdateAnswer(CamelModel):
+    """``go | soon | wait`` to an ask (``why``: ``ending | tried | used | too_soon | off``), ``going_on | none`` to a done."""
+    state: str
+    why: Optional[str] = None
+
+
+class SleepPausedForUpdate(CamelModel):
+    """A run stopped for an update: it goes on by itself, or why it could not (``sleep_update._why_not``)."""
+    goes_on: bool = False
+    blocked: Optional[str] = None
+
+
 class SleepPaused(CamelModel):
     """A run that stopped with conversations still waiting and can be continued. Paused
     is a fact about a run, not a state of Sleep: ``status`` stays ``idle`` and nothing is
@@ -4035,6 +4057,8 @@ class SleepPaused(CamelModel):
     # within minutes (Caffeinate on, on power). ``None`` for every other pause.
     network_back: Optional[bool] = None
     resumes_by_itself: Optional[bool] = None
+    # Reason ``update`` only (`sleep_update`).
+    update: Optional[SleepPausedForUpdate] = None
 
 
 class SleepStatusResponse(CamelModel):
@@ -4112,6 +4136,8 @@ class SleepStatusResponse(CamelModel):
     # window (the person's writes interleave with it), but an updater that restarts the backend waits for it as it
     # waits for Sleep (`scripts/dev/auto-update.sh`, the release app's `SleepProbe` and its install helper).
     inbox_tidy: bool = False
+    # An updater asked for room and the run stops at its next step (`sleep_update`).
+    update_waiting: bool = False
     # Sleep debt (G106) — always present, computed fresh from the current
     # queue + git log on every response. See `api/services/sleep_debt.py`
     # for the formula and full field contract.

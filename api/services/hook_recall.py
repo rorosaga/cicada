@@ -34,6 +34,7 @@ import contextvars
 import threading
 import time
 from collections import OrderedDict, deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timezone
 from functools import partial
@@ -746,6 +747,26 @@ def _semantic_ranks(memory_path: Path, prompt: str) -> dict[str, int] | None:
     return {Path(str((r.get("metadata") or {}).get("file_path") or "")).stem: i for i, r in enumerate(rows)}
 
 
+#: The stored vectors' order is waited for only while this much is left for the rest of the note, the lookup included:
+#: the vector itself always had such a limit, but the lookup reads ~45 MB of an index the Mac had dropped from memory
+#: (none of its 604 MB was in memory on 2026-12-25), and 21 of the 60 notes lost on 2026-12-24 were still inside it.
+RANKS_RESERVE_S = 0.12
+_RANKS = ThreadPoolExecutor(max_workers=4, thread_name_prefix="cicada-hook-ranks")
+
+
+def _in_time(ranks, memory_path: Path, prompt: str, deadline: float | None, clock) -> dict[str, int] | None:
+    """``ranks(memory_path, prompt)``, or ``None`` (the word order stands) once :data:`RANKS_RESERVE_S` is all that is left."""
+    if deadline is None:
+        return ranks(memory_path, prompt)
+    asked = _RANKS.submit(contextvars.copy_context().run, ranks, memory_path, prompt)
+    try:
+        # At most a minute, which no note has: Windows refuses a wait of more than about 49 days.
+        return asked.result(timeout=min(60.0, max(0.0, deadline - clock() - RANKS_RESERVE_S)))
+    except TimeoutError:
+        asked.cancel()
+        return None
+
+
 @dataclass(frozen=True)
 class TopicLine:
     """One current claim a message's words found, on the page it is about."""
@@ -862,7 +883,7 @@ def topic_lines(reader: "search_index.Reader", memory_path: Path, prompt: str, *
     picked.sort(key=lambda p: -round(p[0], 6))
     if len(picked) > 1 and deadline is not None and deadline - clock() >= HYBRID_RESERVE_S:
         with _step("vector"):
-            ranks = _semantic_claim_ranks(memory_path, prompt)
+            ranks = _in_time(_semantic_claim_ranks, memory_path, prompt, deadline, clock)
         if ranks:
             picked.sort(key=lambda p: (-round(p[0], 6), ranks.get(str(p[4].get("id") or ""), len(ranks))))
     out: list[TopicLine] = []
@@ -1132,7 +1153,7 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
                                recent=recent, deadline=deadline, clock=clock)
         if len(fresh) > MAX_PAGES and deadline is not None and deadline - clock() >= HYBRID_RESERVE_S:
             with _step("vector"):
-                ranks = _semantic_ranks(memory_path, prompt)
+                ranks = _in_time(_semantic_ranks, memory_path, prompt, deadline, clock)
             if ranks:
                 # R-H4: the vectors order pages the message named equally
                 # loudly; they never add one it did not name.
@@ -1155,6 +1176,10 @@ def _named_or_topic_note(memory_path: Path, prompt: str, *, recent: frozenset[st
         if not notes:
             return _with_saved(reader, memory_path, prompt, Injection.none("no_match"),
                                recent=recent, deadline=deadline, clock=clock)
+        # The pages are whole: they go out even if the open question, which a note can go without, runs out of time.
+        text, shown, _kept = fit(notes, None)
+        if text:
+            _offer(Injection(text, tuple(p.id for p in shown), "injected"))
         question, inbox_id = None, None
         if deadline is None or deadline - clock() >= QUESTION_RESERVE_S:   # a pointer the note can go without
             with _step("question"):
@@ -1764,8 +1789,9 @@ def session_starts(days: int = 7, *, today=None) -> dict:
             continue
         row = out.setdefault(str(refs.get("harness") or "unknown"), {"starts": 0, "empty": 0, "bare": 0, "late": 0})
         row["starts"] += 1
-        row["empty"] += refs.get("reason") in ("timeout", "error")
-        got = refs.get("reason") == "primer"
+        dropped = refs.get("dropped") is True   # built, then not sent: nobody could check it in time
+        row["empty"] += dropped or refs.get("reason") in ("timeout", "error")
+        got = refs.get("reason") == "primer" and not dropped
         bare = got and refs.get("tokens") != ">400"
         row["bare"] += bare
         # ``kept_none`` is not late: the list said this folder has no session, and a new folder has nothing to point to.
@@ -1817,7 +1843,7 @@ def _stage_refs(ready: Ready | None) -> dict:
 
 
 def record_late(event: str, harness: str, result: Injection, *, latency_ms: int, model: str | None,
-                bank: str | None, ready: Ready) -> None:
+                bank: str | None, ready: Ready, dropped: bool = False) -> None:
     """The ledger row of a note its budget cut off, written once its thread ends: the clocks as they stood when it was
     cut off, then what the note came to (``would``: its reason, ``no_match`` when there was nothing to say)."""
     refs = _stage_refs(ready)
@@ -1826,15 +1852,17 @@ def record_late(event: str, harness: str, result: Injection, *, latency_ms: int,
         whole = ready.whole or {"would": None, "would_show": None, "done_ms": None, "done_cpu_ms": None}
         if whole["would"] not in REASONS:
             whole = {**whole, "would": None}
-        record(event, harness, result, latency_ms=latency_ms, model=model, bank=bank, clocks={**refs, **whole})
+        record(event, harness, result, latency_ms=latency_ms, model=model, bank=bank, clocks={**refs, **whole},
+               dropped=dropped)
 
     ready.when_finished(write)
 
 
 def record(event: str, harness: str, result: Injection, *, latency_ms: int, model: str | None,
-           bank: str | None, ready: Ready | None = None, clocks: dict | None = None) -> None:
+           bank: str | None, ready: Ready | None = None, clocks: dict | None = None, dropped: bool = False) -> None:
     """One ``hook_recall`` ledger row (R-H9): ids, enums and buckets only,
-    filed beside ``read``. Never raises: the ledger never costs a prompt."""
+    filed beside ``read``. ``dropped``: the note was built and then dropped, because it could not be checked in time
+    (83 of them on 2026-12-24, in rows that read as sent). Never raises: the ledger never costs a prompt."""
     try:
         telemetry.record(telemetry.UsageEvent(
             kind=telemetry.HOOK_RECALL_KIND, stage="hook_recall", bank=bank, invocations=0, billing="free",
@@ -1849,6 +1877,7 @@ def record(event: str, harness: str, result: Injection, *, latency_ms: int, mode
                   "rendering": result.rendering if result.rendering in ("full", "compact", "pointer", "ambiguous",
                                                                           "none") else "none",
                   "registry": result.registry if result.registry in REGISTRY_STATES else "none",
+                  **({"dropped": True} if dropped else {}),
                   **(_stage_refs(ready) if clocks is None else clocks)}))
     except Exception:  # noqa: BLE001
         pass

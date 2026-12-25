@@ -805,7 +805,8 @@ def turn_stamps(frontmatter: dict | None) -> dict[int, dict]:
     return out
 
 
-def turn_at(text: str, start: int, stamps: dict[int, dict] | None, gaps: Gaps = ()) -> dict | None:
+def turn_at(text: str, start: int, stamps: dict[int, dict] | None, gaps: Gaps = (), *,
+            spans: list[TurnSpan] | None = None) -> dict | None:
     """Which turn a span starts in (R-LS2): ``{number, of, ts, speaker}``, or
     ``None`` when the episode stores no ``turns`` sidecar (written before it
     existed, or nothing it holds had a time). ``number``/``of`` count the
@@ -814,11 +815,12 @@ def turn_at(text: str, start: int, stamps: dict[int, dict] | None, gaps: Gaps = 
     (the Reader's block ``index`` still counts blocks);
     ``ts`` is the sidecar entry at exactly that turn's start and ``speaker``
     falls back to the turn's own written marker — never an inferred value.
-    Computed at read, never stored on a claim."""
+    Computed at read, never stored on a claim. ``spans``: this document's :func:`turns` with these stamps and gaps,
+    for a caller that asks about many places in one document."""
     if not stamps:
         return None
     # Gate B2: the gap marker is a block, not a turn — never counted or landed on.
-    spans = turns(text, stamps=stamps, gaps=gaps)
+    spans = turns(text, stamps=stamps, gaps=gaps) if spans is None else spans
     hit, number = None, 0
     count = 0
     for i, t in enumerate(spans):

@@ -40,6 +40,7 @@ from loguru import logger
 
 from api.services import private_store
 from api.services import authorship, bank_index, evidence, sensitive_text
+from api.services.fresh_flight import FreshFlight
 from api.services.sensitive_text import HELD_MARK
 
 
@@ -301,8 +302,17 @@ def _unchecked_rows(bank: str, files) -> list[tuple]:
     return rows
 
 
+#: One look at the unchecked conversations at a time, shared by every answer that was finished before it started
+#: (`fresh_flight`: as exact as looking alone). Eight notes finished together listed 16,000 files eight times over.
+_LOOKS: FreshFlight = FreshFlight()
+
+
 def _unchecked_marks(memory_path: Path) -> dict[str, str]:
-    """``value -> its mark`` for the unchecked conversations, read from their files for this one call."""
+    """``value -> its mark`` for the unchecked conversations, read from their files after this call was made."""
+    return dict(_LOOKS.run(str(memory_path), lambda: _look(memory_path))[0])
+
+
+def _look(memory_path: Path) -> dict[str, str]:
     bank = str(memory_path)
     rows = bank_index.derived(memory_path, "episodes", "sensitive_hold.unchecked", lambda fs: _unchecked_rows(bank, fs))
     marks: dict[str, str] = {}
