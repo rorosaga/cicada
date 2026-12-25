@@ -120,7 +120,7 @@ def test_a_run_makes_room_and_ends_as_one_that_never_stopped(tmp_path, monkeypat
     assert sleep_runs.load(memory)["runs"]["sleep_u"]["state"] == "paused"
 
     _restart(monkeypatch)
-    assert up.at_start(cfg) and sched.jobs[up.JOB_ID].at <= time.time() + up.GO_ON_S
+    assert up.at_start(cfg) and sched.jobs[up.JOB_ID].at <= time.time() + up.GO_ON_S + 1   # a second for the clock's own steps
     state = _go_on(cfg, monkeypatch, sched)
 
     assert rig.extract_batches == plain_rig.extract_batches, "nothing read twice, nothing left out"
