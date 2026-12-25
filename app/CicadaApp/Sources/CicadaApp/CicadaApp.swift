@@ -913,7 +913,8 @@ struct CicadaApp: App {
         intakeRouter.attach(activity: syncActivity)
         appDelegate.opens.attach { [intakeRouter, appRouter] urls in
             appRouter.showMainWindow()
-            intakeRouter.accept(urls: urls, from: .dock)
+            let rest = MemoryFileCenter.shared.take(urls)   // G279: a memory's file is opened, never read as a chat export
+            if !rest.isEmpty { intakeRouter.accept(urls: rest, from: .dock) }
         }
         localSources.start(store: store)
         // R-FA11 — reads only if the person connected before and macOS still says yes. A reopened

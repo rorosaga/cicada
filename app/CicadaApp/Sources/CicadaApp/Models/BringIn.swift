@@ -64,6 +64,9 @@ struct BringInHistoryRow: Decodable, Equatable, Identifiable {
     var at: Double?
     var undoUntil: Double?
     var sourceRestored: Bool?
+    /// It came from a file (G279): no other computer to name or to give anything back.
+    var file: Bool?
+    var isFile: Bool { file == true }
     var id: String { mergeId }
 
     func canUndo(now: Date = Date()) -> Bool {

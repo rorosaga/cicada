@@ -35,7 +35,7 @@ struct BringInHistoryRows: View {
             if let initial { rows = initial; return }
             await load()
         }
-        .confirmationDialog(Copy.BringIn.undoTitle(confirming?.name ?? ""),
+        .confirmationDialog(confirming?.isFile == true ? Copy.MemoryFile.undoTitle(confirming?.name ?? "") : Copy.BringIn.undoTitle(confirming?.name ?? ""),
                             isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             titleVisibility: .visible) {
             Button(Copy.BringIn.undo, role: .destructive) {
@@ -44,7 +44,7 @@ struct BringInHistoryRows: View {
             }
             Button(Copy.BringIn.cancel, role: .cancel) { confirming = nil }
         } message: {
-            Text(Copy.BringIn.undoMessage(confirming?.name ?? ""))
+            Text(confirming?.isFile == true ? Copy.MemoryFile.undoMessage : Copy.BringIn.undoMessage(confirming?.name ?? ""))
         }
     }
 
@@ -53,7 +53,7 @@ struct BringInHistoryRows: View {
             ContributorAvatar(author: "user", kind: "user", provider: nil, size: CicadaTheme.scaled(20))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                Text(row.state == "undone" ? Copy.BringIn.rowUndone(row.name) : Copy.BringIn.row(row.name))
+                Text(Self.title(row))
                     .font(CicadaTheme.bodyFont)
                     .foregroundStyle(CicadaTheme.textPrimary)
                 if let detail = Self.detail(row, undoing: undoing == row.id) {
@@ -75,8 +75,14 @@ struct BringInHistoryRows: View {
         .accessibilityElement(children: .combine)
     }
 
+    static func title(_ row: BringInHistoryRow) -> String {
+        let undone = row.state == "undone"
+        if row.isFile { return undone ? Copy.MemoryFile.rowUndone(row.name) : Copy.MemoryFile.row(row.name) }
+        return undone ? Copy.BringIn.rowUndone(row.name) : Copy.BringIn.row(row.name)
+    }
+
     static func detail(_ row: BringInHistoryRow, undoing: Bool, now: Date = DayWords.today) -> String? {
-        if undoing { return Copy.BringIn.undoing(row.name) }
+        if undoing { return row.isFile ? Copy.MemoryFile.undoing(row.name) : Copy.BringIn.undoing(row.name) }
         if row.state == "undone" { return row.sourceRestored == false ? Copy.BringIn.notReached(row.name) : nil }
         guard row.canUndo(now: now), let until = row.undoUntil else { return nil }
         let day = DayWords.day(Date(timeIntervalSince1970: until), .long, now: now)

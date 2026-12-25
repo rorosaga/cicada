@@ -511,6 +511,11 @@ final class IntakeRouter {
     /// (Z-B6) and is discardable everywhere else.
     @discardableResult
     func accept(urls: [URL], from origin: IntakeOrigin) -> IntakeAcceptance {
+        // G279: a memory's file dropped or picked anywhere is opened as one, never read as a chat export.
+        if urls.contains(where: MemoryFileCenter.isMemory) {
+            let rest = MemoryFileCenter.shared.take(urls)
+            return rest.isEmpty ? .accepted : accept(urls: rest, from: origin)
+        }
         if origin.opensDropCard, let onCaptures {
             let split = DropRouting.split(urls)
             if !split.captures.isEmpty {

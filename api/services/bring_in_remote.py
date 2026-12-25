@@ -179,6 +179,27 @@ def plan_from_device(a: Path, device_id: str) -> dict:
     return review(a, merge_id, p)
 
 
+def plan_from_file(a: Path, file_id: str) -> dict:
+    """The person's own other memory, opened from a file (`memory_file`): the same plan and the same review. There is no
+    other computer to seal, to tell or to give back: the source row says so (``file``)."""
+    from api.services import bring_in, bring_in_apply, memory_file
+
+    a = Path(a)
+    merge_id = bring_in.new_merge_id()
+    folder = bring_in._private_dir(_folder(merge_id))   # noqa: SLF001
+    _set(step="plan")
+    try:
+        got = memory_file.to_bring_in(file_id, folder)
+        bring_in._write_private(folder / SOURCE_FILE, {"device": None, "file": True, "name": got["name"],  # noqa: SLF001
+                                                       "bankId": got["bankId"]})
+        p = bring_in.plan(a, folder / "b", bank_id=got["bankId"], merge_id=merge_id, folder=folder)
+        bring_in_apply.receive_stores(merge_id, got["stores"], folder)
+    except BaseException:
+        osproc.rmtree(folder)
+        raise
+    return review(a, merge_id, p)
+
+
 def offer(a: Path, device_id: str) -> dict:
     """Does that computer hold a memory of its own to bring in? ``{state: "ready" | "none" | "unreachable",
     conversations}``: what the pairing step and the Edit sheet ask before they offer it. Changes nothing there."""
@@ -233,6 +254,7 @@ def review(a: Path, merge_id: str, p: dict | None = None) -> dict:
     inv = p.get("inventory") or {}
     return {
         "mergeId": merge_id, "name": src.get("name") or "the other computer", "device": src.get("device"),
+        "file": bool(src.get("file")),
         "conversations": {"new": e["new"], "already": e["already"] + e["continues"], "otherVersions": e["diverged"]},
         "pairs": pairs, "newPages": new_types,
         # What comes beside the pages (`bring_in_choices`), and what stays on B: the sheet says both, so the person
@@ -280,6 +302,9 @@ def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = N
     src = _source(merge_id)
     if src is None:
         raise RemoteRefused("no_plan", "There is no plan to bring in; plan it first.", 404)
+    if src.get("file"):
+        _set(step="apply")
+        return {"state": _apply_fresh(a, merge_id, src, ticks).get("state"), "followed": None}
     r = _row(a, src["device"])
     _set(step="apply")
     try:
@@ -362,6 +387,10 @@ def retry_pending(a: Path) -> int:
         if not src:
             continue
         j = bring_in_apply.journal(f.name)
+        if src.get("file"):
+            if j is None and time.time() - f.stat().st_mtime > PLAN_KEPT_S:
+                osproc.rmtree(f)
+            continue
         try:
             if j is None:
                 if time.time() - f.stat().st_mtime > PLAN_KEPT_S:
@@ -387,7 +416,7 @@ def cancel(a: Path, merge_id: str) -> dict:
     if j is not None and j.get("state") not in ("aborted",):
         raise RemoteRefused("started", "This bring-in already began; undo it instead.")
     src = _source(merge_id)
-    if src is not None:
+    if src is not None and not src.get("file"):
         try:
             _ask(_row(Path(a), src["device"]), "POST", f"{SOURCE}/finish", {"mergeId": merge_id,
                                                                            "outcome": "aborted"})
@@ -424,6 +453,8 @@ def retry_restore(a: Path, merge_id: str) -> dict:
     if j.get("state") != "undone":
         raise RemoteRefused("not_undone", "The bring-in was not undone here.")
     src = _source(merge_id) or {}
+    if src.get("file"):
+        return {"state": "undone", "sourceRestored": None}
     restored = False
     if src.get("device"):
         _set(step="restore")
@@ -452,13 +483,16 @@ def history_rows(limit: int = 20) -> list[dict]:
         view = _journal_view(j) or {}
         rows.append({"mergeId": f.name, "name": j.get("name") or "the other computer", "state": j["state"],
                      "at": j.get("finishedAt"), "undoUntil": view.get("undoUntil") if j["state"] == "done" else None,
-                     "sourceRestored": j.get("sourceRestored")})
+                     "sourceRestored": j.get("sourceRestored"), "file": bool((_source(f.name) or {}).get("file"))})
     rows.sort(key=lambda x: x.get("at") or 0, reverse=True)
     return rows[:limit]
 
 
-def start(kind: str, a: Path, *, device: str | None = None, merge_id: str | None = None, ticks=None) -> dict:
-    if kind == "plan":
+def start(kind: str, a: Path, *, device: str | None = None, merge_id: str | None = None, ticks=None,
+          file_id: str | None = None) -> dict:
+    if kind == "plan" and file_id:
+        _start(kind, None, lambda: plan_from_file(a, file_id))
+    elif kind == "plan":
         _start(kind, None, lambda: plan_from_device(a, device or ""))
     elif kind == "apply":
         _start(kind, merge_id, lambda: apply_remote(a, merge_id or "", ticks))

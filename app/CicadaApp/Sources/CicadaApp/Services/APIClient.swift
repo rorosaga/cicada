@@ -5114,6 +5114,60 @@ actor APIClient {
         _ = try await post("/sync/home/take-over", body: ["behind": behind, "confirm": true])
     }
 
+    // MARK: - A memory as one file (G279)
+
+    /// `POST /banks/{name}/export/for-my-mac` — everything in the memory, sealed, to a temporary file the caller moves.
+    /// The password rides this one request's body to this Mac's own backend and nothing else keeps it.
+    func exportForMyMac(name: String, password: String, numbers: Bool, recentlyDeleted: Bool) async throws -> URL {
+        var request = makeRequest("/banks/\(encodedBank(name))/export/for-my-mac", method: "POST", json: true)
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "password": password, "numbers": numbers, "recentlyDeleted": recentlyDeleted] as [String: Any])
+        request.timeoutInterval = 3600
+        let (tmp, response) = try await session.download(for: request)
+        guard let http = response as? HTTPURLResponse else { throw APIError.serverUnreachable }
+        guard (200...299).contains(http.statusCode) else {
+            if http.statusCode == 401 { Self.invalidateToken() }
+            let said = (try? String(contentsOf: tmp, encoding: .utf8)) ?? ""
+            try? FileManager.default.removeItem(at: tmp)
+            throw APIError.httpError(http.statusCode, said)
+        }
+        return tmp
+    }
+
+    /// `POST /memory-files` — the file's bytes, straight from the disk.
+    func sendMemoryFile(_ url: URL) async throws -> MemoryFileLook {
+        var request = makeRequest("/memory-files", method: "POST")
+        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.timeoutInterval = 3600
+        let (data, response) = try await session.upload(for: request, fromFile: url)
+        guard let http = response as? HTTPURLResponse else { throw APIError.serverUnreachable }
+        guard (200...299).contains(http.statusCode) else {
+            if http.statusCode == 401 { Self.invalidateToken() }
+            throw APIError.httpError(http.statusCode, String(data: data, encoding: .utf8) ?? "")
+        }
+        return try decoder.decode(MemoryFileLook.self, from: data)
+    }
+
+    func openMemoryFile(id: String, password: String) async throws -> MemoryFileOpened {
+        try await post("/memory-files/\(encodedID(id))/open", body: ["password": password], timeout: 3600)
+    }
+
+    /// It becomes a memory of its own here, and the open one: the roster comes back as a switch's does.
+    func useMemoryFile(id: String) async throws -> BanksResponse {
+        let roster: BanksResponse = try await post("/memory-files/\(encodedID(id))/use", body: ["as": "memory"], timeout: 900)
+        noteBankIds(roster)
+        return roster
+    }
+
+    /// Its bring-in's plan begins; followed like any other (`fetchBringInJob`).
+    func planBringIn(file: String) async throws -> BringInJob {
+        try await post("/memory-files/\(encodedID(file))/use", body: ["as": "bring_in"])
+    }
+
+    func dropMemoryFile(id: String) async throws {
+        _ = try await delete("/memory-files/\(encodedID(id))")
+    }
+
     // MARK: - Bringing in another computer's memory (G132 slice "bring-in" 4)
 
     /// `POST /sync/bring-in/plan` — that computer closes its memory and sends it; this one compares it. Nothing is

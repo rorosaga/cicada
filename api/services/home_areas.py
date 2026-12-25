@@ -87,6 +87,7 @@ PRIVATE: dict[str, str] = {
     "remote": "the remote connector's clients and their grants",
     "merge": "a memory being brought in",
     "exports": "exported memories",
+    "incoming": "a memory from a file, waiting for the person to say what to do with it",
     "backup": "dated versions of every memory (G282)",
     # deleting
     "recently_deleted": "what was deleted, for 30 days",

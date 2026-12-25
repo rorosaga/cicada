@@ -43,6 +43,7 @@ struct BankExportSheet: View {
     }
 
     let bank: MemoryBank
+    var onBack: (() -> Void)?
     let onCancel: () -> Void
     /// The history choice, then the password.
     let onExport: (Bool, String?) -> Void
@@ -55,8 +56,9 @@ struct BankExportSheet: View {
 
     init(bank: MemoryBank, seen: Seen = .checking, history: Bool = false,
          look: @escaping (String) async throws -> BankExportContents = { try await APIClient.shared.fetchExportContents(name: $0) },
-         onCancel: @escaping () -> Void, onExport: @escaping (Bool, String?) -> Void) {
+         onBack: (() -> Void)? = nil, onCancel: @escaping () -> Void, onExport: @escaping (Bool, String?) -> Void) {
         self.bank = bank
+        self.onBack = onBack
         self.look = look
         self.onCancel = onCancel
         self.onExport = onExport
@@ -105,6 +107,7 @@ struct BankExportSheet: View {
                 line(Copy.BankExport.opensWith)
             }
             HStack {
+                if let onBack { Button(Copy.MemoryFile.back, action: onBack) }
                 Spacer()
                 Button(Copy.cancelAction, role: .cancel, action: onCancel).keyboardShortcut(.cancelAction)
                 Button(Copy.BankExport.export) { onExport(history, protected ? password : nil) }
