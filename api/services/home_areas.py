@@ -149,6 +149,7 @@ PLAIN: dict[str, str] = {
     "training-record-on": "an on/off switch",
     "two-names-on": "an on/off switch",
     "update-helper.pid": "a process id",
+    "read-pages.json": "when `cicada read pages` last opened a page of each site: site names and times",
 }
 
 #: Keys, tokens and salts: their own door, never this one; never copied by a backup.
