@@ -327,7 +327,10 @@ def _plan_pages(a: Path, b: Path, a_pages: dict[str, _Page], b_pages: dict[str, 
         pairs = [p for p in pairs if merge_rejections._pair(bid, p["a"]) not in apart
                  and merge_rejections._pair(own, p["a"]) not in apart]
         if received:                                  # somebody else's page is never surely one of theirs
-            pairs = [{**p, "kind": MAYBE} for p in pairs if p["a"] != a_owner]
+            share = (bp.fm.get("received") or {}).get("share")
+            # Nor is a page an earlier file of the same pages brought offered: the newer one takes its place.
+            pairs = [{**p, "kind": MAYBE} for p in pairs if p["a"] != a_owner
+                     and (a_pages[p["a"]].fm.get("received") or {}).get("share") != share]
         # One join per B page: the first pre-ticked pair. Further candidates stay unticked for the person.
         ticked = next((p for p in pairs if p["kind"] == SAME), None)
         for p in pairs:

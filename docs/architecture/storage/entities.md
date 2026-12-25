@@ -83,6 +83,20 @@ when it is their own and short, and a tie to another page of the same file. `$CI
 (`given_away.py`) keeps to whom, when and which page and conversation ids, no words, so a later Delete can say whose copy
 stays; it goes with its memory.
 
+**Pages somebody else sent** (proposed ruling, `TODO.md`; G279; `api/services/from_someone.py`). Opening a `.cicada` for
+`someone` answers `can: "receive"`: its title, the name it claims, the people here, and every line, to be read first.
+`read` holds the file to its shape (sums, types, 60 pages, 40,000 lines, 6 million characters, 32 MB) and writes every
+string again as one line of plain words: no line break, link, picture, comment, code block, number token or character that
+turns text around. Anything else is refused whole (422 `damaged`). `POST /memory-files/{id}/use {"as": "bring_in",
+"from": {"page"} or {"name"}}` needs the person's own answer to who sent it, never their own page. `as_memory` then
+makes a small memory of it: one episode, `source: received`, where every turn is `speaker:<name>:`; pages with
+`received: {from, page, share, made}`, their paragraphs opening *<name> wrote:*; facts with `observer: external:<name>`,
+`source_trust: external`, `origin: received`, their day, and a `speaker` span into that episode. A fact with no tie is
+kept under `states`, which no rule reads. The bring-in carries it across with `received` in its plan: nothing is ticked,
+no conversation is matched, the person's page is never offered, and a pair left unticked goes to `_merge_rejected.yaml`.
+`share` is the same in every file of the same pages, so the review offers to take the earlier one out first
+(`apply {"replace": <mergeId>}`, refused when the person changed what it brought).
+
 **One door for conversations** (G281 stage 2, slice 1; `api/services/private_store.py`). Every read, listing and write
 of a conversation goes through `private_store`, so a later slice can seal them behind it; until then each call does what
 the code it replaced did, byte for byte. A conversation is still named by `<memory>/episodes/<id>.md` (ids, citations by

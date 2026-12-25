@@ -311,9 +311,11 @@ struct MemoryFileSheet: View {
     private func sent(_ file: MemoryFileOpened) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
-                ForEach(Array((file.sent ?? []).enumerated()), id: \.offset) { _, page in
-                    SectionLabel(page.name)
-                    ForEach(Array(page.lines.enumerated()), id: \.offset) { _, row in
+                ForEach(SentRow.rows(file.sent ?? [])) { one in
+                    switch one.what {
+                    case .page(let name):
+                        SectionLabel(name)
+                    case .line(let row):
                         VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                             Text(verbatim: row.text).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary)
                             let under = [DayWords.day(iso: row.date, .long), row.quote.map { "\u{201C}\($0)\u{201D}" }].compactMap { $0 }
@@ -330,6 +332,18 @@ struct MemoryFileSheet: View {
         }
         .frame(height: CicadaTheme.scaled(340))
         .settingsCardSurface()
+    }
+
+    /// One row of what was sent. Pages and lines are one list with one numbering: numbered apart, a line of the second
+    /// page had the same id as one of the first and was not drawn.
+    struct SentRow: Identifiable {
+        enum What { case page(String), line(MemoryFileOpened.Line) }
+        let id: Int
+        let what: What
+
+        static func rows(_ pages: [MemoryFileOpened.Page]) -> [SentRow] {
+            pages.flatMap { [What.page($0.name)] + $0.lines.map(What.line) }.enumerated().map { SentRow(id: $0.offset, what: $0.element) }
+        }
     }
 
     static func says(_ file: MemoryFileOpened) -> String {

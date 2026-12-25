@@ -301,7 +301,8 @@ struct BringInReviewView: View {
                         }
                     }
                 }
-                .frame(maxHeight: CicadaTheme.scaled(260))
+                // As tall as its rows, up to a limit: a list asked only for a maximum was cut to one row and a half.
+                .frame(height: CicadaTheme.scaled(comparing != nil ? 260 : min(260, CGFloat(min(review.pairs.count, Self.shown + 1)) * 37)))
                 .settingsCardSurface()
             }
         }

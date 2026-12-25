@@ -124,6 +124,9 @@ final class MemoryFileTests: XCTestCase {
     func testSomebodysPagesSayWhatTheyHoldAndWhoIsThePersonsToSay() throws {
         XCTAssertEqual(Self.sent.can, .receive)
         XCTAssertEqual(Copy.Share.holds(Self.sent.sent ?? []), "2 pages, 1 paragraph, 2 facts")
+        let rows = MemoryFileSheet.SentRow.rows(Self.sent.sent ?? [])
+        XCTAssertEqual(rows.count, 5, "both pages' names and all three lines")
+        XCTAssertEqual(Set(rows.map(\.id)).count, 5)
         XCTAssertEqual(PagesSender.page("rob-example").body as? [String: String], ["page": "rob-example"])
         XCTAssertEqual(PagesSender.name("Rob").body as? [String: String], ["name": "Rob"])
         XCTAssertNil(MemoryFileSheet(model: MemoryFileModel(url: URL(fileURLWithPath: "/tmp/a.cicada")), onUse: { _ in },

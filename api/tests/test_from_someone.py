@@ -232,6 +232,7 @@ def test_a_newer_file_takes_the_place_of_the_earlier_one(mac):
     _apply(http, first)
     newer = [{**PAGES[0], "lines": [_line("The arm ships on Tuesday")]}]
     review = _planned(http, _file(newer))
+    assert [p["a"] for p in review["pairs"]] == [MINE]                        # what the earlier file brought isn't offered
     assert review["received"]["earlier"]["mergeId"] == first["mergeId"]
     assert _apply(http, review, replace=first["mergeId"])["state"] != "failed"
     said = {c.text for p in _arrived(bank)[0] for c in page_claims(p)}
@@ -239,6 +240,21 @@ def test_a_newer_file_takes_the_place_of_the_earlier_one(mac):
     other = _planned(http, _file(newer, share="b" * 32))
     assert other["received"]["earlier"] is None
     assert _apply(http, other, replace=review["mergeId"])["state"] == "failed"      # another set of pages replaces nothing
+
+
+def test_deleting_what_arrived_forgets_all_it_brought(mac):
+    """The 30 days are over and Undo with them: the one conversation it all rests on is enough."""
+    bank, http = mac
+    before = _tree(bank)
+    _apply(http, _planned(http))
+    pages, episode = _arrived(bank)
+    got = http.post("/recently-deleted", json={"episodes": [episode.stem], "forget": True})
+    assert got.status_code == 200, got.text
+    after = _tree(bank)
+    assert all(after[k] == v for k, v in before.items())
+    left = "\n".join(after[k].decode("utf-8", "replace") for k in after if k.startswith(("entities/", "episodes/")))
+    for words in (THEIRS, "sorts parts", "holds two kilos", "built the first arm", "slow to answer"):
+        assert words not in left, words
 
 
 def test_the_person_says_who_it_is(mac):

@@ -5975,6 +5975,17 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     the file. A password is on, and can be turned off. The sheet says that deleting it here won't delete it there, and a
     later Delete names who has a copy. Cicada never suggests sending one. *Revisit when:* people tick the same kind of
     left-out line every time.
+**PROPOSED, not approved and without a number (export_build, 2026-12-25; the owner has been asked; G279, G132; would amend
+    ruling 109).** What somebody else sent stays theirs for good and changes nothing the person said. Why: the bring-in
+    was made for the person's own memory; used on a friend's file it would take the friend's page for the person's own and
+    keep the friend's words marked as the person's. **The rule:** the name in the file is only a claim, so the person picks
+    who sent it. Every line keeps that name and its day, and rests on one arrival in which only the sender speaks. It never
+    settles, closes or outranks a fact of the person's: both show. A page that may be one of theirs is offered unticked,
+    with *Compare*, and one left unticked is kept apart until the person joins it. The person's own page is never offered.
+    A newer file of the same pages takes the earlier one's place, unless the person changed what it brought. It is undone
+    whole for 30 days; after that, deleting the arrival and what it taught removes it. The file is data: plain lines only,
+    with limits, no model, no link opened. Cicada never reminds anyone to send one. *Revisit when:* people join the same
+    left-apart page by hand again and again.
 125. **A likely secret Sleep has not checked yet reaches no agent (owner, 2026-12-23, via main and the orchestrator; G235;
     amends ruling 60's "An agent the person talks to reads the record as stored until they remove it").** Shown this change
     with the recommendation to take it, among the work waiting on him, the owner said yes to all of it: *"make sure to merge
