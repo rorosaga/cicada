@@ -102,7 +102,7 @@ from api.services import (
     listening_history,
     write_admission,
 )
-from api.services.connectors import ADAPTERS, base as connector_base
+from api.services.connectors import ADAPTERS, base as connector_base, reddit
 from api.services.media_ingestor import MAX_BATCH, RawItem
 from api.routers.capture import refuse_capture_into_demo
 from api.services.sleep_refusal import SleepWriting
@@ -385,6 +385,8 @@ async def upload_sources(
         )
 
     memory_path = settings.memory_path
+    if any(it.origin == reddit.ORIGIN for it in items):
+        await run_in_threadpool(reddit.came_in, memory_path)      # ruling 128: the row's note has done its work
     # History is experience, never a save (G71, 2026-10-16): its days are written first, alone.
     items, history_rows = watch_history.split(items)
     history_note = ""

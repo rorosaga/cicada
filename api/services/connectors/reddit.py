@@ -35,6 +35,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from datetime import date
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -46,6 +47,8 @@ from api.services.connectors import base
 from api.services.media_ingestor import RawItem
 
 CHANNEL_ID = "reddit"
+#: What a Reddit item is filed under, by this connector and by the data file's reader alike.
+ORIGIN = "reddit-saved"
 LABEL = "Reddit"
 #: As every connector whose sign-in is offered only while :func:`app_available` says so.
 LOGIN_MODE = "credentials"
@@ -76,8 +79,12 @@ HOW_ENV = "CICADA_REDDIT_AUTH"
 HOW_APP = "app"
 #: ``HOW_ENV``'s value once Reddit refused a renewal: the panel says Connect again.
 HOW_RECONNECT = "reconnect"
-#: ``HOW_ENV``'s value once :func:`retire_form` took the old form's password away: a note, never a connection.
+#: ``HOW_ENV``'s value once :func:`retire_form` took the old form's password away, with the day after it: a note,
+#: never a connection. It goes when Reddit comes in another way (:func:`came_in`), and after :data:`ENDED_DAYS`.
 HOW_ENDED = "password-removed"
+ENDED_DAYS = 30
+#: The lists the person's own browser reads (``reading_settings.SAVED_LISTS``).
+BROWSER_LISTS = (CHANNEL_ID, "reddit-upvoted")
 _SIGN_IN_NAMES = (TOKEN_ENV, REFRESH_ENV, EXPIRES_ENV, ACCOUNT_ENV, HOW_ENV)
 
 # Every secret this adapter can write: what the sign-in keeps (Task 15 §4).
@@ -175,7 +182,7 @@ def retire_form() -> None:
     form kept are removed by name (``secrets.retire``), wherever the keys are kept. When they were the connection, a
     note stays for the row. Never raises into a start; a store that refuses the write is tried at the next one."""
     def leave(gone: frozenset[str]) -> dict[str, str]:
-        return {HOW_ENV: HOW_ENDED} if gone == frozenset(secrets.RETIRED) else {}   # a sign-in's own note outranks it
+        return {HOW_ENV: f"{HOW_ENDED} {date.today().isoformat()}"} if gone == frozenset(secrets.RETIRED) else {}   # a sign-in's own note outranks it
 
     try:
         gone = secrets.retire(leave)
@@ -187,14 +194,33 @@ def retire_form() -> None:
 
 
 def ended_words() -> str | None:
-    """The sentence for a connection that ended with the form, until Reddit comes in another way."""
-    if (secrets.load_secrets().get(HOW_ENV) or "").strip() != HOW_ENDED:
+    """The sentence for a connection that ended with the form: until Reddit comes in another way, and for
+    :data:`ENDED_DAYS` at most, so it never stands for good."""
+    note, _, day = (secrets.load_secrets().get(HOW_ENV) or "").strip().partition(" ")
+    if note != HOW_ENDED:
         return None
-    if app_available():
-        return ENDED_CONNECT_WORDS
+    try:
+        if (date.today() - date.fromisoformat(day)).days >= ENDED_DAYS:
+            return None
+    except ValueError:
+        return None
     from api.services import reading_settings
 
-    return None if reading_settings.saved_list_allowed(CHANNEL_ID) else ENDED_WORDS
+    if any(reading_settings.saved_list_allowed(key) for key in BROWSER_LISTS):   # on already when the form went
+        return None
+    return ENDED_CONNECT_WORDS if app_available() else ENDED_WORDS
+
+
+def came_in(memory_path: Path) -> None:
+    """Reddit comes in another way now (a browser list turned on, a data file imported): the note has done its work and
+    goes for good, so turning the list off later does not bring it back. Never raises into that act."""
+    if not (secrets.load_secrets().get(HOW_ENV) or "").startswith(HOW_ENDED):
+        return
+    try:
+        secrets.remove_secret(HOW_ENV)
+        sync_state.record_credentials_changed(memory_path, CHANNEL_ID)      # an open page reads the row again
+    except Exception as exc:  # noqa: BLE001 — the class only
+        logger.warning(f"reddit: the note about the old form could not be removed ({type(exc).__name__})")
 
 
 async def revoke(*, http_fn: base.HttpFn | None = None) -> None:
@@ -420,7 +446,7 @@ def children_to_items(children: list) -> list[RawItem]:
             url=url,
             title=(str(data.get("title") or data.get("link_title") or "").strip() or None),
             folder=f"r/{subreddit}" if subreddit else "Reddit saved",
-            origin="reddit-saved",
+            origin=ORIGIN,
             # Reddit's own data export lists a save by its permalink only; kept
             # as an alias so the export and this connector are one page.
             aliases=[permalink] if permalink.startswith(("http://", "https://")) and permalink != url else [],
@@ -446,7 +472,7 @@ def communities_to_items(children: list) -> list[RawItem]:
         if not _COMMUNITY_RE.fullmatch(name) or name.lower().startswith("u_"):
             continue
         items.append(RawItem(url=f"{BASE_URL}/r/{name}/", title=f"r/{name}", folder=COMMUNITIES_FOLDER,
-                             origin="reddit-saved", defer_enrich=True))
+                             origin=ORIGIN, defer_enrich=True))
     return items
 
 

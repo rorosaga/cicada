@@ -160,8 +160,9 @@ a 422 in words, and nothing of it is kept or logged. At the first start `reddit.
 (`secrets.RETIRED`) from wherever the keys are kept (`secrets.env`, its sealed form, Windows' Credential Manager, a
 temporary copy a killed write left), by name: no value is printed, logged, compared or returned. Sealed keys that can't
 be opened yet lose them as soon as they open, and until then nothing can read them. The log says which names went. If
-they were the connection, the Reddit row says so in one sentence with the way that works (`reddit.ended_words`), until
-Reddit's list is read in the browser or Connect Reddit is used; what came in stays. **Copies made outside Cicada** (Time
+they were the connection, the Reddit row says so in one sentence with the way that works (`reddit.ended_words`). It goes for
+good when Saved or Upvoted is turned on, Reddit's data file is imported or Connect Reddit is used (`reddit.came_in`),
+and after 30 days in any case; what came in stays. **Copies made outside Cicada** (Time
 Machine, a folder copied by hand) may still hold an old `secrets.env`; Cicada's own backup never does: it keeps the
 memories' git history, and keys are in no memory (`home_areas.KEYS`). Changing the Reddit password ends every copy.
 

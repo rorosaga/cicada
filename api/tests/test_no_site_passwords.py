@@ -7,6 +7,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -170,10 +171,6 @@ def test_the_row_offers_the_way_that_works_and_the_sentence_ends_with_it(memory,
     assert area["primary"] is None and area["recommended"] == "browser" and {w["kind"] for w in area["ways"]} == {"browser", "file"}
     assert ": " in reddit.ENDED_WORDS and len(reddit.ENDED_WORDS.split(": ")[0]) <= 42, "the row shows its first clause whole"
 
-    reading_settings.update(agent_enabled_=True, acknowledge=True)
-    reading_settings.update(saved_lists_={"reddit": True})
-    assert _row(memory)["last_error"] is None and ways_in.describe("reddit", memory)["line"] != reddit.ENDED_WORDS
-
     monkeypatch.setenv(reddit.APP_CLIENT_ID_ENV, "app-client-id-placeholder")      # a build that can connect Reddit
     row, area = _row(memory), ways_in.describe("reddit", memory)
     assert row["actions"] == ["connect"] and row["last_error"] == reddit.ENDED_CONNECT_WORDS
@@ -181,6 +178,51 @@ def test_the_row_offers_the_way_that_works_and_the_sentence_ends_with_it(memory,
     secrets.set_secret(reddit.REFRESH_ENV, "made-up-refresh")
     secrets.set_secret(reddit.HOW_ENV, reddit.HOW_APP)
     assert _row(memory)["last_error"] is None and _row(memory)["connected"] is True
+
+
+@pytest.mark.parametrize("way", ["reddit", "reddit-upvoted", "file", "file again"])
+def test_the_sentence_goes_for_good_once_reddit_comes_in_another_way(memory, rig, way):
+    client = TestClient(main.app)
+    export = {"file": ("reddit-export.csv", b"id,permalink\nabc1,https://www.reddit.com/r/example/comments/abc1/a_post/\n")}
+    if way == "file again":
+        assert client.post("/sources/upload", files=export).status_code == 200      # all of it is held already
+    _kept({**FORM, **OTHER})
+    reddit.retire_form()
+
+    def line():
+        got = client.get("/sources/channels")
+        return next(c for c in got.json()["channels"] if c["id"] == "reddit")["lastError"], got.headers["etag"]
+
+    said, etag = line()
+    assert said == reddit.ENDED_WORDS
+    # Looking at a file, or turning on another site's list, changes nothing.
+    client.put("/reading/settings", json={"savedLists": {"x": True}, "acknowledge": True, "agentEnabled": True})
+    client.post("/sources/upload?preview=true", files=export)
+    assert line()[0] == reddit.ENDED_WORDS
+    before = (memory / "sync_state.json").stat().st_mtime_ns if (memory / "sync_state.json").exists() else 0
+    if way.startswith("file"):
+        assert client.post("/sources/upload", files=export).status_code == 200
+    else:
+        assert client.put("/reading/settings", json={"savedLists": {way: True}}).status_code == 200
+    now, moved = line()
+    assert now is None and moved != etag
+    assert (memory / "sync_state.json").stat().st_mtime_ns > before, "an open page is told"
+    client.put("/reading/settings", json={"savedLists": {"reddit": False, "reddit-upvoted": False}})
+    assert line()[0] is None, "turned off again, it does not come back"
+    assert {k: secrets.stored()[k] for k in OTHER} == OTHER
+
+
+def test_a_list_already_on_never_shows_it_and_it_ends_by_itself(memory, monkeypatch):
+    _kept(FORM)
+    reddit.retire_form()
+    note, _, day = secrets.stored()[reddit.HOW_ENV].partition(" ")
+    for age, shown in ((reddit.ENDED_DAYS - 1, True), (reddit.ENDED_DAYS, False)):
+        secrets.set_secret(reddit.HOW_ENV, f"{note} {date.fromisoformat(day) - timedelta(days=age)}")
+        assert (reddit.ended_words() is not None) is shown
+    secrets.set_secret(reddit.HOW_ENV, f"{note} {day}")
+    assert reddit.ended_words() == reddit.ENDED_WORDS
+    reading_settings.update(agent_enabled_=True, acknowledge=True, saved_lists_={"reddit-upvoted": True})
+    assert reddit.ended_words() is None and _row(memory)["last_error"] is None
 
 
 # --- nothing takes one ------------------------------------------------------------------------------------------------
