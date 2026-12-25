@@ -148,6 +148,7 @@ PLAIN: dict[str, str] = {
     "keep_awake_manual.json": "an on/off switch and a time",
     "judge-log-on": "an on/off switch",
     "training-record-on": "an on/off switch",
+    "sleep-update-off": "an on/off switch (`sleep_update.OFF_FILE`)",
     "two-names-on": "an on/off switch",
     "update-helper.pid": "a process id",
     "read-pages.json": "when `cicada read pages` last opened a page of each site: site names and times",
