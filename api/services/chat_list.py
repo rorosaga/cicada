@@ -10,8 +10,8 @@ ChatGPT, the Claude desktop app; ruling 32), a conversation from a ChatGPT or Cl
 else the export's conversation id. A note an agent saved inside a session rides with that session; a session made only
 of saved notes is no chat. Chats with people (Messages, WhatsApp, Telegram) are not in this list.
 
-**Whose it is.** `chat_marks.role`: an agent's when most of its typed turns were sent by another captured session, or
-it has only headless or peer turns; the person's otherwise, and whenever the capture carries no marks. The person's own
+**Whose it is.** `chat_marks.role`: an agent's when 30% of its typed turns or more were sent by another captured session,
+when half of all its turns are marked as an agent's (`who_typed`), or it has only headless or peer turns; the person's otherwise, and whenever the capture carries no marks. The person's own
 mark wins (`chat_shelf`), and so do their pin, rename and archive.
 
 **Where it opens.** `episode_copy.open_target` on the conversation's newest episode: a Claude Code session resumes in a
@@ -27,7 +27,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from api.services import bank_index, chat_marks, chat_shelf, episode_copy, episode_delete, window_join, private_store
-from api.services import sensitive_titles
+from api.services import sensitive_titles, who_typed
 
 EXPORT_SOURCES = {"chatgpt": "chatgpt", "claude": "claude"}
 TRANSCRIPT_KINDS = frozenset({"transcript"})
@@ -101,6 +101,7 @@ def _build(entries) -> dict:
         for k, v in (fm.get("prompt_sources") or {}).items() if isinstance(fm.get("prompt_sources"), dict) else ():
             chat["sources"][k] = chat["sources"].get(k, 0) + int(v or 0)
         chat["marks"] += [m for m in fm.get("prompt_marks") or [] if isinstance(m, str)]
+        chat["by_record"] = chat.get("by_record", 0) + len(who_typed.stored(fm))
     for key, chat in chats.items():
         chat["episodes"].sort(key=lambda row: (row[0], row[1]))
         for e in notes_only.get(key, ()):
@@ -177,9 +178,14 @@ def _preview(path: Path, fm: dict) -> str | None:
     return line or None
 
 
-def _row(chat: dict, sent: dict, shelf: dict) -> dict:
+def role_by_record(chat: dict, sent: dict) -> str | None:
+    """Whose a chat is by its captures alone (`chat_marks.role`), before the person's own mark."""
     others = {m for m in chat["marks"] if sent.get(m, set()) - {chat["id"]}}
-    by_marks = chat_marks.role(chat["sources"], chat["marks"], others)
+    return chat_marks.role(chat["sources"], chat["marks"], others, chat.get("by_record", 0))
+
+
+def _row(chat: dict, sent: dict, shelf: dict) -> dict:
+    by_marks = role_by_record(chat, sent)
     own = shelf.get(chat["id"]) or {}
     people = chat.get("kind") == "people"
     role = "person" if people else (own.get("role") or by_marks or "person")

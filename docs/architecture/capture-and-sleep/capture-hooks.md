@@ -441,6 +441,20 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   session that had it first. A turn with other words in it stays the person's, and so does a text that an earlier turn,
   not an agent's, already held: their words, passed on. The pass looks only at sessions Sleep has not read and that carry
   the key; no transcript is read again, for anyone.
+- **What an agent types through a script (2026-12-25, `who_typed._typed_by_scripts`).** An agent that steers others often
+  types through a script or a loop, which adds words of its own, so no hash of the whole turn fits: 185 of one day's 189
+  orders were read as the person's. The same pass now marks three shapes of typing, each counted from what a sender's
+  record already proves and never from a list of openings. **Headed:** all of the turn past its first few words is a sent
+  text, and those same first words stand before sent texts in 3 turns of 2 sessions or more. **Burst:** one text (its first
+  100 characters) reached 3 sessions within 5 seconds, which hands don't do, and one of them holds a turn an agent provably
+  typed. **Opening:** 5 proven turns of 3 sessions open alike and are half of all the turns that open so (a fifth, when the
+  shared opening is 50 characters or more); it marks nothing typed before the first of them. Only the last 60 days teach,
+  and a stored mark that nothing proves again teaches nothing, so one wrong mark never leads to the next. Words around a
+  paste, a turn with no time and a chat the person said is theirs stay the person's; a message in a form seen only once or
+  twice does too. Measured read-only on a private copy: 737 more turns, none of them the person's when read one by one.
+  `find` and `mark` take `already_read` for a repair the person asks for; Sleep never passes it.
+  The chats list and the reminder rule ask the same record (`chat_list.role_by_record`): a chat is an agent's when half of
+  all its turns are marked so, beside the older test on hashes (`chat_marks.role`).
   The Reader is told which turns those are and who sent them: `GET /episodes/{id}/text` turns carry `typedByAgent` and
   `sender`, the harness of the one session that had sent that whole text by then (`who_typed.sent_from`: worked out on
   read, never stored; null when no session's record matches or two harnesses' do).
