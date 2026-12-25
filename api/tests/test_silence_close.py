@@ -137,6 +137,15 @@ def _fade(memory, eid="alpha-project", **change) -> None:
     bank_index.invalidate(memory)
 
 
+def test_a_value_kept_only_as_history_does_not_borrow_the_winners_words(memory):
+    _conflict(memory, a_ep=EP_B, b_ep=EP_A)   # "Spring", on the page, was said last; "Autumn" is only in the question
+    d, _ = _decide(memory)
+    assert d.request["option_key"] == "a" and ti._settle(memory, d)
+    got = _claims(memory)
+    assert is_current(got["Spring"]) and not is_current(got["Autumn"])
+    assert got["Autumn"].evidence == [], "the settle's words are where Spring was said"
+
+
 @pytest.mark.parametrize("both", [False, True])
 def test_undo_holds_after_a_night_of_fading_and_keeps_the_fading(memory, both):
     _conflict(memory, both=both)

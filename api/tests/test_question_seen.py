@@ -1,6 +1,7 @@
 """G98 (2026-12-25): a question opened in the app, or carried into a conversation, leaves its id and the day."""
 from __future__ import annotations
 
+import os
 import stat
 
 import pytest
@@ -25,7 +26,9 @@ def test_a_day_is_noted_once_opened_and_carried_apart_and_goes_with_its_bank(cou
     qs.note(counted, ["../x", None, "a name"], qs.OPENED, today="2026-12-02")
     assert qs.days(counted, "inbox-001") == {"opened": ["2026-12-02"], "carried": ["2026-12-01"]}
     path = fading_offers.file_in(qs.AREA, counted)
-    assert set(qs._read(path)) == {"inbox-001", "inbox-002"} and stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert set(qs._read(path)) == {"inbox-001", "inbox-002"}
+    if os.name != "nt":   # Windows keeps no such mode bits
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert fading_offers.days(counted, "inbox-001") == [], "never an offer: a fading page is not parked by it"
     qs.forget_bank("bank-x")
     assert not path.exists() and qs.days(counted, "inbox-001") == {"opened": [], "carried": []}
