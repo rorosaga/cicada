@@ -166,13 +166,16 @@ code, not in the agent's memory:
   (`BH_REQUIRE_EXISTING_DAEMON`): a new connection makes Chrome ask and come to the front, which is the person's to start.
 - **What real pages taught (2026-12-25, four posts on X, 3 to 9 s a page).** Only a button whose shown words ask for more
   makes a page `cut_off`: X labels every post's menu "More" for screen readers. A LinkedIn link to the feed that marks one post
-  opens as that post (`reading_hosts.page_to_open`) and is recorded under the link that was saved. The answer says how to get
+  is opened at that post's own address (`reading_hosts.page_to_open`) and recorded under the link that was saved. **That rule is
+  unproven on LinkedIn:** the one real try got LinkedIn's error page, so the post may be gone or the address may be wrong. The answer says how to get
   `cicada_record_read` when the agent's tool list does not hold it yet.
 - **What it answers**, per page: `read`; `cut_off` (the page asks for a click to show the rest, or the text passes 24,000
-  characters; a text only clamped by its style is whole); `empty`; or stopped: `needs_login` (a password box, a code, a
+  characters; a text only clamped by its style is whole); or stopped: `needs_login` (a password box, a code, a
   sign-in address or dialog, also one that comes up on scrolling), `blocked` (a captcha, 403, 429, 451, 999),
-  `not_found`, `failed`. A stop gives no text and is recorded at once through `cicada_record_read`'s body; so is a page that
-  is not there. A page that leads to another site is not handed over. All of a page's words, its title included, come between
+  `not_found`, or `failed`: the site's own error, a "not available" notice, or a page with nothing but the site's frame, on
+  any site and answered 200 or not (`page_text.nothing_shown`). A post's own date on the page means the words are somebody's, or
+  that only the replies did not load. A stop or a failure gives no text and is recorded at once through `cicada_record_read`'s
+  body, so that page rests a week; only the browser's own trouble (it stopped answering) leaves the page for another run. A page that leads to another site is not handed over. All of a page's words, its title included, come between
   two lines carrying a number drawn for that answer, said to be data and never instructions.
 - **Nothing is lost.** A read page stays in the queue until the agent records it. A detached guard sits between the command
   and the harness: when the command is killed, however, the guard stops the script and closes the tab it opened, by its id.
