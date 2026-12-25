@@ -81,7 +81,7 @@ def read_state(url: str, fm_read, ask_row, *, enabled: bool, wall: str | None = 
             state.update(by="agent", tier="agent" if row_state == "read" else None)
     elif stamp is not None:
         state.update(status="ok", by="agent", tier=str(stamp.get("tier") or "agent"), at=stamp.get("at"),
-                     via=stamp.get("via"), harness=stamp.get("harness"))
+                     via=stamp.get("via"), harness=stamp.get("harness"), note=stamp.get("note"))
     if wall and (verdict.ok or verdict.cls == "off"):
         site = verdict.site
         allowed = bool(enabled and site in set(allowed_sites or ()))
