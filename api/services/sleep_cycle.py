@@ -3395,6 +3395,7 @@ async def _drain(
         ds.filed_ids = {i for i in ids if i not in waiting_map and i not in parked_now}
         ds.settled |= ds.filed_ids
         ds.filed = max(ds.filed, len(ds.filed_ids))
+        ds.updates = continue_from.get("updates")   # how often this run made room, whatever it stopped for last
         if went_on:
             sleep_update.restore(ds, went_on)
     else:

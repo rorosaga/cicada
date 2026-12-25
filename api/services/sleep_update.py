@@ -1,4 +1,4 @@
-"""A long Sleep makes room for an update (G296; not yet the owner's ruling: a draft until he says so).
+"""A long Sleep makes room for an update (G294; not yet the owner's ruling: a draft until he says so).
 
 An updater used to wait for the whole run, hours on a long night. Now it asks (:func:`ask`), the run stops where
 everything it did is committed (before its next batch, or between two slices of the finishing pass), and it goes on by
@@ -40,6 +40,7 @@ MAX_UPDATES = 3            # a run, so a day of many merges can't stop it again 
 GAP_S = 60 * 60            # between two of them
 ASK_FRESH_S = 15 * 60      # three of the developer updater's turns: an updater that stopped asking is gone
 HOLD_S = 15 * 60           # how long a stopped run waits for the update before it goes on without it
+HOLD_MAX_S = 60 * 60       # and how long in all, however often an updater that never finishes asks again
 GO_ON_S = 60               # after a restart, before it goes on
 AGAIN_S = 5 * 60           # something else was running: look again
 MAX_TRIES = 3              # starts that never got to reading
@@ -48,9 +49,9 @@ JOB_ID = "sleep-update-continue"
 HOLD_ID = "sleep-update"   # Caffeinate's hold while the run is stopped
 
 SENTENCE = "An update is going in. Sleep goes on by itself afterwards."
-WAITING = "An update goes in after this step, then Sleep goes on."
 
 _scheduler = None
+_held_at = 0.0                 # when an updater was last told to go: a start under way then gives way to it
 _asked: dict | None = None     # {"version", "at", "bank"}: this process's own, so a restart forgets it
 _PROCESS = f"{os.getpid()}-{time.time_ns()}"
 
@@ -70,7 +71,7 @@ def _now() -> float:
 def ask(settings, version: str) -> dict:
     """``{"state", "why"}``. ``go``: nothing of Sleep is running, the updater may start. ``soon``: the run stops at its
     next step, ask again. ``wait``: not for this version now (``why``), so it waits for the run's end as it always did."""
-    global _asked
+    global _asked, _held_at
     from api.services import sleep_cycle, sleep_paused
 
     version = str(version or "").strip()[:80] or "unknown"
@@ -79,6 +80,9 @@ def ask(settings, version: str) -> dict:
     if state.status != "running":
         rec = sleep_paused.get_paused(memory_path)
         if waiting(rec):
+            if _now() - float(rec.get("paused_at_ts") or 0) > HOLD_MAX_S:
+                return {"state": "wait", "why": "used"}      # it has waited long enough: it goes on when its time comes
+            _held_at = _now()
             block = dict(rec["update"])
             block["versions"] = list(dict.fromkeys([*(block.get("versions") or []), version]))
             rec = {**rec, "update": block}
@@ -321,7 +325,7 @@ async def _why_not(settings, memory_path: Path, rec: dict) -> str | None:
 
 async def _go_on(memory_path: str, run_id: str) -> None:
     from api.config import get_settings
-    from api.services import bank_registry, sleep_cycle, sleep_paused
+    from api.services import bank_registry, keep_awake, sleep_cycle, sleep_paused
 
     bank_registry.unpin()
     mp, settings = Path(memory_path), get_settings()
@@ -329,14 +333,16 @@ async def _go_on(memory_path: str, run_id: str) -> None:
     if not waiting(rec) or str(rec.get("run_id")) != run_id:
         end_wait()
         return
+    began = _now()
     why = await _why_not(settings, mp, rec)
     # That awaited: a person may have pressed something meanwhile. No await from here to the reservation.
     rec = sleep_paused.get_paused(mp)
-    if not waiting(rec) or str(rec.get("run_id")) != run_id:
-        return
+    if not waiting(rec) or str(rec.get("run_id")) != run_id or _held_at >= began:
+        return      # an updater told to go in between has set a new time
     if why is None and sleep_cycle.get_sleep_state().status == "running":
         why = "later"
     if why == "later":
+        keep_awake.release(HOLD_ID)     # what it waits for now is not the update
         _arm(mp, rec, AGAIN_S)
         return
     if why is not None:
@@ -374,5 +380,5 @@ def to_wire(record: dict) -> dict:
 
 
 def reset_for_tests() -> None:
-    global _asked
-    _asked = None
+    global _asked, _held_at
+    _asked, _held_at = None, 0.0

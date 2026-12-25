@@ -1874,7 +1874,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 63 | A Claude key is served by Anthropic's own SDK, and the next provider's SDK slots in the same way | In force |
 | 64 | What the person marked in a book is their own record: kept word for word, read for what it shares, and it lights the page | In force; amended by 71 |
 | 65 | A question rests on the model's stated stake; any skill takes 2+ conversations | In force; amended by 83 |
-| 66 | A slow answer is busy; a hung backend still updates | In force |
+| 66 | A slow answer is busy; a hung backend still updates | In force. An amendment awaits the owner: a reading run stops between two steps for an update and goes on by itself (G294) |
 | 67 | One book is one page whichever door it came in by; the Mac adds books by number or camera | In force |
 | 68 | An item the person added is a page; its words stay outside every bank | In force |
 | 69 | A rename at the source renames the thing in Cicada, for every source | In force |

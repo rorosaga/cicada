@@ -1,4 +1,4 @@
-"""A long Sleep makes room for an update and goes on by itself (`sleep_update`, G296).
+"""A long Sleep makes room for an update and goes on by itself (`sleep_update`, G294).
 
 What must hold: nothing read twice, no commit half done, what the run owed still done, once, and never a loop. The
 restart is a new ``_PROCESS`` and an empty Sleep state over the same files."""
@@ -262,6 +262,48 @@ def test_a_second_update_in_the_same_night(tmp_path, monkeypatch, sched):
     up.at_start(cfg)
     _go_on(cfg, monkeypatch, sched)
     assert waiting(cfg.memory_path) == [] and len(rig.extract_batches) == 4
+
+
+def test_how_often_it_made_room_outlives_another_pause(tmp_path, monkeypatch, sched):
+    rig = install(monkeypatch)
+    cfg = _cfg(seed_bank(tmp_path, episode_ids(12)))
+
+    async def hook(batch_no, _eps):
+        if batch_no == 1:
+            up.ask(cfg, "v2")
+        if batch_no == 2:
+            sleep_cycle.request_cancel()
+        if batch_no == 3:
+            assert up.ask(cfg, "v2") == {"state": "wait", "why": "tried"}
+
+    rig.on_extract = hook
+    _run(cfg)
+    _go_on(cfg, monkeypatch, sched)
+    rec = sleep_paused.get_paused(cfg.memory_path)
+    assert rec["reason"] == "user" and rec["updates"]["count"] == 1 and "update" not in rec
+    _run(cfg, "sleep_hand", continue_from=rec)
+    assert waiting(cfg.memory_path) == []
+
+
+def test_an_updater_that_never_finishes_holds_a_run_an_hour_at_most(tmp_path, monkeypatch, sched):
+    _rig, cfg = _stopped(tmp_path, monkeypatch)
+    at = sched.jobs[up.JOB_ID].at
+    monkeypatch.setattr(up, "_now", lambda: time.time() + up.HOLD_MAX_S + 60)
+    assert up.ask(cfg, "v9") == {"state": "wait", "why": "used"} and sched.jobs[up.JOB_ID].at == at
+
+
+def test_an_updater_told_to_go_is_never_met_by_a_run_that_was_starting(tmp_path, monkeypatch, sched):
+    rig, cfg = _stopped(tmp_path, monkeypatch)
+    real = up._why_not
+
+    async def slow(*args):
+        got = await real(*args)
+        assert up.ask(cfg, "v3") == {"state": "go", "why": None}
+        return got
+
+    monkeypatch.setattr(up, "_why_not", slow)
+    _go_on(cfg, monkeypatch, sched)
+    assert len(rig.extract_batches) == 1 and sched.jobs[up.JOB_ID].at > time.time() + up.HOLD_S - 60
 
 
 def _stopped(tmp_path, monkeypatch, *, user=True, change=None):

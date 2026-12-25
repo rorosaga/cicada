@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from api.services import sleep_cycle, sleep_drain, sleep_queue
+from api.services import sleep_cycle, sleep_drain, sleep_queue, sleep_update
 from api.services.sleep_cycle import progress_pct
 
 
@@ -29,7 +29,9 @@ def sleep_event(state, debt, memory_path: Path) -> tuple[tuple, dict]:
     paused_sse = ({
         "runId": paused.get("run_id"), "reason": paused.get("reason"),
         "engineKind": (paused.get("engine_kind") or "needs_fix") if paused.get("reason") == "engine" else None,
-        "autoArmed": bool((paused.get("auto_continue") or {}).get("armed")),
+        # A run stopped for an update goes on by itself too: this turning off is what makes the page read the pause again.
+        "autoArmed": (sleep_update.waiting(paused) if paused.get("reason") == "update"
+                      else bool((paused.get("auto_continue") or {}).get("armed"))),
         "autoLeft": (paused.get("auto_continue") or {}).get("left"),
     } if paused else None)
     # Devin PR #27 round 1, finding 4: every discrete debt field the payload carries is in the key exactly; the one

@@ -1733,7 +1733,7 @@ def test_a_failed_enclave_build_keeps_the_helper_it_had(rig):
     assert not list((rig.home / "bin").glob(".cicada-enclave.new.*"))
 
 
-# --- a running Sleep makes room (G296) ------------------------------------------------------------------------------
+# --- a running Sleep makes room (G294) ------------------------------------------------------------------------------
 
 
 READING = {"status": "running", "drain": {"active": True, "finished": False}}
