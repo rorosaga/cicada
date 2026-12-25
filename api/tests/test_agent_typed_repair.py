@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import agent_typed_repair as repair  # noqa: E402
 
 from api.services import bank_index, forget_reach, markdown_parser, who_typed  # noqa: E402
+from api.tests._modes import has_mode  # noqa: E402
 from api.tests.test_inbox_tend import _commit, _git, memory  # noqa: E402,F401
 from api.tests.test_who_typed import salt  # noqa: E402,F401 (autouse)
 from api.tests.test_who_typed_scripts import _chat, _team  # noqa: E402
@@ -47,7 +48,7 @@ def _bytes(bank):
 def test_the_plan_and_an_apply_without_write_change_nothing(bank, tmp_path, capsys):
     before, plan = _bytes(bank), tmp_path / "plan.jsonl"
     assert _run(bank, capsys, "--plan", plan)["turns"] == 6
-    assert "slot" not in plan.read_text() and plan.stat().st_mode & 0o077 == 0
+    assert "slot" not in plan.read_text() and has_mode(plan, 0o600)
     said = _run(bank, capsys, "--apply", plan)
     assert (said["marked"], said["files"], said["written"]) == (6, 6, False)
     assert _bytes(bank) == before and _git(bank, "status", "--porcelain", "episodes") == ""
@@ -59,7 +60,7 @@ def test_the_repair_marks_the_plan_once_and_the_undo_leaves_no_difference(bank, 
     done = _run(bank, capsys, "--apply", plan, "--write")
     backup = Path(done["backup"])
     assert done["written"] and backup.parent == tmp_path / "home" / "repairs" / bank.name
-    assert not [p for p in (backup, backup.parent, *backup.iterdir()) if p.stat().st_mode & 0o077]
+    assert all(has_mode(p, 0o700) for p in (backup, backup.parent)) and all(has_mode(p, 0o600) for p in backup.iterdir())
     assert markdown_parser.parse(bank / "episodes" / OLD).frontmatter[who_typed.KEY] == [{"offset": 0}]
     assert {p.name: p.read_bytes() for p in backup.glob("*.md")} == {k: v for k, v in before.items() if "_900" not in k}
     assert _git(bank, "status", "--porcelain", "episodes") == ""
