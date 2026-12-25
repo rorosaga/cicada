@@ -209,7 +209,10 @@ struct ShareSheet: View {
         .contentShape(Rectangle())
         return Group {
             if line.staysShown {          // its words where the others' are, with no box
-                Toggle(isOn: .constant(false)) { words.hidden() }.toggleStyle(.checkbox).hidden().overlay(alignment: .trailing) { words }
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Toggle(isOn: .constant(false)) { EmptyView() }.toggleStyle(.checkbox).labelsHidden().hidden()
+                    words
+                }
             } else {
                 Toggle(isOn: Binding(get: { model.isOn(line, in: page) }, set: { model.set(line, in: page, $0) })) { words }
                     .toggleStyle(.checkbox)
