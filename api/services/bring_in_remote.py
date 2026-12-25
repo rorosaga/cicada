@@ -179,9 +179,10 @@ def plan_from_device(a: Path, device_id: str) -> dict:
     return review(a, merge_id, p)
 
 
-def plan_from_file(a: Path, file_id: str) -> dict:
+def plan_from_file(a: Path, file_id: str, sender: dict | None = None) -> dict:
     """The person's own other memory, opened from a file (`memory_file`): the same plan and the same review. There is no
-    other computer to seal, to tell or to give back: the source row says so (``file``)."""
+    other computer to seal, to tell or to give back: the source row says so (``file``). ``sender`` (``{name, page}``):
+    the pages are somebody else's (`from_someone`), and this is who the person says it is."""
     from api.services import bring_in, bring_in_apply, memory_file
 
     a = Path(a)
@@ -189,10 +190,11 @@ def plan_from_file(a: Path, file_id: str) -> dict:
     folder = bring_in._private_dir(_folder(merge_id))   # noqa: SLF001
     _set(step="plan")
     try:
-        got = memory_file.to_bring_in(file_id, folder)
+        got = memory_file.to_bring_in(file_id, folder, sender)
         bring_in._write_private(folder / SOURCE_FILE, {"device": None, "file": True, "name": got["name"],  # noqa: SLF001
-                                                       "bankId": got["bankId"]})
-        p = bring_in.plan(a, folder / "b", bank_id=got["bankId"], merge_id=merge_id, folder=folder)
+                                                       "bankId": got["bankId"], "received": got.get("received")})
+        p = bring_in.plan(a, folder / "b", bank_id=got["bankId"], merge_id=merge_id, folder=folder,
+                          received=bool(got.get("received")))
         bring_in_apply.receive_stores(merge_id, got["stores"], folder)
     except BaseException:
         osproc.rmtree(folder)
@@ -254,7 +256,7 @@ def review(a: Path, merge_id: str, p: dict | None = None) -> dict:
     inv = p.get("inventory") or {}
     return {
         "mergeId": merge_id, "name": src.get("name") or "the other computer", "device": src.get("device"),
-        "file": bool(src.get("file")),
+        "file": bool(src.get("file")), "received": _received(a, b_dir, merge_id, src, pairs),
         "conversations": {"new": e["new"], "already": e["already"] + e["continues"], "otherVersions": e["diverged"]},
         "pairs": pairs, "newPages": new_types,
         # What comes beside the pages (`bring_in_choices`), and what stays on B: the sheet says both, so the person
@@ -265,6 +267,37 @@ def review(a: Path, merge_id: str, p: dict | None = None) -> dict:
         "sleepReads": p["episodes"]["sleepReads"],
         "journal": _journal_view(bring_in_apply.journal(merge_id)),
     }
+
+
+def _received(a: Path, b: Path, merge_id: str, src: dict, pairs: list[dict]) -> dict | None:
+    """Somebody else's pages: who from, and what an earlier file of the same pages brought. Each pair gets the first
+    words of both pages, for *Compare*."""
+    r = src.get("received")
+    if not r:
+        return None
+    for p in pairs:
+        p["aSays"], p["bSays"] = _says(a, p["a"]), _says(b, p["b"])
+    earlier = next((row for row in history_rows(1000) if row["state"] == "done" and row["share"] == r["share"]
+                    and row["mergeId"] != merge_id and (row["undoUntil"] or 0) > time.time()), None)
+    return {"from": r["from"], "title": r["title"], "made": r["made"],
+            "earlier": {"mergeId": earlier["mergeId"], "at": earlier["at"]} if earlier else None}
+
+
+def _says(bank: Path, page_id: str) -> list[str]:
+    """What a page says, in a few lines: its first paragraphs, then its newest facts."""
+    from api.services import markdown_parser, section_provenance
+    from api.services.claim_reads import page_claims
+    from api.services.claims import is_current
+
+    path = bank / "entities" / f"{page_id}.md"
+    try:
+        scanned = section_provenance.scan(markdown_parser.parse(path, ledger=False).body)
+        facts = sorted((c for c in page_claims(path) or [] if is_current(c)), key=lambda c: str(c.valid_from or ""),
+                       reverse=True)
+    except Exception:  # noqa: BLE001 - a page that can't be read is only its name
+        return []
+    lines = [i.text for s in ("summary", "article", "key_facts") for i in scanned.get(s, ())][:3] + [c.text for c in facts]
+    return [" ".join(x.split())[:240] for x in lines[:6]]
 
 
 _NAME = re.compile(r"^name:\s*(.+?)\s*$", re.M)
@@ -294,7 +327,7 @@ def _journal_view(j: dict | None) -> dict | None:
 
 # --------------------------------------------------------------------------------------------------- apply, cancel
 
-def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = None) -> dict:
+def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = None, replace: str | None = None) -> dict:
     """A applies; then B is told it is done and follows A (a device token minted for it here)."""
     from api.services import bring_in_apply, device_tokens
 
@@ -304,6 +337,9 @@ def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = N
         raise RemoteRefused("no_plan", "There is no plan to bring in; plan it first.", 404)
     if src.get("file"):
         _set(step="apply")
+        if replace:
+            _replaces(merge_id, src, replace)
+            bring_in_apply.undo(a, replace)          # refused whole when the person changed a page it brought
         return {"state": _apply_fresh(a, merge_id, src, ticks).get("state"), "followed": None}
     r = _row(a, src["device"])
     _set(step="apply")
@@ -315,6 +351,13 @@ def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = N
     _set(step="follow")
     followed = _tell_done(a, merge_id, src, r)
     return {"state": j.get("state"), "followed": followed}
+
+
+def _replaces(merge_id: str, src: dict, earlier: str) -> None:
+    """A newer file takes the place only of an earlier one of the same pages."""
+    r, was = src.get("received") or {}, (_source(earlier) or {}).get("received") or {}
+    if earlier == merge_id or not r.get("share") or r.get("share") != was.get("share"):
+        raise RemoteRefused("not_the_same", "That isn't an earlier copy of these pages.")
 
 
 def _apply_fresh(a: Path, merge_id: str, src: dict, ticks: dict[str, str | None] | None) -> dict:
@@ -333,7 +376,7 @@ def _apply_fresh(a: Path, merge_id: str, src: dict, ticks: dict[str, str | None]
         seen = bring_in_apply._read(f / bring_in.PLAN_FILE) or {}   # noqa: SLF001
         ticks = {**{row["b"]: row.get("join_into") for row in seen["pages"]["rows"]}, **(ticks or {})}
         p = bring_in.plan(a, f / "b", bank_id=seen["source"]["bankId"], expected_sha=seen["source"]["head"],
-                          merge_id=merge_id, folder=f)
+                          merge_id=merge_id, folder=f, received=bool(seen.get("received")))
         offered = {(row["b"], pr["a"]) for row in p["pages"]["rows"] for pr in row.get("pairs") or ()}
         ticks = {row["b"]: (ticks.get(row["b"]) if (row["b"], ticks.get(row["b"])) in offered else None)
                  for row in p["pages"]["rows"] if row.get("b")}
@@ -483,19 +526,21 @@ def history_rows(limit: int = 20) -> list[dict]:
         view = _journal_view(j) or {}
         rows.append({"mergeId": f.name, "name": j.get("name") or "the other computer", "state": j["state"],
                      "at": j.get("finishedAt"), "undoUntil": view.get("undoUntil") if j["state"] == "done" else None,
-                     "sourceRestored": j.get("sourceRestored"), "file": bool((_source(f.name) or {}).get("file"))})
+                     "sourceRestored": j.get("sourceRestored"), "file": bool((_source(f.name) or {}).get("file")),
+                     "share": ((_source(f.name) or {}).get("received") or {}).get("share"),
+                     "received": bool((_source(f.name) or {}).get("received"))})
     rows.sort(key=lambda x: x.get("at") or 0, reverse=True)
     return rows[:limit]
 
 
 def start(kind: str, a: Path, *, device: str | None = None, merge_id: str | None = None, ticks=None,
-          file_id: str | None = None) -> dict:
+          file_id: str | None = None, sender: dict | None = None, replace: str | None = None) -> dict:
     if kind == "plan" and file_id:
-        _start(kind, None, lambda: plan_from_file(a, file_id))
+        _start(kind, None, lambda: plan_from_file(a, file_id, sender))
     elif kind == "plan":
         _start(kind, None, lambda: plan_from_device(a, device or ""))
     elif kind == "apply":
-        _start(kind, merge_id, lambda: apply_remote(a, merge_id or "", ticks))
+        _start(kind, merge_id, lambda: apply_remote(a, merge_id or "", ticks, replace))
     elif kind == "undo":
         _start(kind, merge_id, lambda: undo_remote(a, merge_id or ""))
     else:

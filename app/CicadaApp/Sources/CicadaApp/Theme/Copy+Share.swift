@@ -82,6 +82,30 @@ extension Copy {
         static func tell(_ name: String) -> String { "Tell \(name) the password another way. It isn't kept here." }
         static let showInFinder = "Show in Finder"
 
+        // Opening one somebody sent.
+        static let from = "From"
+        static let pickWho = "Pick who it is"
+        static func someoneNew(_ name: String) -> String { name.isEmpty ? "Someone new" : "Someone new: \(name)" }
+        static func saysFrom(_ name: String) -> String { name.isEmpty ? "The file doesn't say who it's from." : "The file says it's from \(name)." }
+        static let read = "Read"
+        static func holds(_ pages: [MemoryFileOpened.Page]) -> String {
+            let lines = pages.flatMap(\.lines), facts = lines.filter { $0.kind == "fact" }.count, texts = lines.count - facts
+            return [count(pages.count, "page", "pages"), texts > 0 ? count(texts, "paragraph", "paragraphs") : nil,
+                    facts > 0 ? count(facts, "fact", "facts") : nil].compactMap { $0 }.joined(separator: ", ")
+        }
+        static func staysTheirs(_ name: String) -> String {
+            "It stays marked as \(name.isEmpty ? "their" : "\(name)'s") words. Yours don't change."
+        }
+        static let sameHint = "Tick two pages to make them one. The rest stay apart."
+        static let compare = "Compare"
+        static let hide = "Hide"
+        static let yours = "Yours"
+        static func whose(_ name: String) -> String { name.isEmpty ? "Theirs" : "\(name)'s" }
+        static func replaces(_ name: String, _ day: String?) -> String {
+            "Take out what \(name) sent before\(day.map { ", on \($0)" } ?? "")"
+        }
+        static func row(_ name: String) -> String { "Brought in \u{201C}\(name)\u{201D}" }
+
         /// On a later delete.
         static func gave(_ name: String, _ day: String) -> String {
             "You gave something from it to \(name) on \(day). \(name)'s copy stays."

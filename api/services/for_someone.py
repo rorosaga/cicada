@@ -36,12 +36,9 @@ from pathlib import Path
 from loguru import logger
 
 from api.services import private_store, sealed_export, sealed_memory
-from api.services.memory_file import CONTENTS, SUFFIX, FileRefused
+from api.services.memory_file import CONTENTS, FOR_SOMEONE, OPEN_PART, SUFFIX, FileRefused
 
-FOR_SOMEONE = "someone"
 PAGES = "pages.json"
-#: The part's name when the file has no password: the same zip `sealed_memory` would have sealed.
-OPEN_PART = "memory.zip"
 GO, OTHERS, UNSOURCED, NEVER = "go", "others", "unsourced", "never"
 TEXT, FACT = "text", "fact"
 MOST_PAGES = 60

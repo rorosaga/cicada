@@ -249,11 +249,3 @@ def test_a_later_delete_says_who_has_a_copy(mac):
     assert ask("ep_2026-05-02_001") == []                        # nothing it stood behind was given
     note = private_store.read_text(private_store.paths(private_store.home("given"), "*.json")[0])
     assert MINE not in note and "Alpha" not in note              # ids, never words
-
-
-def test_a_file_for_someone_waits_for_the_cicada_that_can_open_it(mac):
-    http = mac[1]
-    for password in (None, PASSWORD):
-        raw = _export(http, _look(http, pages=[PART]), password=password).content
-        got = http.post("/memory-files", content=raw)
-        assert got.status_code == 409 and got.json()["code"] == "newer"

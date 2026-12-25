@@ -53,7 +53,9 @@ from loguru import logger
 from api.services import private_store, sealed_export, sealed_memory
 
 SUFFIX = ".cicada"
-FOR_OWN_MAC = "own_mac"
+FOR_OWN_MAC, FOR_SOMEONE = "own_mac", "someone"
+#: What a file for someone else holds when it has no password: the zip that would have been sealed.
+OPEN_PART = "memory.zip"
 CONTENTS, BUNDLE, OUTSIDE = "contents.json", "history.bundle", "outside.json"
 _PARTS = (CONTENTS, BUNDLE, OUTSIDE)
 INCOMING = "incoming"
@@ -328,8 +330,14 @@ def _kind(path: Path) -> dict:
         number = header.get("cicada_memory") if isinstance(header, dict) else None
         if not isinstance(number, int) or isinstance(number, bool):
             raise ValueError("header")
-        if number > sealed_memory.FORMAT or header.get("for") != FOR_OWN_MAC:
+        if number > sealed_memory.FORMAT or header.get("for") not in (FOR_OWN_MAC, FOR_SOMEONE):
             raise FileRefused(NEWER, "newer", 409)
+        if header["for"] == FOR_SOMEONE:
+            sealed = sealed_memory.KEY in names and sealed_memory.MEMORY in names
+            if not sealed and OPEN_PART not in names:
+                raise FileRefused(DAMAGED, "damaged", 422)
+            return {"kind": "pages", "sealed": sealed, "made": _day(header.get("made")),
+                    "cicada": str(header.get("cicada") or "")[:40]}
         if sealed_memory.KEY not in names or sealed_memory.MEMORY not in names:
             raise FileRefused(DAMAGED, "damaged", 422)
         return {"kind": "memory", "sealed": True, "made": _day(header.get("made")),
@@ -586,6 +594,8 @@ def _clean_list(kset, *, deep: bool = True) -> dict | None:
 def open_(file_id: str, password: str | None, active: Path) -> dict:
     """The file opened and checked, and what can be done with it here (:func:`_choice`). Nothing of the open memory is
     touched. A wrong password leaves the file waiting; a damaged one goes."""
+    from api.services import from_someone
+
     folder = _folder(file_id)
     with _LOCK:
         if (folder / _OPENED).is_file():
@@ -595,8 +605,18 @@ def open_(file_id: str, password: str | None, active: Path) -> dict:
         try:
             if kind["sealed"]:
                 _unseal(folder / _FILE, inner, password or "")
+            elif kind["kind"] == "pages":
+                with zipfile.ZipFile(folder / _FILE) as zf, inner.open("xb") as fh:
+                    _copy(zf, zf.getinfo(OPEN_PART), fh, from_someone.MOST_INNER * 2)
             else:
                 (folder / _FILE).rename(inner)
+            if kind["kind"] == "pages":
+                opened = {**from_someone.read(inner), "received": True}
+                inner.unlink()
+                private_store.unlink(folder / _FILE, missing_ok=True)
+                private_store.write_text(folder / _OPENED, json.dumps(opened))
+                logger.info(f"memory file: opened, {len(opened['pages'])} pages from someone else")
+                return _answer(file_id, opened, active)
             contents, outside = (_from_ours if kind["kind"] == "memory" else _from_export)(inner, folder)
         except FileRefused as exc:
             if exc.code != "wrong_password":
@@ -627,9 +647,51 @@ def _name(raw) -> str:
 
 
 def _answer(file_id: str, opened: dict, active: Path) -> dict:
+    if opened.get("received"):
+        return _received(file_id, opened, Path(active))
     can, why = _choice(opened, Path(active))
     return {"id": file_id, **{k: opened[k] for k in ("name", "made", "pages", "conversations", "numbers",
                                                      "recentlyDeleted", "unknown")}, "can": can, "why": why}
+
+
+def _received(file_id: str, opened: dict, active: Path) -> dict:
+    """Somebody else's pages: who the file says it is from, the people here it could be, and every line to read."""
+    from api.services import bank_index, bring_in, demo_guard
+
+    if demo_guard.is_demo(active):
+        raise FileRefused("The demo memory takes nothing in. Open your own first.", "demo")
+    wanted = bring_in._fold(opened["from"])   # noqa: SLF001 - the bring-in's own way to compare two names
+    people = [{"id": f.stem, "name": str(f.frontmatter.get("name") or f.stem)}
+              for f in bank_index.files(active, "entities")
+              if (f.frontmatter or {}).get("type") == "person" and not f.frontmatter.get("owner")]
+    people.sort(key=lambda p: p["name"].casefold())
+    return {"id": file_id, "can": "receive", "name": opened["title"], "from": opened["from"], "made": opened["made"],
+            "people": people, "likely": [p["id"] for p in people if wanted and bring_in._fold(p["name"]) == wanted],   # noqa: SLF001
+            "unknown": opened["unknown"], "why": None, "pages": len(opened["pages"]), "conversations": 0, "numbers": 0,
+            "recentlyDeleted": 0,
+            "sent": [{"name": p["name"], "type": p["type"], "lines": [
+                {k: line[k] for k in ("kind", "text", "date", "quote")} for line in p["lines"]]} for p in opened["pages"]]}
+
+
+def sender(active: Path, raw) -> dict:
+    """Who the person says it is from: a person's page here, never their own, or a name."""
+    from api.services import bank_index, everyday_names, from_someone
+
+    raw = raw if isinstance(raw, dict) else {}
+    page, name = raw.get("page"), raw.get("name")
+    if page is not None:
+        held = bank_index.file(Path(active), "entities", f"{page}.md") if re.fullmatch(r"[A-Za-z0-9][\w.-]{0,199}", str(page)) else None
+        fm = (held.frontmatter or {}) if held is not None else {}
+        if fm.get("type") != "person" or fm.get("owner") or page == everyday_names.owner_id(Path(active)):
+            raise FileRefused("Pick the person who sent these pages.", "who", 400)
+        name = str(fm.get("name") or page)
+    try:
+        name = from_someone._name(name)   # noqa: SLF001
+    except from_someone.NotReadable:
+        name = ""
+    if not name:
+        raise FileRefused("Say who sent these pages.", "who", 400)
+    return {"name": name, "page": page}
 
 
 def _choice(opened: dict, active: Path) -> tuple[str, str | None]:
@@ -649,8 +711,8 @@ def _choice(opened: dict, active: Path) -> tuple[str, str | None]:
 def _opened(file_id: str) -> tuple[Path, dict, dict]:
     folder = _folder(file_id)
     try:
-        return (folder, json.loads(private_store.read_text(folder / _OPENED)),
-                json.loads(private_store.read_text(folder / OUTSIDE)))
+        opened = json.loads(private_store.read_text(folder / _OPENED))
+        return folder, opened, {} if opened.get("received") else json.loads(private_store.read_text(folder / OUTSIDE))
     except (OSError, ValueError):
         raise FileRefused(GONE, "gone", 404) from None
 
@@ -664,6 +726,8 @@ def as_memory(root: Path, file_id: str) -> str:
     root = Path(root)
     with _LOCK:
         folder, opened, outside = _opened(file_id)
+        if opened.get("received"):
+            raise FileRefused("Say who sent these pages.", "who")
         registry = bank_registry._ensure_registry(root)   # noqa: SLF001
         banks = registry.setdefault("banks", {})
         base = opened["name"] if opened["name"] != bank_registry.DEFAULT_BANK else "memory"
@@ -696,13 +760,22 @@ def as_memory(root: Path, file_id: str) -> str:
 
 
 @private_store.raw("moves an opened memory into a bring-in's folder")
-def to_bring_in(file_id: str, folder: Path) -> dict:
+def to_bring_in(file_id: str, folder: Path, sender: dict | None = None) -> dict:
     """The opened file handed to the bring-in: its memory at ``folder/b``, where the plan reads and the end removes it.
-    Returns ``{name, bankId, stores}``, the stores in the words `bring_in_source.stores` uses."""
-    from api.services import phone_numbers
+    Returns ``{name, bankId, stores}``, the stores in the words `bring_in_source.stores` uses. Somebody else's pages
+    are made a memory first, all of it said by ``sender``, and never come in as the person's own."""
+    from api.services import from_someone, phone_numbers
 
     with _LOCK:
         source, opened, outside = _opened(file_id)
+        if bool(opened.get("received")) != (sender is not None):
+            raise FileRefused("Say who sent these pages." if sender is None else NOT_OURS, "who")
+        if sender is not None:
+            bank_id = from_someone.as_memory(opened, folder / _MEMORY, name=sender["name"], page=sender.get("page"))
+            drop(file_id)
+            who = {"from": sender["name"], "title": opened["title"], "made": opened["made"], "share": opened["share"]}
+            return {"name": f"{opened['title']}, from {sender['name']}", "bankId": bank_id, "received": who,
+                    "stores": {"tombstones": None, "vault": {}, "recentlyDeleted": []}}
         shutil.move(str(source / _MEMORY), str(folder / _MEMORY))
         drop(file_id)
     held = ((outside.get("numbers") or {}).get("numbers")) or {}

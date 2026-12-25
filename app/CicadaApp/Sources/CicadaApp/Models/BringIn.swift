@@ -12,6 +12,9 @@ struct BringInReview: Decodable, Equatable {
         var type: String?
         var bName: String
         var aName: String
+        /// What both pages say, in a few lines, when they are somebody else's (G279): for *Compare*.
+        var aSays: [String]?
+        var bSays: [String]?
         var id: String { "\(b)|\(a)" }
     }
     var mergeId: String
@@ -24,6 +27,15 @@ struct BringInReview: Decodable, Equatable {
     /// What stays on the other computer (its connections' records, what its Sleep settled), by kind.
     var notCarried: [String: Int] = [:]
     var deletes = Deletes()
+    /// Set when these are pages somebody else sent.
+    var received: Received?
+
+    struct Received: Decodable, Equatable {
+        struct Earlier: Decodable, Equatable { var mergeId: String; var at: Double? }
+        var from: String
+        /// An earlier file of the same pages, still here.
+        var earlier: Earlier?
+    }
 }
 
 /// `GET /sync/bring-in/offer` — whether a paired computer holds a memory of its own, and how many conversations.
@@ -67,6 +79,8 @@ struct BringInHistoryRow: Decodable, Equatable, Identifiable {
     /// It came from a file (G279): no other computer to name or to give anything back.
     var file: Bool?
     var isFile: Bool { file == true }
+    /// Pages somebody else sent.
+    var received: Bool?
     var id: String { mergeId }
 
     func canUndo(now: Date = Date()) -> Bool {

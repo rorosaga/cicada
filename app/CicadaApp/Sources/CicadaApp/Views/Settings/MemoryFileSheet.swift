@@ -149,9 +149,13 @@ struct MemoryFileSheet: View {
     @State var model: MemoryFileModel
     /// Opens it as a memory of its own. Throws the sentence that says why not.
     let onUse: (MemoryFileOpened) async throws -> Void
-    let onBringIn: (MemoryFileOpened) -> Void
+    let onBringIn: (MemoryFileOpened, PagesSender?) -> Void
     let onClose: () -> Void
     @State private var using = false
+    /// Who somebody's pages are from. Nothing is picked until the person does, whatever the file says.
+    @State var who: PagesSender?
+    @State private var newName: String?
+    @State var isReading = false
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -188,6 +192,8 @@ struct MemoryFileSheet: View {
             if let problem {
                 Text(problem).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.danger)
             }
+        case .opened(let file) where file.can == .receive:
+            if isReading { sent(file) } else { receiving(file) }
         case .opened(let file):
             VStack(spacing: 0) {
                 fact(Copy.MemoryFile.pages, file.pages)
@@ -212,18 +218,26 @@ struct MemoryFileSheet: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        if case .failed = model.phase {
+        if isReading {
+            Button(Copy.Share.done) { isReading = false }.keyboardShortcut(.defaultAction)
+        } else if case .failed = model.phase {
             Button(Copy.MemoryFile.close, action: close).keyboardShortcut(.defaultAction)
         } else {
             Button(Copy.MemoryFile.cancel, role: .cancel, action: close).keyboardShortcut(.cancelAction).disabled(using)
         }
         switch model.phase {
+        case .opened(let file) where file.can == .receive:
+            if !isReading {
+                Button(Copy.Share.next) { model.handOn(); onBringIn(file, sender) }
+                    .keyboardShortcut(.defaultAction).disabled(sender == nil)
+                    .accessibilityIdentifier("memoryFile.receive")
+            }
         case .locked:
             Button(Copy.MemoryFile.open) { Task { await model.unlock() } }
                 .keyboardShortcut(.defaultAction).disabled(model.password.isEmpty)
         case .opened(let file):
             if file.can == .bringIn {
-                Button(Copy.MemoryFile.bringIn) { model.handOn(); onBringIn(file) }
+                Button(Copy.MemoryFile.bringIn) { model.handOn(); onBringIn(file, nil) }
                     .keyboardShortcut(.defaultAction)
                     .accessibilityIdentifier("memoryFile.bringIn")
             } else {
@@ -236,8 +250,91 @@ struct MemoryFileSheet: View {
         }
     }
 
+    // MARK: Somebody else's pages
+
+    /// What the person answered, a name typed for someone new included.
+    private var sender: PagesSender? {
+        guard case .name = who else { return who }
+        let name = (newName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? nil : .name(name)
+    }
+
+    @ViewBuilder private func receiving(_ file: MemoryFileOpened) -> some View {
+        let people = file.people ?? [], likely = people.filter { file.likely?.contains($0.id) == true }
+        VStack(spacing: 0) {
+            HStack(spacing: CicadaTheme.spacingMD) {
+                Text(Copy.Share.from).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary)
+                Spacer(minLength: CicadaTheme.spacingMD)
+                Picker(Copy.Share.from, selection: $who) {
+                    Text(Copy.Share.pickWho).tag(PagesSender?.none)
+                    ForEach(likely) { Text($0.name).tag(PagesSender?.some(.page($0.id))) }
+                    Text(Copy.Share.someoneNew(file.from ?? "")).tag(PagesSender?.some(.name("")))
+                    Divider()
+                    ForEach(people.filter { !likely.contains($0) }) { Text($0.name).tag(PagesSender?.some(.page($0.id))) }
+                }
+                .labelsHidden().fixedSize()
+            }
+            .padding(.vertical, CicadaTheme.spacingSM)
+            .padding(.horizontal, CicadaTheme.spacingMD)
+            if case .name = who {
+                SettingsDivider()
+                TextField(Copy.Share.namePrompt, text: Binding(get: { newName ?? "" }, set: { newName = $0 }))
+                    .textFieldStyle(.roundedBorder)
+                    .padding(.vertical, CicadaTheme.spacingSM)
+                    .padding(.horizontal, CicadaTheme.spacingMD)
+                    .onAppear { if newName == nil { newName = file.from ?? "" } }
+            }
+            SettingsDivider()
+            HStack(spacing: CicadaTheme.spacingMD) {
+                Text(Copy.Share.holds(file.sent ?? [])).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary).monospacedDigit()
+                Spacer(minLength: CicadaTheme.spacingMD)
+                Button(Copy.Share.read) { isReading = true }
+            }
+            .padding(.vertical, CicadaTheme.spacingSM)
+            .padding(.horizontal, CicadaTheme.spacingMD)
+        }
+        .settingsCardSurface()
+        line([Self.day(file.made).map { "\($0)." }, Copy.Share.saysFrom(file.from ?? "")].compactMap { $0 }.joined(separator: " "))
+        line(Copy.Share.staysTheirs(name(file)))
+        if !file.unknown.isEmpty { line(Copy.MemoryFile.unknown(file.unknown)) }
+    }
+
+    private func name(_ file: MemoryFileOpened) -> String {
+        switch sender {
+        case .page(let id): file.people?.first { $0.id == id }?.name ?? ""
+        case .name(let name): name
+        case nil: ""
+        }
+    }
+
+    /// Every line of the file, as words: nothing in it is a link or a picture.
+    private func sent(_ file: MemoryFileOpened) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: CicadaTheme.spacingSM) {
+                ForEach(Array((file.sent ?? []).enumerated()), id: \.offset) { _, page in
+                    SectionLabel(page.name)
+                    ForEach(Array(page.lines.enumerated()), id: \.offset) { _, row in
+                        VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+                            Text(verbatim: row.text).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary)
+                            let under = [DayWords.day(iso: row.date, .long), row.quote.map { "\u{201C}\($0)\u{201D}" }].compactMap { $0 }
+                            if !under.isEmpty {
+                                Text(verbatim: under.joined(separator: " · ")).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(CicadaTheme.spacingMD)
+        }
+        .frame(height: CicadaTheme.scaled(340))
+        .settingsCardSurface()
+    }
+
     static func says(_ file: MemoryFileOpened) -> String {
         switch file.can {
+        case .receive: ""
         case .open: Copy.MemoryFile.willOpen
         case .bringIn: Copy.MemoryFile.willBringIn
         case .beside: [file.why, Copy.MemoryFile.willOpenBeside].compactMap { $0 }.joined(separator: " ")
@@ -298,16 +395,16 @@ struct MemoryFileHost: ViewModifier {
     let store: Store
     @State private var center = MemoryFileCenter.shared
     @State private var bringingIn: BringingIn?
-    @State private var next: MemoryFileOpened?
+    @State private var next: (file: MemoryFileOpened, from: PagesSender?)?
 
     func body(content: Content) -> some View {
         content
             .sheet(item: $center.request, onDismiss: {
-                bringingIn = next.map { BringingIn(id: $0.id, model: BringInModel(file: $0.id, name: $0.name)) }
+                bringingIn = next.map { BringingIn(id: $0.file.id, model: BringInModel(file: $0.file.id, name: $0.file.name, sender: $0.from)) }
                 next = nil
             }) { request in
-                MemoryFileSheet(model: request.model, onUse: use, onBringIn: { file in
-                    next = file
+                MemoryFileSheet(model: request.model, onUse: use, onBringIn: { file, from in
+                    next = (file, from)
                     center.request = nil
                 }, onClose: { center.request = nil })
                 .id(request.id)
