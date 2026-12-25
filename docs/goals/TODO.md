@@ -5972,7 +5972,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     line goes by itself only when it is the person's to give; what somebody else said or wrote, and what no conversation
     stands behind, waits for its own tick; a password, card, ID, phone number or a locked note's words never go, ticked or
     not. A page about a person starts unticked, and a page not picked is only a name. *Read It First* shows every line of
-    the file. A password is on, and can be turned off. The sheet says that deleting it here won't delete it there, and a
+    the file. A password can be set; whether it starts on, here and
+    for a copy to keep, is one open question for the owner (this draft: on here, off there). The sheet says that deleting it here won't delete it there, and a
     later Delete names who has a copy. Cicada never suggests sending one. *Revisit when:* people tick the same kind of
     left-out line every time.
 125. **A likely secret Sleep has not checked yet reaches no agent (owner, 2026-12-23, via main and the orchestrator; G235;
