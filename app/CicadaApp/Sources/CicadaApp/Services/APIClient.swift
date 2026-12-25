@@ -5178,8 +5178,11 @@ actor APIClient {
     }
 
     /// Its bring-in's plan begins; followed like any other (`fetchBringInJob`).
-    func planBringIn(file: String) async throws -> BringInJob {
-        try await post("/memory-files/\(encodedID(file))/use", body: ["as": "bring_in"])
+    /// `from`: who sent it, when it is somebody else's pages.
+    func planBringIn(file: String, from: PagesSender? = nil) async throws -> BringInJob {
+        var body: [String: Any] = ["as": "bring_in"]
+        if let from { body["from"] = from.body }
+        return try await post("/memory-files/\(encodedID(file))/use", body: body)
     }
 
     func dropMemoryFile(id: String) async throws {
@@ -5208,8 +5211,11 @@ actor APIClient {
         try await get("/sync/bring-in/\(encodedID(id))", timeout: 60)
     }
 
-    func applyBringIn(id: String, ticks: [String: Any]) async throws -> BringInJob {
-        try await post("/sync/bring-in/\(encodedID(id))/apply", body: ["ticks": ticks])
+    /// `replacing`: the bring-in of an earlier file of the same pages, taken back first.
+    func applyBringIn(id: String, ticks: [String: Any], replacing: String? = nil) async throws -> BringInJob {
+        var body: [String: Any] = ["ticks": ticks]
+        if let replacing { body["replace"] = replacing }
+        return try await post("/sync/bring-in/\(encodedID(id))/apply", body: body)
     }
 
     func cancelBringIn(id: String) async throws {

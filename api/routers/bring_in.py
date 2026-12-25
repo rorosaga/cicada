@@ -37,6 +37,8 @@ class PlanBody(BaseModel):
 class ApplyBody(BaseModel):
     #: B page id → the A page to join it into, or null for none. Absent: the plan's pre-ticked pairs.
     ticks: dict[str, str | None] | None = None
+    #: The bring-in of an earlier file of the same pages, taken back first (G279).
+    replace: str | None = Field(None, max_length=64)
 
 
 @router.post("/plan")
@@ -118,7 +120,8 @@ async def post_apply(merge_id: str, body: ApplyBody, settings: Settings = Depend
     if not bring_in.MERGE_ID_RE.match(merge_id):
         raise HTTPException(status_code=404)
     try:
-        out = bring_in_remote.start("apply", settings.memory_path, merge_id=merge_id, ticks=body.ticks)
+        out = bring_in_remote.start("apply", settings.memory_path, merge_id=merge_id, ticks=body.ticks,
+                                     replace=body.replace)
     except bring_in_remote.RemoteRefused as exc:
         return _refused(exc)
     return JSONResponse(status_code=202, content=out)

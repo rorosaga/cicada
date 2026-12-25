@@ -17,7 +17,8 @@ note; and **a line that repeats a conversation** (`said_words`), whoever said it
 word for word is one: it says how they said it, and what goes to somebody else is only what is so. It is compared with the
 conversations it rests on and the ones its page comes from; one with no record, or that a person or an agent wrote here
 themselves, with every one (:meth:`_Held._among`). A line that rests on a conversation that is gone can't be compared with
-it, so it stays too. Nothing is reworded: the line stays whole, and is listed with why, where a secret is only counted.
+it, so it stays too, and so does a line somebody sent in a file, being their words as they
+wrote them. Nothing is reworded: the line stays whole, and is listed with why, where a secret is only counted.
 
 **What was read is what goes.** Every line has an id made from its page and its words. The file is built again from the
 memory from the ids the person left ticked; one that isn't there any more stops it, in words, so nothing the person
@@ -41,15 +42,12 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import private_store, said_words, sealed_export, sealed_memory
-from api.services.memory_file import CONTENTS, SUFFIX, FileRefused
+from api.services import from_someone, private_store, said_words, sealed_export, sealed_memory
+from api.services.memory_file import CONTENTS, FOR_SOMEONE, OPEN_PART, SUFFIX, FileRefused
 
-FOR_SOMEONE = "someone"
 PAGES = "pages.json"
-#: The part's name when the file has no password: the same zip `sealed_memory` would have sealed.
-OPEN_PART = "memory.zip"
 GO, OTHERS, UNSOURCED, NEVER = "go", "others", "unsourced", "never"
-SAID, GONE, LOCKED = "said", "gone", "locked"
+SAID, RECEIVED, GONE, LOCKED = "said", "received", "gone", "locked"
 TEXT, FACT = "text", "fact"
 MOST_PAGES = 60
 #: Lines of one page. The longest pages hold thousands of facts nobody could read through; what is over is counted.
@@ -71,7 +69,7 @@ class Line:
     text: str
     state: str
     date: str | None = None
-    why: str | None = None                # for `never`: said, gone, locked, or a secret's kind
+    why: str | None = None                # for `never`: said, received, gone, locked, or a secret's kind
     claim: object | None = None
     episodes: tuple[str, ...] = ()
 
@@ -82,7 +80,7 @@ class Line:
     def shown(self) -> dict:
         """What the person reads before they give it: everything the file would say of this line. One that never goes is
         told by its kind; its words are shown when they are no secret, so the person sees what stays."""
-        if self.state == NEVER and self.why not in (SAID, GONE):
+        if self.state == NEVER and self.why not in (SAID, RECEIVED, GONE):
             return {"id": "", "kind": self.kind, "text": "", "date": None, "state": NEVER, "why": self.why}
         return {"id": self.id, "kind": self.kind, "text": self.text, "date": self.date, "state": self.state,
                 "why": self.why}
@@ -94,6 +92,7 @@ class _Episode:
     locked: bool = False
     mine: bool = False                     # a talk between the person and their AI apps, or their own note
     invite: bool = False                   # a calendar event: no turn says whose words it holds
+    received: bool = False                 # what somebody sent in a file of theirs
     body: str = ""
 
 
@@ -121,7 +120,8 @@ class _Sources:
             return _Episode()
         fm = held.frontmatter or {}
         invite = any("calendar" in str(fm.get(k) or "") for k in ("origin", "source"))
-        return _Episode(exists=True, mine=not invite and self._mine(fm, body), invite=invite, body=body)
+        return _Episode(exists=True, mine=not invite and self._mine(fm, body), invite=invite, body=body,
+                        received=fm.get("source") == from_someone.SOURCE)
 
     @staticmethod
     def _mine(fm: dict, body: str) -> bool:
@@ -145,13 +145,15 @@ class _Sources:
                 and evidence.whose_now(self.bank, ev) == "user")
 
     def stays(self, rows: list) -> str | None:
-        """Why a line these rows stand behind goes to nobody, ticked or not: a locked note's words, or a
-        conversation that is gone, which it can't be compared with."""
+        """Why a line these rows stand behind goes to nobody, ticked or not: a locked note's words, a line somebody sent
+        (it is their words as they wrote them), or a conversation that is gone, which it can't be compared with."""
         from api.services import evidence
 
         behind = [(ev.episode, self.of(ev.episode)) for ev in rows]
         if any(e.locked for _eid, e in behind):
             return LOCKED
+        if any(e.received for _eid, e in behind):
+            return RECEIVED
         return GONE if any(evidence.is_episode_id(eid) and not e.exists for eid, e in behind) else None
 
     def may_go(self, rows: list, *, one_is_enough: bool) -> str:
@@ -256,6 +258,7 @@ class _Page:
     name: str
     drafts: list[_Draft]
     behind: set[str]                       # every conversation the page comes from
+    received: bool = False                 # it came in somebody's file
 
 
 def _read_page(bank: Path, page: str, names: dict[str, str]) -> _Page:
@@ -285,7 +288,8 @@ def _read_page(bank: Path, page: str, names: dict[str, str]) -> _Page:
     behind |= {ev.episode for rows in matched.values() for record in rows.values() for ev in record[1]}
     for claim in page_claims(path) or []:            # the ones that stopped being true too
         behind |= {*(claim.source_episodes or []), *(ev.episode for ev in claim.evidence or [])}
-    return _Page(names.get(page, page), [d for d in out if d.text], {e for e in behind if evidence.is_episode_id(e)})
+    return _Page(names.get(page, page), [d for d in out if d.text], {e for e in behind if evidence.is_episode_id(e)},
+                 bool((doc.frontmatter or {}).get("received")))
 
 
 @dataclass
@@ -321,6 +325,7 @@ class _Held:
         stays = self.sources.stays(line.rows)
         # A secret is said before what may be shown.
         return (stays if stays == LOCKED else None) or self.secrets.kind(said, line.claim, episodes) or stays \
+            or (RECEIVED if page.received and not line.rows else None) \
             or (SAID if self.repeats.line(line.text, self._among(line, page)) else None)
 
     def lines(self, page: str) -> tuple[list[Line], int]:
@@ -443,7 +448,7 @@ def _ties() -> frozenset[str]:
 
 
 def tie(raw: str) -> str:
-    """One of Cicada's own words for how two pages are tied, whatever the memory calls it."""
+    """One of Cicada's own words for how two pages are tied, whatever the memory, or somebody's file, calls it."""
     slug = re.sub(r"[\s_]+", "-", raw.strip().casefold())
     return slug if slug in _ties() else "relates-to"
 

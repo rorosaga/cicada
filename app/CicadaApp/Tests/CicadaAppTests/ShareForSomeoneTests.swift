@@ -106,8 +106,8 @@ final class ShareForSomeoneTests: XCTestCase {
         XCTAssertEqual(Copy.Share.stays("said"), "Repeats a conversation")
         XCTAssertNil(Copy.Share.stays("password"))
         XCTAssertEqual(Copy.Share.conversations, "Your conversations aren't in the file, and lines that repeat one stay out.")
-        XCTAssertEqual(Copy.Share.neverGo(["said": 1, "gone": 1]),
-                       "1 line that repeats a conversation, 1 line from a conversation that's gone: never in this file.")
+        XCTAssertEqual(Copy.Share.neverGo(["said": 1, "received": 2, "gone": 1]),
+                       "1 line that repeats a conversation, 2 lines somebody sent you, 1 line from a conversation that's gone: never in this file.")
         XCTAssertEqual(Copy.Share.alsoThere("Sam"),
                        "The file also has your name, the day, what kind each page is and which facts link two of them. Sam's name isn't in it.")
         let named = try JSONDecoder().decode(ShareLook.Page.self, from: Data(

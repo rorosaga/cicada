@@ -111,6 +111,45 @@ final class MemoryFileTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(MemoryFileOpened.self, from: body).can, .bringIn)
     }
 
+    static let sent = try! JSONDecoder().decode(MemoryFileOpened.self, from: Data(#"""
+    {"id": "0", "can": "receive", "name": "Alpha Project", "from": "Rob Example", "made": "2026-12-22", "why": null, "unknown": [],
+     "pages": 2, "conversations": 0, "numbers": 0, "recentlyDeleted": 0,
+     "people": [{"id": "bea-example", "name": "Bea Example"}, {"id": "rob-example", "name": "Rob Example"}], "likely": ["rob-example"],
+     "sent": [{"name": "Alpha Project", "type": "project", "lines": [
+        {"kind": "text", "text": "Alpha is an arm that sorts parts by weight.", "date": "2026-05-02"},
+        {"kind": "fact", "text": "The arm ships on Monday", "date": "2026-05-02"}]},
+       {"name": "Gripper", "type": "concept", "lines": [{"kind": "fact", "text": "The gripper holds two kilos", "date": null}]}]}
+    """#.utf8))
+
+    func testSomebodysPagesSayWhatTheyHoldAndWhoIsThePersonsToSay() throws {
+        XCTAssertEqual(Self.sent.can, .receive)
+        XCTAssertEqual(Copy.Share.holds(Self.sent.sent ?? []), "2 pages, 1 paragraph, 2 facts")
+        let rows = MemoryFileSheet.SentRow.rows(Self.sent.sent ?? [])
+        XCTAssertEqual(rows.count, 5, "both pages' names and all three lines")
+        XCTAssertEqual(Set(rows.map(\.id)).count, 5)
+        XCTAssertEqual(PagesSender.page("rob-example").body as? [String: String], ["page": "rob-example"])
+        XCTAssertEqual(PagesSender.name("Rob").body as? [String: String], ["name": "Rob"])
+        XCTAssertNil(MemoryFileSheet(model: MemoryFileModel(url: URL(fileURLWithPath: "/tmp/a.cicada")), onUse: { _ in },
+                                     onBringIn: { _, _ in }, onClose: {}).who, "the file's word picks nobody")
+    }
+
+    func testAReviewOfSomebodysPagesOffersTheEarlierFileToGoAndTicksNothing() throws {
+        let review = try JSONDecoder().decode(BringInReview.self, from: Data(#"""
+        {"mergeId": "m", "name": "Alpha Project, from Rob", "conversations": {"new": 1, "already": 0, "otherVersions": 0},
+         "pairs": [{"b": "alpha-project", "a": "alpha-project", "ticked": false, "type": "project", "bName": "Alpha Project",
+                    "aName": "Alpha Project", "aSays": ["Mine"], "bSays": ["Theirs"]}],
+         "newPages": {"concept": 1}, "notCarried": {}, "deletes": {"deletedHere": 0, "deletedThereStillHere": 0},
+         "received": {"from": "Rob", "earlier": {"mergeId": "old", "at": 1}}}
+        """#.utf8))
+        XCTAssertEqual(review.received?.earlier?.mergeId, "old")
+        XCTAssertEqual(review.pairs.first?.bSays, ["Theirs"])
+        XCTAssertTrue(review.pairs.filter(\.ticked).isEmpty)
+        XCTAssertEqual(review.willBeNew([]), ["concept": 1, "project": 1], "one left apart is a new page too")
+        XCTAssertEqual(review.willBeNew([review.pairs[0].id]), ["concept": 1])
+        let row = try JSONDecoder().decode(BringInHistoryRow.self, from: Data(#"{"mergeId":"m","name":"Alpha, from Rob","state":"done","file":true,"received":true}"#.utf8))
+        XCTAssertEqual(BringInHistoryRows.title(row), "Brought in \u{201C}Alpha, from Rob\u{201D}")
+    }
+
     func testTheFilesNameSaysWhatItIs() {
         XCTAssertEqual(ExportAsk.myOtherMac(password: "x", numbers: true, recentlyDeleted: true).fileName("work"), "cicada-work.cicada")
         XCTAssertEqual(ExportAsk.copyToKeep(history: false, password: nil).fileName("work"), "cicada-work.zip")
