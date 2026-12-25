@@ -11,7 +11,7 @@ import pytest
 from api.models.schemas import InboxResolveRequest
 from api.services import (entity_merge, entity_resolver, inbox_service, inbox_tend, markdown_parser, merge_rejections, page_join,
                           role_people)
-from api.services.claims import Claim, Evidence, write_claims
+from api.services.claims import Claim, Evidence, parse_claims, write_claims
 from api.services.clarification_manager import ClarificationManager
 from api.tests.test_answered_questions import _commit, _fm, _git, _open, _page, _Settings, memory  # noqa: F401
 
@@ -21,16 +21,16 @@ SEEN = "ep_2026-09-01_001"
 SAID = "Marisol Quinn is my girlfriend"
 
 
-def _claim(memory, page, predicate, *, subject="marisol-quinn", obj=OWNER, kind="user", **over):
-    """A claim on ``page`` whose evidence is a turn of ``kind``."""
+def _claim(memory, page, predicate, *, subject="marisol-quinn", obj=OWNER, kind="user", said=SAID, **over):
+    """A claim on ``page`` whose evidence is ``said``, a turn of ``kind``."""
     ep = memory / "episodes" / f"{EP}.md"
-    if not ep.is_file():
-        markdown_parser.write(ep, {"id": EP, "timestamp": "2026-10-08T10:00:00Z"}, f"user: {SAID}.\n")
+    if not ep.is_file() or said != SAID:
+        markdown_parser.write(ep, {"id": EP, "timestamp": "2026-10-08T10:00:00Z"}, f"user: {said}.\n")
     path = memory / "entities" / f"{page}.md"
     parsed = markdown_parser.parse(path)
     claim = Claim(id=f"clm_{predicate}_{subject}", text=SAID, subject=subject, predicate=predicate, object=obj,
                   valid_from="2026-10-08", source_episodes=[EP],
-                  evidence=[Evidence(episode=EP, start=6, end=6 + len(SAID), kind=kind)], **over)
+                  evidence=[Evidence(episode=EP, start=6, end=6 + len(said), kind=kind)], **over)
     markdown_parser.write(path, dict(parsed.frontmatter), write_claims(parsed.body, [claim]))
 
 
@@ -174,8 +174,79 @@ def test_stage_2_sends_the_relation_to_the_person_who_holds_it_in_any_of_its_wor
     pages = [{"id": p.stem, "frontmatter": (m := markdown_parser.parse(p)).frontmatter, "body": m.body}
              for p in sorted((memory / "entities").glob("*.md"))]
     batch = [{"episode_id": EP, "relationships": [], "entities": [{"name": "my girlfriend", "type": "person"}]}]
-    role_people.canonicalize(batch, pages, {"name": "Ines Varga", "owner": True})
+    role_people.canonicalize(batch, pages, {"name": "Ines Varga", "owner": True}, memory)
     assert batch[0]["entities"][0]["name"] == "Marisol Quinn"
+
+
+# ---------- a claim alone puts nobody on somebody's page (2026-12-25)
+
+
+def _add_claim(memory, page, subject, predicate, obj, **over):
+    path = memory / "entities" / f"{page}.md"
+    parsed = markdown_parser.parse(path)
+    more = Claim(id=f"clm_{predicate}", text="x", subject=subject, predicate=predicate, object=obj, valid_from="2026-10-09", **over)
+    markdown_parser.write(path, dict(parsed.frontmatter), write_claims(parsed.body, [*parse_claims(parsed.body), more]))
+
+
+def _mother(memory, said):
+    _page(memory, "marisol-quinn", "Marisol Quinn", source_episodes=[SEEN])
+    _claim(memory, "marisol-quinn", "mother-of", said=said)
+    _placeholder(memory, "mother", "Mother", ("mother",))
+    q = _name_question(memory, "mother", "mother")
+    _commit(memory)
+    return q
+
+
+@pytest.mark.parametrize("said", ["Mom asked if you'd call", "Marisol says mom is coming on Thursday",
+                                  "I told my mom Marisol is here", "Marisol called"])
+def test_a_wrong_claim_on_words_that_do_not_say_it_leaves_the_question_open(memory, said):  # noqa: F811
+    """A sister filed as the mother, on the person's own turn: two people stay two pages, in the inbox, in Stage 2 and in the repair."""
+    q = _mother(memory, said)
+    assert inbox_tend.policy(memory, q, _fm(q))[0] is None
+    assert role_people.survey(memory).merges == []
+    pages = [{"id": p.stem, "frontmatter": (m := markdown_parser.parse(p)).frontmatter, "body": m.body}
+             for p in sorted((memory / "entities").glob("*.md")) if p.stem != "mother"]
+    batch = [{"episode_id": EP, "relationships": [], "entities": [{"name": "my mom", "type": "person"}]}]
+    role_people.canonicalize(batch, pages, {"name": "Ines Varga", "owner": True}, memory)
+    assert batch[0]["entities"][0]["name"] != "Marisol Quinn"
+
+
+@pytest.mark.parametrize("subject,predicate,obj,settles", [
+    ("marisol-quinn", "sister-of", OWNER, False), (OWNER, "sibling-of", "marisol-quinn", False),
+    ("marisol-quinn", "partner-of", OWNER, False), (OWNER, "mother-of", "marisol-quinn", False),
+    (OWNER, "child-of", "marisol-quinn", True), ("marisol-quinn", "friend-of", OWNER, True)])
+def test_someone_who_is_already_another_relative_is_not_the_answer(memory, subject, predicate, obj, settles):  # noqa: F811
+    q = _mother(memory, "Marisol is my mom")
+    _add_claim(memory, "marisol-quinn", subject, predicate, obj)
+    _commit(memory)
+    assert (inbox_tend.policy(memory, q, _fm(q))[0] is not None) is settles
+
+
+def test_a_first_name_two_people_share_names_neither(memory):  # noqa: F811
+    q = _mother(memory, "Marisol is my mom")
+    assert inbox_tend.policy(memory, q, _fm(q))[0] is not None
+    _page(memory, "marisol-lind", "Marisol Lind")
+    _commit(memory)
+    assert inbox_tend.policy(memory, q, _fm(q))[0] is None
+
+
+@pytest.mark.parametrize("cls,quote", [
+    ("partner", "had dinner with my girlfriend Marisol and her dad"), ("partner", "my girlfriend (Marisol)"),
+    ("partner", "my girlfriend’s name is Marisol"), ("partner", "mi novia se llama Marisol"), ("partner", "Marisol es mi novia"),
+    ("partner", "is Marisol the same as Girlfriend? yes, she is my gf."), ("mother", "mi mamá Marisol"),
+    ("mother", "**Marisol Quinn** is my mum")])
+def test_words_that_call_them_that(cls, quote):
+    assert role_people.calls_them(quote, ["marisol quinn", "marisol"], cls)
+
+
+@pytest.mark.parametrize("cls,quote", [
+    ("mother", "my mom, Marisol and I"), ("mother", "Marisol is my mom's friend"), ("mother", "my mom called Marisol"),
+    ("mother", "Marisol is my mother-in-law"), ("mother", "Marisol is not my mom"), ("mother", "Marisol met Rosa. She is my mom"),
+    ("mother", "Marisol came with my sister, she is my mom"), ("partner", "Marisol is my partner on the thesis"),
+    ("partner", "my ex-girlfriend Marisol"), ("partner", "my girlfriend's sister Marisol"),
+    ("partner", "my girlfriend Marisol Reyes"), ("partner", "Marisol es mi pareja de baile")])
+def test_words_that_only_hold_both(cls, quote):
+    assert not role_people.calls_them(quote, ["marisol quinn", "marisol"], cls)
 
 
 # ---------- "Who or what is Marisol Quinn?"

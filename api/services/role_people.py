@@ -671,11 +671,135 @@ def _has_name(fm: dict) -> bool:
     return bool(name) and not fm.get(UNNAMED_KEY) and nickname_of(name) is None and parse(name, bare=True) is None
 
 
+#: Family words beyond :data:`_FAMILY` that make a page somebody's relative.
+_KIN = frozenset({"parent", "stepmother", "stepfather", "stepbrother", "stepsister", "stepson", "stepdaughter", "grandson",
+                  "granddaughter", "grandchild", "grandparent", "twin", "nieto", "nieta", "hermanastro", "hermanastra"})
+_CHILD = frozenset({"son", "daughter", "child", "kid", "hijo", "hija"})
+
+
+def _ties(label: str, *, from_owner: bool) -> set[str]:
+    """What a predicate or a role key makes the person to the owner, among the relations that rule each other out: a family
+    word or a partner's. "<owner> child-of <them>" makes them a parent. A family word in a longer label ("older-sister-of",
+    "mother-in-law-of") is a relation of its own; a partner word in one is not love ("bouldering-partner-of") unless it is over."""
+    tokens, out = _tokens(label), set()
+    for head in tokens:
+        cls = _CLASS_OF.get(head)
+        if cls is None and head not in _FAMILY | _KIN:
+            continue
+        exact = _names_role(label, head, from_owner=False)
+        if cls == "partner":
+            if exact or tokens[:-1] in (["has"], ["tiene"]):
+                out.add(cls)
+            elif PAST_QUALIFIERS & set(tokens):
+                out.add("former partner")
+        elif from_owner and exact and head in _CHILD:
+            out.add("parent")
+        elif from_owner and exact and (cls or head == "parent"):
+            out.add("child")
+        elif exact or (from_owner and tokens[:-1] in (["has"], ["tiene"])):
+            out.add(cls or head)
+        else:
+            out.add(" ".join(tokens))
+    return out
+
+
+def _another_tie(pages: dict[str, tuple[dict, str]], owner_id: str, pid: str, cls: str) -> bool:
+    """Is this person already something else of the same kind to the owner on the record, whoever said it: a sister cannot
+    be the mother too, so one of the two claims is wrong and neither settles who somebody is."""
+    from api.services.claims import is_event, parse_claims
+
+    ties = set().union(*(_ties(key, from_owner=False) for key in roles_of(pages[pid][0])))
+    for page in (owner_id, pid):
+        try:
+            claims = parse_claims(_body(pages[page][1]))
+        except Exception:  # noqa: BLE001 - what cannot be read may hold the other relation
+            return True
+        for c in claims:
+            if c.object_kind == "literal" or is_event(c) or c.valid_to or c.superseded_by:
+                continue
+            if {str(c.subject or ""), str(c.object or "")} == {owner_id, pid}:
+                ties |= _ties(c.predicate, from_owner=str(c.subject) == owner_id)
+    return bool(ties - ({cls} if cls == "partner" else {cls, "parent"}))
+
+
+def _called(pages: dict[str, tuple[dict, str]], pid: str) -> list[str]:
+    """What the person can call this one and mean nobody else on the record: the page's name, its first word, a name it
+    also goes by. Never a pronoun or a relation kept as an alias."""
+    from api.services.text_fold import SUBJECT_STOPWORDS
+
+    def forms(fm: dict) -> set[str]:
+        name = _fold(str(fm.get("name") or ""))
+        aliases = [_fold(a) for a in fm.get("aliases") or [] if isinstance(a, str) and parse(a, bare=True) is None]
+        return {f for f in (name, *name.split()[:1], *aliases) if f and not set(f.split()) <= SUBJECT_STOPWORDS}
+
+    others = set().union(*(forms(fm) for other, (fm, _b) in pages.items()
+                           if other != pid and _person(fm) and str(fm.get("status") or "active") != "dropped"))
+    return sorted(forms(pages[pid][0]) - others, key=len, reverse=True)
+
+
+def calls_them(quote: str, names: list[str], cls: str) -> bool:
+    """Do these words of the person's tie one of ``names`` to an exclusive relation of theirs: "my girlfriend <name>", "<name>
+    is my girlfriend", "my girlfriend's name is <name>", "mi novia se llama <name>", "is <name> the same person? yes, she is
+    my girlfriend"? Both words merely being there is not enough: "<name> says mom is coming" is two people, as may be a comma
+    between them ("my mom, <name> and I") or "told my mom <name> is here". What could be read both ways stays a question."""
+    if not names:
+        return False
+    text = "".join(ch for ch in unicodedata.normalize("NFD", quote or "") if not unicodedata.combining(ch))
+    text = re.sub(r"[*_]+", "", text.replace("’", "'"))
+
+    def either(options) -> str:
+        return "|".join(re.escape(o).replace(r"\ ", r"\s+") for o in sorted(options, key=len, reverse=True))
+
+    heads = {_fold(h) for h in EXCLUSIVE[cls]} | ({"gf", "bf"} if cls == "partner" else set())
+    shared = heads & {"partner", "pareja"}   # "my partner on the thesis", "mi pareja de baile"
+    head = (rf"(?:(?:{either(heads - shared)})" + (rf"|(?:{either(shared)})(?!\s+(?:in|on|at|for|en|de|para)\b)" if shared else "")
+            + r")(?![\w-])(?!\s+in[\s-]+law\b)")
+    my = rf"(?<!\w)(?:my|mi)\s+(?:(?:new|current|nuev[ao]|actual)\s+)?{head}"
+    # A further capitalised word is another surname ("my girlfriend Ana Reyes" is not Ana Lind).
+    name = rf"(?<!\w)(?:{either(names)})(?!\w)(?!\s+(?-i:[A-Z]))"
+    not_told = "".join(rf"(?<!\b{verb}\s)" for verb in ("tell", "told", "ask", "asked", "show", "showed", "text", "texted",
+                                                       "gave", "give", "dije a", "digo a"))
+    dash = r"(?:\s*\(\s*|\s+[-–—]+\s+)"
+    # "she" is the one person the words just before it name: nobody else, by a name or by a relation, stands in between.
+    for found in re.finditer(rf"{name}(?P<between>[^\n.!?]{{0,80}}[.!?,;:]\s*)(?:(?:yes|yeah|yep|si|and|y)\b[\s,]*)*"
+                             rf"(?:s?he|ella|el)(?:\s+(?:is|es)|'s)\s+{my}(?!')", text, re.IGNORECASE):
+        others = [w for w in re.findall(r"\w+", found["between"]) if w.lower() not in heads and w != "I"]
+        if not any(w[0].isupper() or w.lower() in ROLE_WORDS for w in others):
+            return True
+    return any(re.search(p, text, re.IGNORECASE) for p in (
+        rf"{not_told}{my}(?:\s+|{dash}){name}(?!')",
+        rf"{my}(?:\s+(?:is|es)(?:\s+(?:called|named))?|\s+named|\s+se\s+llama|'s\s+name\s+is)\s+{name}(?!')",
+        rf"nombre\s+de\s+{my}\s+es\s+{name}(?!')",
+        rf"{name}(?:\s+(?:is|es)\s+|'s\s+|{dash}){my}(?!')",
+    ))
+
+
+def _own_quotes(claim, memory_path: Path | None) -> Iterable[str]:
+    """The words a claim quotes from the person's own turns, as the conversation reads now; one whose text moved, or that
+    stands in a line they quoted (``>``), is not their word on it."""
+    from api.services import evidence
+
+    for ev in claim.evidence or []:
+        if ev.kind != "user" or not ev.is_span() or evidence.whose_now(memory_path, ev) != "user":
+            continue
+        text = evidence.source_text(memory_path, ev.episode) or ""
+        line = text[text.rfind("\n", 0, ev.start) + 1:ev.end].lstrip()
+        if ev.end <= len(text) and not line.startswith(">") \
+                and evidence.span_status(text, end=ev.end, hash=ev.hash) != evidence.SPAN_STALE:
+            yield text[ev.start:ev.end]
+
+
 def stated_holder(pages: dict[str, tuple[dict, str]], owner_id: str | None, cls: str,
                   memory_path: Path | None) -> str | None:
     """The one named, live person the record says holds an exclusive relation (:data:`EXCLUSIVE`) to the owner, or ``None``
     when nobody or more than one does. The record is the person's own: ``owner_roles``, or an open claim whose evidence is
-    their own turn (`inbox_tend.persons_words`). An agent's sentence or Sleep's page never counts (ruling 82)."""
+    their own turn (`inbox_tend.persons_words`). An agent's sentence or Sleep's page never counts (ruling 82).
+
+    What rests on this puts two pages together with no reader, and a model wrote the claim, so its own turn is not enough
+    (2026-12-25: a sister was filed as the mother on turns that named one or the other): the quoted words must call this
+    person that (:func:`calls_them`), unless the person made the claim by hand, and the record must hold no other family or
+    partner relation between the two (:func:`_another_tie`). A second holder still counts on the weaker test: it is a doubt."""
+    from api.services.claim_reconciler import is_human
     from api.services.claims import is_event, parse_claims
     from api.services.inbox_tend import persons_words
 
@@ -685,6 +809,7 @@ def stated_holder(pages: dict[str, tuple[dict, str]], owner_id: str | None, cls:
              if pid != owner_id and _person(fm) and not fm.get("owner") and _has_name(fm)
              and str(fm.get("status") or "active") not in ("dropped", "archived")}
     held = {pid for pid in named if any(_key_class(key) == cls for key in roles_of(pages[pid][0]))}
+    claimed: dict[str, list] = {}
     heads = EXCLUSIVE[cls]
     for pid in [owner_id, *sorted(named)]:
         body = _body(pages[pid][1])
@@ -699,10 +824,17 @@ def stated_holder(pages: dict[str, tuple[dict, str]], owner_id: str | None, cls:
                 continue
             subject, obj = str(c.subject or ""), str(c.object or "")
             if subject in named and obj == owner_id and _label_class(c.predicate, from_owner=False) == cls:
-                held.add(subject)
+                claimed.setdefault(subject, []).append(c)
             elif subject == owner_id and obj in named and _label_class(c.predicate, from_owner=True) == cls:
-                held.add(obj)
-    return next(iter(held)) if len(held) == 1 else None
+                claimed.setdefault(obj, []).append(c)
+    if len(held | set(claimed)) != 1:
+        return None
+    pid = next(iter(held | set(claimed)))
+    if pid not in held:
+        names = _called(pages, pid)
+        if not any(is_human(c) or any(calls_them(q, names, cls) for q in _own_quotes(c, memory_path)) for c in claimed[pid]):
+            return None
+    return None if _another_tie(pages, owner_id, pid, cls) else pid
 
 
 def _people(memory_path: Path, settings=None) -> tuple[dict[str, tuple[dict, object]], str | None]:
@@ -1313,7 +1445,8 @@ def survey(memory_path: Path, *, settings=None) -> Plan:
         role = found[pid]
         if role.singular and plan.owner_id:
             holders = evidence_holders(memory_path, pages, plan.owner_id, role, placeholder_ids)
-            if len(holders) == 1:
+            # The same bar as Sleep's own fold: a claim or an edge alone joins nobody.
+            if len(holders) == 1 and holders == {stated_holder(pages, plan.owner_id, _key_class(role.key), memory_path)}:
                 plan.merges.append((pid, next(iter(holders)), role.key))
                 continue
             if len(holders) > 1:
