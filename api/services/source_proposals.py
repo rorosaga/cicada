@@ -10,7 +10,8 @@ module is the inferred path that never writes the person's trust:
 
 - :func:`candidates` — engine-free, no fetch. A **person** page's profile links (GitHub, X, Instagram, LinkedIn, Google
   Scholar, ORCID — :func:`profile_of`) written in the page's own text, or in a line of the person's OWN turn, in a
-  conversation the page rests on, that also names the page. A **project** or **tool** page's GitHub repository when the
+  conversation the page rests on, that also names the page; never a line that ties a LinkedIn address
+  naming another person by a short name alone (:func:`somebody_elses`). A **project** or **tool** page's GitHub repository when the
   repository's name is the page's own name. Never a URL guessed from a name, never a handle read off a saved post.
   And (vision item 1, 2026-10-28) on a **project, company, concept, tool or place** page, every link the person saved
   whose read is about the page (:func:`saved_link_hits`): a save Stage 1 wrote one of the page's live claims from, or
@@ -36,7 +37,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from loguru import logger
 
@@ -192,6 +193,36 @@ def _squash(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text_fold.fold(text))
 
 
+def _name_words(text: str) -> list[str]:
+    from api.services import given_names
+
+    return [w for w in re.findall(r"[^\W\d_]+", text_fold.fold(text))
+            if len(w) > 1 and w not in given_names._SMALL and w not in given_names._TITLES]
+
+
+def somebody_elses(ref: str, fm: dict, line: str) -> bool:
+    """A LinkedIn profile whose own address names another person (2026-12-25, a real night: a page also called by a short
+    name was given the profile of a stranger who has that short name for a surname, since the address alone "named" it).
+
+    LinkedIn writes a member's name into the address (``/in/<given>-<surname>-1a2b3c``). When its first name can be none of
+    the page's given names (`given_names.could_be`: a short form, another language's form and a typo can) and it carries no
+    surname of the page's, one given name or nickname ties nothing: only a full name of the page's beside the link in
+    ``line`` does. An address of one word names nobody and is left as it was, and so is a link in the page's own text."""
+    from api.services import given_names
+
+    slug = person_photo.linkedin_slug(ref)
+    parts = [w for p in re.split(r"[-_.]+", unquote(slug or "")) if not any(ch.isdigit() for ch in p) for w in _name_words(p)]
+    names = [w for w in map(_name_words, _names(fm)) if w]
+    if len(parts) < 2 or not names:
+        return False
+    full = [n for n in names if len(n) > 1]
+    given = {w for n in full for w in n[:-1]} | {n[0] for n in names if len(n) == 1}
+    if set(parts) & {w for n in full for w in n[1:]} or any(given_names.could_be(parts[0], g) for g in given):
+        return False
+    said = fact_sources._URL_RE.sub(" ", line or "")
+    return not any(names_page(said, {"name": n}) for n in _names(fm) if len(_name_words(n)) > 1)
+
+
 def _person_line_hits(memory_path: Path, fm: dict) -> list[Candidate]:
     """Profile links in a line of the person's own turn that names the page, across the page's newest conversations."""
     from api.services import evidence, inbox_tend
@@ -213,7 +244,7 @@ def _person_line_hits(memory_path: Path, fm: dict) -> list[Candidate]:
                 if "http" not in line or len(line.strip()) > MAX_LINE_CHARS or not names_page(line, fm):
                     continue
                 for url in fact_sources.urls_in(line):
-                    if (profile := profile_of(url)) is not None:
+                    if (profile := profile_of(url)) is not None and not somebody_elses(profile[1], fm, line):
                         lead = len(line) - len(line.lstrip())
                         tail = len(line.rstrip())
                         out.append(Candidate(profile[1], profile[0],
@@ -402,6 +433,29 @@ def propose_on(fm: dict, cands: list[Candidate], *, today: str | None = None, li
         fm["sources"] = existing + [entry]
         added += 1
     return added
+
+
+def withdraw_on(memory_path: Path, fm: dict) -> int:
+    """Take back a held guess of Cicada's own that it would no longer make (:func:`somebody_elses`): never one anybody
+    took, added or was matched to. It was never shown, so nothing is remembered as removed. Returns how many left."""
+    rows = fm.get("sources")
+    if not isinstance(rows, list) or str(fm.get("type") or "").strip().lower() not in PERSON_TYPES:
+        return 0
+
+    def wrong(s) -> bool:
+        if not isinstance(s, dict) or not fact_sources.is_proposed(s) or s.get("added_by") != AUTHOR or s.get(_MATCHED_KEY):
+            return False
+        got = _span_words(memory_path, s.get("evidence"))
+        return got is not None and somebody_elses(str(s.get("ref") or ""), fm, got[0])
+
+    kept = [s for s in rows if not wrong(s)]
+    if len(kept) == len(rows):
+        return 0
+    if kept:
+        fm["sources"] = kept
+    else:
+        fm.pop("sources")
+    return len(rows) - len(kept)
 
 
 def pending(fm: dict) -> list[dict]:
@@ -783,6 +837,8 @@ class Report:
     proposed: int = 0
     #: Waiting links Cicada took itself this run (ruling 90).
     adopted: int = 0
+    #: Its own held guesses it would no longer make, taken back (:func:`withdraw_on`).
+    withdrawn: int = 0
     pages: int = 0
     #: Every file the step wrote, with its bytes before (None: it did not exist) — :func:`restore` puts them back.
     before: dict[str, bytes | None] = field(default_factory=dict)
@@ -838,13 +894,15 @@ def propose(memory_path: Path, skip: frozenset[str] = frozenset(), report: Repor
         if str(fm.get("status") or "") in ("archived", "dropped") or rel in skip:
             continue   # a page dirty before the run is not written
         cands = candidates(memory_path, fm, parsed.body, page_id=path.stem, about=about)
+        withdrawn = withdraw_on(memory_path, fm) if pending(fm) else 0
         added = propose_on(fm, cands, today=today) if cands else 0
         took = adopt_on(memory_path, path.stem, fm, ctx, held.get(path.stem, frozenset())) if pending(fm) else 0
-        if added or took:
+        if added or took or withdrawn:
             report.touch(memory_path, rel)
             markdown_parser.write(path, fm, parsed.body)
             report.proposed += added
             report.adopted += took
+            report.withdrawn += withdrawn
             report.pages += 1
     retire_items(memory_path, report, skip)
     # A touch whose file ended byte-identical (a question already in step) is no change.

@@ -178,7 +178,7 @@ work, update both.
   **74c (2026-11-24):** a plain misspelling is assumed, not asked: joined on one located same-fact line per side, read twice, else held quietly (`typo_join`); a question the record already answers is closed (`answered_questions`).
   **121 (2026-12-22, off by default; `api/scripts/two_names.py on|off`):** two names for one person or thing join on words that present them as one, or on one rare fact of each side
   plus names code sees as forms of one name that fit nobody else, read twice; never a person with a thing, a part with its whole;
-  else the doubt is on record (`names:`), read again when something new is said, asked once with what was said of each (`two_names`).
+  else the doubt is on record (`names:`), read again when something new is said, asked once with what was said of each (`two_names`). Undo holds after the night's own steps wrote on the page; anybody's later words in the same place refuse it (`join_undo`).
   **A person's name (2026-12-21):** words, or a page, that say a name is a company's, a product's or a place's never name a person (`name_or_thing`); the question stays open.
   **Ruling 82:** the main model re-reads open questions against the record (`question_revisit`): located, read twice, undoable.
   **Ruling 105 (2026-12-07):** silence settles what words cannot: a fading concept, tool, company or media page is archived
@@ -294,7 +294,7 @@ work, update both.
   **Where to check (ruling 90, 2026-12-01, amends 36 D5):** a link on the record (never guessed from a name) that it ties to
   the page beyond doubt — an account named as the page, its repo, a save about it, an agent's located find — Cicada adopts
   itself: trusted, drawn, re-checked. The rest is held quietly; nothing is asked. A Remove is remembered and raises the
-  bar; one account per kind; co-occurrence is never proof (`storage.md`).
+  bar; one account per kind; co-occurrence is never proof, nor is a short name when the profile's address names somebody else (`storage.md`).
   **An organisation's own site (ruling 40, 2026-10-26):** for a company, tool or public place — never a person (a
   public figure's context is ruling 44's, never a site), a project or a private name — Sleep trusts a site the record ties to the page or ONE unambiguous Wikidata match, only
   when its homepage names it — a site Sleep itself first proposed included (D) — anything less is held quietly; a removal is never re-added (`org_sites`).

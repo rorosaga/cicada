@@ -1935,7 +1935,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 124 | The first launch is three screens and one card on Home; a memory that was here first is opened, and *Not now* on the notch means all it opens by itself | In force |
 | 118 | A waiting sign-in comes to the person: the box opens by itself or from the page's button, always empty, and approves only by the typed code | In force |
 | 123 | Several accounts of the person's on one source are told apart: the save names its account, its picture is the last its page showed, nothing is guessed | In force |
-| 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off until its dry run is read |
+| 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off unless turned on (`two_names.py on`) |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
 | 122 | The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened | In force |
@@ -4615,7 +4615,9 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
    (e) **The question:** only for a doubt whose names fit, or that reads like one, and never one that reads like two: once,
    with what was said of each ("Is <short>, who sold you a kayak, the same person as <Full Name>, the notary who prepared
    your deed?"), at most three a run and ten open, brought up when either name is.
-   (f) **Undo** is one tap in Settled by Sleep; undoing a join keeps the two apart for good.
+   (f) **Undo** is one tap in Settled by Sleep; undoing a join keeps the two apart for good. It holds after the rest of
+   the night has written on the joined page (2026-12-25, `join_undo`: the first real night's was refused for that); words
+   somebody said since, in the same place, still refuse it.
    (g) **Nothing is swept, and it ships off** (its own switch, `api/scripts/two_names.py on|off`, no restart). It looks at what changed since its last run. It goes on for
    the owner after a dry run on a copy of his memory over the names of the last nights, the pairs read by a person; a pass
    over what was there before is a dry run of its own.

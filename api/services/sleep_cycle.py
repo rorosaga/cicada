@@ -1717,7 +1717,7 @@ async def _where_to_check_safely(memory_path: Path) -> None:
             await git_service.commit_paths(
                 memory_path, source_proposals.commit_message(report, date.today()), report.paths)
         # counts only — never a ref, a name or a page
-        logger.info(f"Where to check: {report.adopted} adopted, {report.proposed} held on {report.pages} page(s)")
+        logger.info(f"Where to check: {report.adopted} adopted, {report.proposed} held, {report.withdrawn} taken back on {report.pages} page(s)")
     except Exception as exc:
         logger.warning(f"Where to check commit failed, undoing: {type(exc).__name__}")
         await asyncio.to_thread(source_proposals.restore, memory_path, report)

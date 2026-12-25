@@ -69,7 +69,8 @@ the same lines (:func:`label_lines`) and may rest its pick on one under the same
 ``inbox/<kind>/settled:<label>``, the judging model or ``cicada`` as author), the G113 ledger row says ``by: sleep``
 and its rule, and the settle's record (``inbox/settled/<id>.md``, ``settled.group: sleep``) rides in that same commit.
 :func:`undo` takes back exactly that commit — the reverse of its diff, applied three-way onto each file as it is now,
-refused whole if anything since conflicts with it — and puts the question back, marked so Sleep never settles it
+refused whole if anything since conflicts with it (a join Cicada's own steps alone wrote over since goes back page by page,
+`join_undo`) — and puts the question back, marked so Sleep never settles it
 again (user authority).
 
 **A settle that does not commit leaves nothing behind** (`settle_guard`): :func:`apply` and :func:`undo_committed` take a
@@ -94,7 +95,7 @@ from typing import Any
 
 from loguru import logger
 
-from api.services import page_ledgers
+from api.services import join_undo, page_ledgers
 from api.services import authorship, bank_index, inbox_actor, inbox_questions, markdown_parser, settle_guard, text_fold
 from api.services import name_or_thing, private_store, silence_close, training_record
 
@@ -4060,6 +4061,36 @@ def _remove(path: Path) -> None:
     settle_guard.wrote(path, None)
 
 
+def _clashes(memory_path: Path, sha: str, page: str) -> bool:
+    """Something was written on the page, or in a ledger of its, in the same place as the commit's own change."""
+    for rel in join_undo.unit(page):
+        b, a = (_git_bytes(memory_path, f"{rev}:{rel}") for rev in (f"{sha}^", sha))
+        now = private_store.read_bytes(memory_path / rel) if (memory_path / rel).is_file() else None
+        if now != a and b != a and (None in (b, a, now) or _reverse(memory_path, now, a, b) is None):
+            return True
+    return False
+
+
+def _rebuilt(memory_path: Path, sha: str, changed: list[str], fm: dict) -> dict[str, dict]:
+    """The pages of a join that go back whole, with what is put on each afterwards (`join_undo.plan`): the joined page when
+    only Cicada's own steps wrote on it since, and any other page of the join such a step wrote on in the same place."""
+    two = [f"entities/{fm.get(key)}.md" for key in ("entity_id", "merge_target_hint")]
+    gone = next((r for r in two if r in changed and _git_bytes(memory_path, f"{sha}:{r}") is None), None)
+    out: dict[str, dict] = {}
+    for rel in dict.fromkeys(page_ledgers.page_of(r) or r for r in changed if r.startswith("entities/")):
+        page = memory_path / rel
+        after = _git_bytes(memory_path, f"{sha}:{rel}")
+        if after is None or not page.is_file() or private_store.read_bytes(page) == after:
+            continue   # gone with the join, or nothing wrote on it since (a page's bytes move whenever its ledgers do)
+        joined = rel in two
+        if not joined and not _clashes(memory_path, sha, rel) or not join_undo.only_cicada(memory_path, sha, rel):
+            continue
+        plan = join_undo.plan(memory_path, sha, rel, gone if joined else None, joined_page=joined)
+        if plan is not None:
+            out[rel] = plan
+    return out
+
+
 def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], dict]:
     """Take back one of Sleep's settles: the reverse of its commit, applied onto each file as it is now (refused whole
     when anything since conflicts with it), and the question back in the inbox, marked so Sleep never settles it
@@ -4083,9 +4114,11 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
         raise NotUndoable("The settle's commit could not be found; nothing was changed.")
     writes: list[tuple[str, bytes | None]] = []
     own = own_paths(memory_path, sha, item_id)   # a commit of several settles: only this question's files are its own
-    for rel in _changed(memory_path, sha):
-        if own is not None and rel not in own:
-            continue
+    changed = [rel for rel in _changed(memory_path, sha) if own is None or rel in own]
+    # A join on whose pages only Cicada's own steps wrote since goes back page by page (`join_undo`), never line by line.
+    rebuilt = _rebuilt(memory_path, sha, changed, fm) if rec.get("rule") in JOINS else {}
+    whole = {r for page in rebuilt for r in join_undo.unit(page)}
+    for rel in dict.fromkeys([*changed, *sorted(whole)]):
         if rel in (f"inbox/{item_id}.md", record_rel):
             continue   # the question and its record are put back below
         before = _git_bytes(memory_path, f"{sha}^:{rel}")
@@ -4094,7 +4127,7 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
         current = private_store.read_bytes(target) if target.is_file() else None
         if current == before:
             continue
-        if current == after:
+        if current == after or rel in whole:
             writes.append((rel, before))
         elif before is None and None not in (current, after) and rel in _LIST_FILES:
             merged = _reverse_list(rel, current, after, b"")
@@ -4124,6 +4157,9 @@ def undo(memory_path: Path, item_id: str) -> tuple[str, list[str], list[str], di
             _write_bytes(target, data)
         paths.append(rel)
         lines.append(f"{rel}: updated (source: {item_id}, trigger: inbox/sleep-settle/undone)")
+    for rel, patch in {r: p for patches in rebuilt.values() for r, p in patches.items() if p}.items():
+        join_undo.put(memory_path, rel, patch)
+        paths += [r for r in join_undo.unit(rel) if r not in paths and (r == rel or (memory_path / r).exists())]
     if rec.get("rule") in ALIAS_RULES:
         # 2026-11-24 (`alias_collisions`): taking back the removal of a name is the person keeping it. The page is back as it
         # was (above); the name is marked kept so it is never removed or proposed for removal again, and the question does
