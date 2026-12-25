@@ -19,6 +19,10 @@ taken once per run even when its call failed. A page the calls run out on is com
 keeps the facts not reached, ``repeats_checked`` the ones that were (only until its check is through, so the rest is judged as
 if in one go), and its text waits for the end of its check.
 
+**Open questions are read this way with the switch off too** (2026-12-25): a batch only notes its conversations, and the
+batch that ends the run's conversations reads each question once over all of them. What an earlier run was stopped before
+is read with the next run's first batch, so a memory whose runs always end at a limit is not left waiting.
+
 **Habits and open questions** rest on conversations, not on a page, so what they owe is a list of conversation ids, by batch,
 beside the bank (:data:`OWED_FILE`). One commit after the last page slice looks for the run's habits (`run_habits`) and
 reads each open question once (`inbox_tend.run_pass`). Past :data:`CALLS` calls the habits go on in a commit of their own, and
@@ -150,7 +154,8 @@ def waiting(memory_path, settings) -> bool:
 HABITS, QUESTIONS = "habits", "questions"
 #: Beside the bank, never in it (`sleep_local`): ``{step: [[conversation ids of a batch], …]}``, batches in the order read.
 OWED_FILE = "finish_owed.json"
-#: In the same file: ``{question id: hash}`` of the questions a pass that was stopped had read already (`asked_hash`).
+#: In the same file, what a pass that was stopped had read already: ``{question id: {"q": hash of the question, "read":
+#: [hash of a line, …]}}``.
 ASKED = "asked"
 
 
@@ -168,7 +173,7 @@ def _read_owed(memory_path) -> dict:
     asked = raw.get(ASKED)
     return {**{step: [[str(i) for i in batch if i] for batch in raw.get(step) or [] if isinstance(batch, list)]
                for step in (HABITS, QUESTIONS)},
-            **({ASKED: {str(k): str(v) for k, v in asked.items()}} if isinstance(asked, dict) and asked else {})}
+            **({ASKED: {str(k): v for k, v in asked.items() if isinstance(v, dict)}} if isinstance(asked, dict) and asked else {})}
 
 
 def owe_reads(memory_path, ids, steps=(HABITS, QUESTIONS)) -> None:
@@ -210,21 +215,34 @@ def reads_paid(memory_path, step: str, *, left=()) -> None:
         sleep_local.remove(_owed_path(memory_path))
 
 
-def asked_hash(question: bytes, rows) -> str:
-    """One reading of a question: its file and the lines it was read against. Either one new, and it is read again."""
-    return hashlib.sha256(question + repr([tuple(r) for r in rows]).encode("utf-8")).hexdigest()[:16]
+def _hash(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()[:16]
 
 
-def asked(memory_path) -> dict[str, str]:
+def _line_hash(row) -> str:
+    """A line in its conversation, not its place among the others: that moves when a later batch says more."""
+    _tag, episode_id, line = row
+    return _hash(f"{episode_id}\n{line}".encode("utf-8"))
+
+
+def asked(memory_path) -> dict[str, dict]:
     return _read_owed(memory_path).get(ASKED) or {}
 
 
-def note_asked(memory_path, question_id: str, reading: str) -> None:
+def not_read_yet(was: dict | None, question: bytes, rows) -> list:
+    """The lines a question was not read against yet; all of them when the question itself changed."""
+    read = set(was.get("read") or ()) if was and was.get("q") == _hash(question) else set()
+    return [row for row in rows if _line_hash(row) not in read]
+
+
+def note_asked(memory_path, question_id: str, question: bytes, rows) -> None:
     from api.services import sleep_local
 
     owed = _read_owed(memory_path)
     if owed[QUESTIONS]:   # nothing owed, nothing to go on with
-        owed[ASKED] = {**(owed.get(ASKED) or {}), question_id: reading}
+        was = (owed.get(ASKED) or {}).get(question_id) or {}
+        read = list(was.get("read") or ()) if was.get("q") == _hash(question) else []
+        owed[ASKED] = {**(owed.get(ASKED) or {}), question_id: {"q": _hash(question), "read": [*read, *map(_line_hash, rows)]}}
         sleep_local.write_json(_owed_path(memory_path), owed)
 
 

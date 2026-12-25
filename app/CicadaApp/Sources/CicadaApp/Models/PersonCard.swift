@@ -142,7 +142,7 @@ enum PersonFacts {
     /// "You said · Mar 12" — the belief's first evidence chip, in the chip's own words (DR-57).
     static func evidenceLine(_ claim: Claim, docs: EvidenceDocIndex, locale: Locale, timeZone: TimeZone) -> String? {
         guard let chip = EvidenceChipModel.chips(evidence: claim.evidence, sourceEpisodes: claim.sourceEpisodes,
-                                                 subjectId: claim.subject).first else { return nil }
+                                                 subjectId: claim.subject, days: claim.episodeDays).first else { return nil }
         return EvidenceLabel.chipText(chip, meta: docs.meta(chip.episode), locale: locale, timeZone: timeZone)
     }
 

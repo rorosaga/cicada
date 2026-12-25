@@ -84,14 +84,52 @@ def test_the_caps_count_in_the_pages_order(monkeypatch):
     assert [row["claim"] for row in audit] == ["n0", "n1", "n2"]
 
 
-def test_a_limit_halfway_keeps_every_claim_and_the_joins_already_answered():
-    judge = _Judge(seed=1, fail_on="thing 05")
+class _LimitAt(_Judge):
+    """The plan's limit comes on one page while as many calls as may overlap are in flight. Held by events, never by a wait:
+    that page's call fails only once the others beside it have started, and those answer only once the limit is known (the
+    lane that met it has stopped, `known`)."""
+
+    def __init__(self, page: int, known: threading.Event):
+        super().__init__()
+        self.page, self.known, self.full = page, known, threading.Event()
+        self.held: list[int] = []
+
+    def __call__(self, prompt):
+        page = next(i for i in range(PAGES) if f"thing {i:02d}" in prompt)
+        if "EARLIER" not in prompt and page >= self.page:
+            with self.lock:
+                self.held.append(page)
+                if len(self.held) == side_by_side.TOGETHER:
+                    self.full.set()
+            if page == self.page:
+                assert self.full.wait(10), "the calls beside it never started"
+                self.prompts.append(prompt)
+                raise engine_errors.EngineExhausted("the plan's window is spent")
+            assert self.known.wait(10), "the limit was never noticed"
+        return super().__call__(prompt)
+
+
+def test_a_limit_halfway_keeps_every_claim_and_the_joins_already_answered(monkeypatch):
+    """What is promised: once the limit is known, no further page's reading STARTS. The ones in flight finish and count."""
+    known = threading.Event()
+
+    class Pool(side_by_side.ThreadPoolExecutor):
+        def submit(self, *args, **kwargs):
+            lane = super().submit(*args, **kwargs)
+            lane.add_done_callback(lambda _lane: known.set())      # the first lane to stop is the one that met the limit
+            return lane
+
+    monkeypatch.setattr(side_by_side, "ThreadPoolExecutor", Pool)
+    judge = _LimitAt(5, known)
     audit, claims = _run(judge)
     assert len(claims) == 2 * PAGES
-    joined = {row["claim"] for row in audit}
-    assert {f"n{i}" for i in range(5)} <= joined and not {"n5", "m5"} & joined, "that page keeps its words"
+    in_flight = {5 + i for i in range(side_by_side.TOGETHER)}
+    assert set(judge.held) == in_flight, "no further page is asked once the limit is known"
     reads = [p for p in judge.prompts if "EARLIER" not in p]
-    assert len(reads) <= 6 + side_by_side.TOGETHER, "no further page is asked once the limit is met"
+    assert len(reads) == 5 + side_by_side.TOGETHER
+    joined = {row["claim"] for row in audit}
+    assert {f"n{i}" for i in [*range(5), *in_flight - {5}]} <= joined, "what was answered counts"
+    assert not {"n5", "m5"} & joined, "that page keeps its words"
 
 
 @pytest.mark.parametrize("fail_on", [None, "part 4"])

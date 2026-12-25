@@ -153,7 +153,7 @@ def test_a_question_five_batches_touched_is_one_read_and_quotes_the_right_conver
                     else f"user: I moved Example Gadget again, time {n}.")
     ti._commit(memory)
     calls: list = []
-    fn = ti._fake({"answered": True, "answer": "the soldering station on my desk", "states": True, "conversation": "C3",
+    fn = ti._fake({"answered": True, "answer": "the soldering station on my desk", **ti.IS_IT, "conversation": "C3",
                    "quote": "Example Gadget is the soldering station on my desk"}, calls)
     report = asyncio.run(inbox_tend.tend(memory, ti._Settings(memory), episodes=[], run_policy=False, llm_fn=fn,
                                          batches=[[i] for i in ids]))

@@ -28,7 +28,7 @@ from api.services import engine_errors
 
 #: Why a drain stopped before it read everything it froze. ``reserve`` is the
 #: person's "leave room in my plan" line (a soft stop that keeps the batch).
-STOP_REASONS = ("cancelled", "plan_limit", "engine", "bank_switched", "error", "reserve", "busy")
+STOP_REASONS = ("cancelled", "plan_limit", "engine", "bank_switched", "error", "reserve", "busy", "update")
 
 #: Why one conversation could not be read (a closed enum: ids and enums only).
 UNREAD_REASONS = ("empty_answer", "timed_out", "unparseable", "refused", "other")
@@ -192,6 +192,12 @@ class DrainState:
     questions_run: bool = False
     question_steps: dict | None = None
     ended_mono: float | None = None
+    #: `sleep_update`: how often this run made room for an update and for which versions (``None``: never), the reading
+    #: options it started with, and the pages its finishing pass has been to, for the leg that goes on after one.
+    updates: dict | None = None
+    options: dict | None = None
+    finish_seen: set[str] = field(default_factory=set)
+    finish_failed: dict[str, set[str]] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False, compare=False)
 
     @property

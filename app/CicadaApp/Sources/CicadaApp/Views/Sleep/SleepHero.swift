@@ -304,7 +304,7 @@ struct SleepControlRow: View {
         if sleepVM.isRunning {
             if draining { pauseButton } else { cancelButton }
         } else if let paused {
-            continueButton(paused)
+            if paused.goesOnAfterUpdate { pauseButton } else { continueButton(paused) }
         } else {
             consolidateButton(short: short)
         }
@@ -425,7 +425,7 @@ struct SleepControlRow: View {
         }
         .buttonStyle(.cicadaPlain)
         .disabled(sleepVM.isCancelling)
-        .help(filing ? Copy.SleepV5.filingWhisper : Copy.SleepV5.pauseHelp)
+        .help(paused != nil ? Copy.SleepV5.keepPaused : filing ? Copy.SleepV5.filingWhisper : Copy.SleepV5.pauseHelp)
         .accessibilityLabel(sleepVM.isCancelling ? Copy.SleepV5.pausing : Copy.SleepV5.pause)
     }
 
