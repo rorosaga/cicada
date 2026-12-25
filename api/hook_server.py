@@ -18,6 +18,7 @@ import hmac
 import json
 import os
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -44,6 +45,12 @@ SWITCH_S = 0.0005
 #: The machine pages an idle process out (the owner's swap was 13.9 of 14.3 GB): the first note after a pause then
 #: paid ~350 MB of page-ins and timed out. A light note every this many seconds keeps what a note reads resident.
 KEEP_WARM_S = 20.0
+#: A stale index is caught up once no answer is being built and none was for this long. Groups of agents are written to
+#: at once (4 to 10 sessions within a second, 40 of the 60 notes lost on 2026-12-24), and the catch-up the first answer
+#: started then ran beside the rest of the group.
+QUIET_S = 0.5
+#: Messages that never pause still get a current index: a catch-up waits no longer than this.
+CATCH_UP_WITHIN_S = 10.0
 
 
 def _post_embed(model: str, texts: list[str], is_query: bool, timeout: float) -> list | None:
@@ -197,6 +204,53 @@ def keep_warm(memory_root: Path) -> None:
         logger.debug(f"hook server: keep-warm skipped ({type(exc).__name__})")
 
 
+class CatchUp:
+    """The catch-up of a stale index, held until the answers are out (:data:`QUIET_S`). Event loop only."""
+
+    def __init__(self) -> None:
+        self.answering = 0
+        self._banks: list = []
+        self._since = 0.0
+        self._timer: asyncio.TimerHandle | None = None
+
+    def later(self, banks) -> None:
+        """``capture.hook_context_answer`` names the banks its note found stale, once its answer is built."""
+        if banks and not self._banks:
+            self._since = time.monotonic()
+        self._banks.extend(banks)
+        self._again()
+
+    def _again(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+        self._timer = asyncio.get_running_loop().call_later(QUIET_S, self._run) if self._banks else None
+
+    def _run(self) -> None:
+        from api.services import search_index
+
+        self._timer = None
+        if self.answering and time.monotonic() - self._since < CATCH_UP_WITHIN_S:
+            self._again()
+            return
+        banks, self._banks = self._banks, []
+        search_index.catch_up(banks)
+
+
+def every_thread_for_the_person() -> None:
+    """In this process only: every thread runs as work a person waits on (``osproc.for_the_person``). On a Mac with 40
+    builds running, a note's 60-100 ms of work got an ordinary thread's turn and took 0.3-1.5 s. The background threads
+    too: one of them holding the interpreter while the system runs a build in its place holds every note up. The
+    process's whole day is about 3% of one core."""
+    run = threading.Thread.run
+
+    def raised(self) -> None:
+        osproc.for_the_person()
+        run(self)
+
+    osproc.for_the_person()
+    threading.Thread.run = raised
+
+
 async def _keep_warm_loop(memory_root: Path, last_answer: list) -> None:
     while True:
         await asyncio.sleep(KEEP_WARM_S)
@@ -225,6 +279,7 @@ def create_app(parent: int | None = None) -> FastAPI:
 
     pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="cicada-hook-embed")
     last_answer = [0.0]
+    catch_up = CatchUp()
 
     @contextlib.asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -257,9 +312,11 @@ def create_app(parent: int | None = None) -> FastAPI:
             except Exception as exc:  # noqa: BLE001 — the word order stands
                 logger.debug(f"hook server: prefetch skipped ({type(exc).__name__})")
         held_token = _PREFETCH.set(held)
+        catch_up.answering += 1
         try:
-            return await capture.hook_context_answer(req, get_settings().memory_root, defer_catch_up=True)
+            return await capture.hook_context_answer(req, get_settings().memory_root, catch_up_later=catch_up.later)
         finally:
+            catch_up.answering -= 1
             _PREFETCH.reset(held_token)
             ANSWER_BY.reset(token)
             last_answer[0] = time.monotonic()
@@ -279,6 +336,7 @@ def main(argv=None) -> int:
     import uvicorn
 
     sys.setswitchinterval(SWITCH_S)
+    every_thread_for_the_person()
     logger.remove()
     logger.add(sys.stderr, level="WARNING")
     path = Path(args.uds)

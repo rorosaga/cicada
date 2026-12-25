@@ -20,6 +20,8 @@ module is the one place that knows the difference; ``test_osproc.py`` holds the 
   ``cmd.exe``, which reads its arguments as text of its own language: a line break ends the command, ``%NAME%`` is
   replaced, and past a quote an ``&`` starts another program. Such a line is refused, never rewritten.
 
+* :func:`for_the_person`: this thread's work is what a person is waiting on (macOS; elsewhere nothing changes).
+
 Stdlib only: the hooks load this file by path (``hook_os``).
 """
 from __future__ import annotations
@@ -51,6 +53,36 @@ if WINDOWS:
     _k32.QueryFullProcessImageNameW.argtypes = (wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
                                                 ctypes.POINTER(wintypes.DWORD))
     _k32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+
+
+#: ``QOS_CLASS_USER_INTERACTIVE`` (``sys/qos.h``): work a person is waiting on.
+_QOS_USER_INTERACTIVE = 0x21
+
+
+def _raiser():
+    if sys.platform != "darwin":
+        return None
+    import ctypes
+
+    try:
+        call = ctypes.CDLL(None).pthread_set_qos_class_self_np
+    except (OSError, AttributeError):
+        return None
+    call.argtypes, call.restype = [ctypes.c_uint, ctypes.c_int], ctypes.c_int
+    return call
+
+
+_RAISE = _raiser()
+
+
+def for_the_person() -> bool:
+    """This thread's work is something the person is waiting on right now: on macOS the system then runs it before
+    ordinary work (a build, a test run), which otherwise gets the same turn. A thread sets it for itself only, and a new
+    thread never inherits it. For short work alone. Whether it was set; elsewhere nothing changes."""
+    try:
+        return _RAISE is not None and _RAISE(_QOS_USER_INTERACTIVE, 0) == 0
+    except Exception:  # noqa: BLE001 - an ordinary turn is what every thread had
+        return False
 
 
 def group() -> dict:
