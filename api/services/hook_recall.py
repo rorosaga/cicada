@@ -760,7 +760,8 @@ def _in_time(ranks, memory_path: Path, prompt: str, deadline: float | None, cloc
         return ranks(memory_path, prompt)
     asked = _RANKS.submit(contextvars.copy_context().run, ranks, memory_path, prompt)
     try:
-        return asked.result(timeout=max(0.0, deadline - clock() - RANKS_RESERVE_S))
+        # At most a minute, which no note has: Windows refuses a wait of more than about 49 days.
+        return asked.result(timeout=min(60.0, max(0.0, deadline - clock() - RANKS_RESERVE_S)))
     except TimeoutError:
         asked.cancel()
         return None

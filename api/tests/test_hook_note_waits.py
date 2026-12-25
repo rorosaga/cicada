@@ -131,3 +131,20 @@ def test_pages_already_built_go_out_when_the_open_question_is_late(client, monke
     finally:
         go.set()
     assert got["reason"] == "injected" and got["injected"] == ["alpha-project"] and "Alpha Project" in got["additionalContext"]
+
+
+def test_a_far_deadline_is_a_wait_every_system_accepts(tmp_path, monkeypatch):
+    """Windows refuses a wait of more than about 49 days (``OverflowError``); the Mac's limit is 292 years."""
+    asked: list[float] = []
+
+    class Pool:
+        def submit(self, fn, *args):
+            return self
+
+        def result(self, timeout):
+            asked.append(timeout)
+            return {"alpha-project": 1}
+
+    monkeypatch.setattr(hook_recall, "_RANKS", Pool())
+    assert hook_recall._in_time(None, tmp_path, "alpha", 10**9, lambda: 0.0) == {"alpha-project": 1}
+    assert asked == [60.0]
