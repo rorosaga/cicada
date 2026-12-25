@@ -22,7 +22,7 @@ import yaml
 
 from api.models.schemas import InboxResolveRequest
 from api.services import dedup_sweep, entity_merge, inbox_service, markdown_parser, role_people
-from api.services.claims import Claim, write_claims
+from api.services.claims import Claim, Evidence, write_claims
 
 OWNER = "alpha-owner"
 
@@ -75,6 +75,16 @@ def _page(memory: Path, eid: str, fm: dict, prose: str = "## Summary\nA person."
     body = write_claims(prose, claims) if claims else prose
     markdown_parser.write(memory / "entities" / f"{eid}.md",
                           {"type": "person", "status": "active", "confidence": 0.8, **fm}, body)
+
+
+def _said_father(memory: Path) -> Claim:
+    """Bob is the owner's father in the person's own quoted words: a claim or an edge alone merges nobody (G274)."""
+    ep, said = "ep_2026-01-02_001", "my dad Bob Example fixed the gate"
+    markdown_parser.write(memory / "episodes" / f"{ep}.md", {"id": ep, "timestamp": "2026-01-02T10:00:00+00:00"},
+                          f"user: {said}\n")
+    return Claim(id="c-father", text="father of", subject="bob-example", predicate="father-of", object=OWNER,
+                 valid_from="2026-01-02", source_episodes=[ep],
+                 evidence=[Evidence(episode=ep, start=6, end=6 + len(said), kind="user")])
 
 
 def _bank(tmp_path: Path, old: str, new: str, *, old_fm: dict, new_fm: dict | None) -> Path:
@@ -224,8 +234,7 @@ def _door_repair_merge(tmp_path):
     _page(memory, "bob-example", {"name": "Bob Example"}, claims=[
         Claim(id="c-new-1", text="works at", subject="bob-example", predicate="works-at", object="gamma",
               valid_from="2026-01-02"),
-        Claim(id="c-father", text="father of", subject="bob-example", predicate="father-of", object=OWNER,
-              valid_from="2026-01-02")])
+        _said_father(memory)])
     _git(memory, "add", "-A")
     _git(memory, "commit", "-q", "-m", "evidence")
     plan = role_people.apply(memory, sleep_running=lambda: False)
@@ -264,8 +273,7 @@ def test_the_repairs_own_writes_never_make_a_later_page_dirty(tmp_path):
     memory = _bank(tmp_path, "alpha-owner's-father", "bob-example", old_fm={"name": "Alpha Owner's father"},
                    new_fm={"name": "Bob Example"})
     _page(memory, "bob-example", {"name": "Bob Example"}, claims=[
-        Claim(id="c-father", text="father of", subject="bob-example", predicate="father-of", object=OWNER,
-              valid_from="2026-01-02")])
+        _said_father(memory)])
     for i, role in enumerate(("friend", "teacher", "mentor", "neighbor", "cousin")):
         eid = f"alpha-owner's-{role}"
         _page(memory, eid, {"name": f"Alpha Owner's {role}"}, f"## Summary\nKnows [[Alpha Owner's father]] ({i}).")
@@ -274,7 +282,7 @@ def test_the_repairs_own_writes_never_make_a_later_page_dirty(tmp_path):
         for r in ("friend", "teacher", "mentor", "neighbor", "cousin")]
     (memory / "graph_edges.yaml").write_text(yaml.safe_dump({"edges": edges}, sort_keys=False))
     (memory / "episodes" / "ep_2026-10-01_001.md").write_text("an unrelated episode someone is writing\n")
-    _git(memory, "add", "-A", "--", "entities", "graph_edges.yaml")
+    _git(memory, "add", "-A", "--", "entities", "graph_edges.yaml", "episodes/ep_2026-01-02_001.md")
     _git(memory, "commit", "-q", "-m", "seed")
 
     plan = role_people.apply(memory, sleep_running=lambda: False)
