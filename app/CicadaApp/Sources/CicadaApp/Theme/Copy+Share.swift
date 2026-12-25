@@ -16,7 +16,7 @@ extension Copy {
         static let namePrompt = "Their name"
         static let reading = "Reading these pages…"
         /// Said word for word as `said_words` holds it: change one and the other is no longer true.
-        static let conversations = "No conversation goes, nor six words in a row from one you have here."
+        static let conversations = "No conversation goes, and no line repeats six words in a row from the ones its page comes from."
         private static func they(_ name: String) -> String { name.isEmpty ? "They" : name }
 
         /// What a page gives, on its row.
@@ -59,9 +59,17 @@ extension Copy {
             return parts
         }
         static let leftTitle = "Left out"
-        static let leftDetail = "Tick a line to give it too."
+        static let leftDetail = "Tick a line to give it too. One with no box stays."
         static let othersTitle = "Others told you"
         static let unsourcedTitle = "No conversation behind it"
+        /// Why a line that is shown can't be ticked.
+        static func stays(_ why: String?) -> String? {
+            switch why {
+            case "said": "Repeats a conversation"
+            case "gone": "Its conversation is gone"
+            default: nil
+            }
+        }
         static func neverGo(_ kept: [String: Int]) -> String { "\(never(kept).joined(separator: ", ")): never in this file." }
         static func more(_ n: Int) -> String { "\(count(n, "older fact", "older facts")) left out: this page is too long to read through." }
         static func morePages(_ n: Int) -> String { "\(count(n, "more page", "more pages")) left out. Export \(n == 1 ? "it" : "them") in another file." }

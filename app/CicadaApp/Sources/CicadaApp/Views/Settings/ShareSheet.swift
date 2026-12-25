@@ -46,9 +46,14 @@ struct ShareSheet: View {
             switch step {
             case .review: (page.id, [])
             case .read: (page.id, model.given(page))
-            case .left: (page.id, model.isOn(page) ? page.lines.filter { $0.state == .others || $0.state == .unsourced } : [])
+            case .left: (page.id, model.isOn(page) ? page.lines.filter(canBeListed) : [])
             }
         })
+    }
+
+    /// *Left out* lists all that stays but the secrets.
+    private static func canBeListed(_ line: ShareLook.Line) -> Bool {
+        line.state == .others || line.state == .unsourced || line.staysShown
     }
 
     private func go(_ next: Step) {
@@ -111,7 +116,7 @@ struct ShareSheet: View {
     }
 
     private var hasLeft: Bool {
-        (model.look?.pages ?? []).filter(model.isOn).contains { $0.lines.contains { $0.state == .others || $0.state == .unsourced } }
+        (model.look?.pages ?? []).filter(model.isOn).contains { $0.lines.contains(where: Self.canBeListed) }
     }
 
     private func pageRow(_ page: ShareLook.Page) -> some View {
@@ -157,7 +162,7 @@ struct ShareSheet: View {
     private var left: some View {
         head(Copy.Share.leftTitle, Copy.Share.leftDetail)
         list { page, line in lineRow(line, in: page, whose: true) }
-        if !model.kept.isEmpty { quiet(Copy.Share.neverGo(model.kept)) }
+        if !model.secret.isEmpty { quiet(Copy.Share.neverGo(model.secret)) }
         done
     }
 
@@ -192,19 +197,24 @@ struct ShareSheet: View {
 
     private func lineRow(_ line: ShareLook.Line, in page: ShareLook.Page, whose: Bool = false) -> some View {
         let day = DayWords.day(iso: line.date, .long)
-        let why = !whose ? nil : line.state == .others ? Copy.Share.othersTitle : Copy.Share.unsourcedTitle
+        let why = !whose ? nil : line.staysShown ? Copy.Share.stays(line.why) : line.state == .others ? Copy.Share.othersTitle : Copy.Share.unsourcedTitle
         let under = [why, day].compactMap { $0 }.joined(separator: " · ")
-        return Toggle(isOn: Binding(get: { model.isOn(line, in: page) }, set: { model.set(line, in: page, $0) })) {
-            VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
-                Text(line.text).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary)
-                if !under.isEmpty { Text(under).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, CicadaTheme.spacingXS)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+        let words = VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
+            Text(line.text).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary)
+            if !under.isEmpty { Text(under).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary) }
         }
-        .toggleStyle(.checkbox)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.leading, CicadaTheme.spacingXS)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        return Group {
+            if line.staysShown {          // its words where the others' are, with no box
+                Toggle(isOn: .constant(false)) { words.hidden() }.toggleStyle(.checkbox).hidden().overlay(alignment: .trailing) { words }
+            } else {
+                Toggle(isOn: Binding(get: { model.isOn(line, in: page) }, set: { model.set(line, in: page, $0) })) { words }
+                    .toggleStyle(.checkbox)
+            }
+        }
         .padding(.vertical, CicadaTheme.spacingXS)
         .padding(.horizontal, CicadaTheme.spacingMD)
     }

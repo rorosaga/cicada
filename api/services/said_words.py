@@ -8,11 +8,12 @@ A line repeats one when a conversation has, in the same order:
 
 Words are compared as words: capitals, accents, punctuation, bold, links and line breaks make no difference, and a date or
 a time is one word. Where a script puts no space between words each character is one, so there a shorter run is enough.
-Everything in the conversation's file is read, its title too, whoever said it. Names and ordinary phrases are shorter than
-six words; on the made-up memories the consolidation tests fill, about one line in ten repeats that much.
+Everything in the conversation's file is read, its title too, whoever said it. On the made-up memories the consolidation
+tests fill, about one line in ten repeats that much.
 
-One pass over the conversations answers for every line. No model, nothing is written, and what is found is a yes, never
-the words or where they were."""
+**Which conversations** is the caller's to say, line by line (`for_someone`): six ordinary words found somewhere in
+thousands of conversations are no quote. One pass answers for every line. No model, nothing is written, and what is found
+is a yes, never the words or where they were."""
 from __future__ import annotations
 
 import html
@@ -64,21 +65,24 @@ class Repeats:
     def __init__(self, lines, names=()):
         self._lines = {text: _asked(text) for text in lines}
         self._names = {text: set(_runs(words(text), RUN)) for text in names}
-        self._open: dict[int, set[tuple[str, ...]]] = {}
+        self._runs: dict[int, set[tuple[str, ...]]] = {}
         for asked in (*self._lines.values(), *self._names.values()):
             for run in asked:
-                self._open.setdefault(len(run), set()).add(run)
-        self._said: set[tuple[str, ...]] = set()
+                self._runs.setdefault(len(run), set()).add(run)
+        self._said: dict[tuple[str, ...], set[str]] = {}      # what was found, and in which conversations
 
-    def read(self, conversation: str) -> None:
-        found = words(conversation) if self._open else []
-        for n, runs in self._open.items():
-            hit = runs.intersection(_runs(found, n))
-            self._said |= hit
-            runs -= hit
+    def read(self, eid: str, conversation: str) -> None:
+        found = words(conversation) if self._runs else []
+        for n, runs in self._runs.items():
+            for run in runs.intersection(_runs(found, n)):
+                self._said.setdefault(run, set()).add(eid)
 
-    def line(self, text: str) -> bool:
-        return not self._said.isdisjoint(self._lines[text])
+    def line(self, text: str, among: set[str] | None = None) -> bool:
+        """``among``: the conversations it is compared with; None is every one that was read."""
+        return self._any(self._lines[text], among)
 
-    def name(self, text: str) -> bool:
-        return not self._said.isdisjoint(self._names[text])
+    def name(self, text: str, among: set[str] | None = None) -> bool:
+        return self._any(self._names[text], among)
+
+    def _any(self, asked: set[tuple[str, ...]], among: set[str] | None) -> bool:
+        return any(run in self._said and (among is None or not among.isdisjoint(self._said[run])) for run in asked)

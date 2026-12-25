@@ -36,7 +36,7 @@ EPISODES = {
     "ep_2026-05-01_001": ({"source": "claude-code"}, f"user: {TOLD}\nassistant: Noted.\n"),
     "ep_2026-05-02_001": ({"source": "whatsapp", "correspondent": {"name": "Bob Example", "kind": "person"}},
                           f"user: {TOLD} Again.\nspeaker:Bob: {BOB}\n"),
-    "ep_2026-05-03_001": ({"source": "claude-code"}, f"user: the bench opens with {SECRET}\nassistant: Kept.\n"),
+    "ep_2026-05-03_001": ({"source": "claude-code"}, f"user: {OPENS}\nassistant: Kept.\n"),
     "ep_2026-05-04_001": ({"source": "saved", "evidence_kind": "assistant"}, f"{SAVED}\n"),
     "ep_2026-05-05_001": ({"source": "calendar", "origin": "calendar"}, "Arm review with the lab.\n"),
     "ep_2026-05-06_001": ({"source": "claude-code"},
@@ -322,7 +322,7 @@ def _strings(value) -> list[str]:
 @pytest.mark.parametrize("password", [None, PASSWORD])
 def test_no_line_of_the_file_repeats_a_conversation_by_any_road(mac, password, cited):
     """On the bytes of the file, with every line ticked that can be. ``cited``: the page says which conversation it comes
-    from, or doesn't: a line is compared with all of them."""
+    from, or doesn't, and then a line is compared with all of them."""
     bank, http = mac
     texts, rows, claims = ["Alpha sorts parts for the lab."], {}, []
     for n, (kind, line, said, who) in enumerate(ROADS.values(), 1):
@@ -340,10 +340,11 @@ def test_no_line_of_the_file_repeats_a_conversation_by_any_road(mac, password, c
     bank_index.invalidate()
     looked = _look(http, pages=[PROJECT])
     page = looked["pages"][0]
-    shown = " ".join(_words(json.dumps(looked, ensure_ascii=False)))
-    for road, (_kind, _line, said, _who) in ROADS.items():
-        assert " ".join(_words(said)) not in shown, road
-    assert [ln["why"] for ln in page["lines"] if ln["state"] == "never"] == ["said"] * len(ROADS)
+    # The person sees each, with why it stays.
+    held = {" ".join(_words(ln["text"])) for ln in page["lines"] if (ln["state"], ln["why"]) == ("never", "said") and ln["id"]}
+    for road, (_kind, line, _said_, _who) in ROADS.items():
+        assert " ".join(_words(line.replace("(https://x.example/a)", ""))) in held, road
+    assert len(held) == len(ROADS)
     assert not page["nameStays"]
     got = _export(http, looked, picks=_picks(looked, ("go", "others", "unsourced")), password=password)
     assert got.status_code == 200
@@ -355,14 +356,62 @@ def test_no_line_of_the_file_repeats_a_conversation_by_any_road(mac, password, c
     assert _export(http, looked, picks={PROJECT: [line.id]}).json()["code"] == "changed"
 
 
-def test_what_the_person_typed_on_the_page_still_goes_and_a_conversation_about_it_later_stops_it(mac):
+def test_a_line_with_no_record_is_compared_with_every_conversation(mac):
     bank, http = mac
     looked = _look(http, pages=[PROJECT])
-    assert "go" in {ln["state"] for ln in looked["pages"][0]["lines"] if ln["text"] == MINE}
-    _said(bank, 1, f"user: {MINE}")
+    assert _states(looked["pages"][0])[TYPED] == "unsourced"
+    picks = _picks(looked, ("go", "unsourced"))
+    _said(bank, 1, f"user: {TYPED}")
     bank_index.invalidate()
-    assert _export(http, looked).json()["code"] == "changed"
-    assert MINE not in _states(_look(http, pages=[PROJECT])["pages"][0])
+    assert _export(http, looked, picks=picks).json()["code"] == "changed"
+    assert _states(_look(http, pages=[PROJECT])["pages"][0])[TYPED] == "never"
+
+
+def test_the_same_words_by_chance_in_another_conversation_hold_nothing_back(mac):
+    """Six ordinary words are somewhere in any large memory. A line that says where it comes from is compared with that."""
+    bank, http = mac
+    before = _states(_look(http, pages=[PROJECT])["pages"][0])
+    _said(bank, 1, f"user: {MINE} {MIXED} The arm has six joints. {THEIRS}")
+    bank_index.invalidate()
+    assert before[MINE] == "go" and _states(_look(http, pages=[PROJECT])["pages"][0]) == before
+
+
+def test_a_fact_is_compared_with_every_conversation_its_page_comes_from(mac):
+    """Its words may be from the one beside the one it cites, and that fact may have stopped being true."""
+    bank, http = mac
+    words = "the shoulder came loose twice in one week"
+    eid = _said(bank, 1, f"user: {words}")
+    old = Evidence(episode=eid, start=0, end=0, kind="reasoning")
+    _page(bank, PROJECT, "Alpha Project", "project", "Alpha sorts parts.", {}, [
+        _claim("a", f"In June {words}", [_ev("ep_2026-05-01_001", TOLD)]),
+        _claim("b", "The shoulder is loose", [old], valid_to="2026-06-02")])
+    bank_index.invalidate()
+    assert _states(_look(http, pages=[PROJECT])["pages"][0])[f"In June {words}"] == "never"
+
+
+@pytest.mark.parametrize("who", [{"origin": "mcp"}, {"session_id": "s-1"}, {"origin": "manual_edit", "source_trust": "user_stated", "observer": OWNER}],
+                         ids=["agent", "agent-session", "person"])
+def test_what_was_written_by_hand_is_compared_with_every_conversation(mac, who):
+    """The road another conversation's words take: an agent looks one up word for word and writes it down as a fact of its
+    own, citing the conversation it is in, or the person pastes it."""
+    bank, http = mac
+    words = "the shoulder came loose twice in one week"
+    _said(bank, 1, f"user: {words}")
+    _page(bank, PROJECT, "Alpha Project", "project", "Alpha sorts parts.", {}, [
+        _claim("a", f"In June {words}", [_ev("ep_2026-05-01_001", TOLD)], **who)])
+    bank_index.invalidate()
+    assert _states(_look(http, pages=[PROJECT])["pages"][0])[f"In June {words}"] == "never"
+
+
+def test_a_password_in_a_line_that_stays_for_another_reason_is_still_never_shown(mac):
+    bank, http = mac
+    private_store.path(bank, "ep_2026-05-01_001").unlink()
+    _page(bank, PROJECT, "Alpha Project", "project", "Alpha sorts parts.", {}, [
+        _claim("a", f"The bench opens with {SECRET}", [
+            _ev("ep_2026-05-03_001", SECRET), Evidence(episode="ep_2026-05-01_001", start=0, end=4, kind="user")])])
+    bank_index.invalidate()
+    looked = _look(http, pages=[PROJECT])
+    assert SECRET not in json.dumps(looked) and "password" in {ln["why"] for ln in looked["pages"][0]["lines"]}
 
 
 def test_a_line_that_rests_on_a_conversation_that_is_gone_stays(mac):
@@ -370,7 +419,7 @@ def test_a_line_that_rests_on_a_conversation_that_is_gone_stays(mac):
     private_store.path(bank, "ep_2026-05-01_001").unlink()
     bank_index.invalidate()
     page = _look(http, pages=[PROJECT])["pages"][0]
-    assert MINE not in _states(page) and "gone" in {ln["why"] for ln in page["lines"]}
+    assert _states(page)[MINE] == "never" and "gone" in {ln["why"] for ln in page["lines"]}
 
 
 def test_a_page_named_in_a_conversations_words_gives_nothing_and_says_so(mac):
@@ -389,8 +438,10 @@ def test_ordinary_words_in_common_are_not_a_quote():
 
     lines = ["Alpha Project uses the gripper from the lab", "It weighs 5:10 on 2026-05-02.", "Bob's arm"]
     asked = Repeats(lines, ["Alpha Project"])
-    asked.read("user: the gripper from the lab broke, so alpha project uses tape. Bobs arms. On 2026-05-02 at 5:10 it fell")
-    assert not any(asked.line(line) for line in lines) and not asked.name("Alpha Project")
+    asked.read("ep_a", "user: the gripper from the lab broke, so alpha project uses tape. Bobs arms. On 2026-05-02 at 5:10 it fell")
+    asked.read("ep_b", "user: alpha project uses the gripper from the lab")
+    assert asked.line(lines[0]) and asked.line(lines[0], {"ep_b"}) and not asked.line(lines[0], {"ep_a"})
+    assert not any(asked.line(line, {"ep_a"}) for line in lines) and not asked.name("Alpha Project")
 
 
 def test_a_file_for_someone_waits_for_the_cicada_that_can_open_it(mac):

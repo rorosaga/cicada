@@ -13,10 +13,11 @@ What someone else said or wrote (a message, a meeting, a saved page, a file that
 with no conversation on record is ``unsourced``. Both stay out until the person ticks that line.
 
 **What no tick moves** is ``never``, here or in a request: a password, card, ID or phone number; anything from a locked
-note; and **a line that repeats a conversation** (`said_words`), whoever said it and wherever it was said. A fact that is
-the person's own sentence word for word is one: it says how they said it, and what goes to somebody else is only what is
-so. A line that rests on a conversation that is gone can't be compared with it, so it stays too. Nothing is
-reworded: the line stays whole, and is counted.
+note; and **a line that repeats a conversation** (`said_words`), whoever said it. A fact that is the person's own sentence
+word for word is one: it says how they said it, and what goes to somebody else is only what is so. It is compared with the
+conversations it rests on and the ones its page comes from; one with no record, or that a person or an agent wrote here
+themselves, with every one (:meth:`_Held._among`). A line that rests on a conversation that is gone can't be compared with
+it, so it stays too. Nothing is reworded: the line stays whole, and is listed with why, where a secret is only counted.
 
 **What was read is what goes.** Every line has an id made from its page and its words. The file is built again from the
 memory from the ids the person left ticked; one that isn't there any more stops it, in words, so nothing the person
@@ -80,11 +81,11 @@ class Line:
 
     def shown(self) -> dict:
         """What the person reads before they give it: everything the file would say of this line. One that never goes is
-        counted by its kind, and its words stay off the screen."""
-        if self.state == NEVER:
+        told by its kind; its words are shown when they are no secret, so the person sees what stays."""
+        if self.state == NEVER and self.why not in (SAID, GONE):
             return {"id": "", "kind": self.kind, "text": "", "date": None, "state": NEVER, "why": self.why}
         return {"id": self.id, "kind": self.kind, "text": self.text, "date": self.date, "state": self.state,
-                "why": None}
+                "why": self.why}
 
 
 @dataclass
@@ -247,16 +248,18 @@ class _Draft:
     claim: object | None = None
     date: str | None = None
     human: bool = False
+    by_hand: bool = False                  # written here by the person or an agent, not by Sleep
 
 
 @dataclass
 class _Page:
     name: str
     drafts: list[_Draft]
+    behind: set[str]                       # every conversation the page comes from
 
 
 def _read_page(bank: Path, page: str, names: dict[str, str]) -> _Page:
-    from api.services import markdown_parser, page_relevance, section_provenance
+    from api.services import evidence, markdown_parser, page_relevance, section_provenance
     from api.services.claim_reads import page_claims
     from api.services.claim_reconciler import is_human
     from api.services.claims import Evidence, is_current, is_mark, is_record
@@ -276,8 +279,13 @@ def _read_page(bank: Path, page: str, names: dict[str, str]) -> _Page:
         cited = {ev.episode for ev in rows}
         rows += [Evidence(episode=e) for e in claim.source_episodes or [] if e and e not in cited]
         out.append(_Draft(FACT, _plain(page_relevance.said(claim, names), names), [ev for ev in rows if ev.episode], claim,
-                          _day(claim.valid_from), is_human(claim)))
-    return _Page(names.get(page, page), [d for d in out if d.text])
+                          _day(claim.valid_from), is_human(claim),
+                          is_human(claim) or claim.origin == "mcp" or bool(claim.session_id)))
+    behind = {str(e) for e in (doc.frontmatter or {}).get("source_episodes") or []}
+    behind |= {ev.episode for rows in matched.values() for record in rows.values() for ev in record[1]}
+    for claim in page_claims(path) or []:            # the ones that stopped being true too
+        behind |= {*(claim.source_episodes or []), *(ev.episode for ev in claim.evidence or [])}
+    return _Page(names.get(page, page), [d for d in out if d.text], {e for e in behind if evidence.is_episode_id(e)})
 
 
 @dataclass
@@ -292,15 +300,28 @@ class _Held:
 
     def name_stays(self, page: str) -> bool:
         """A page named after a secret, or in a conversation's words, can't be given at all."""
-        name = self.pages[page].name
-        return self.secrets.kind(name) is not None or self.repeats.name(name)
+        held = self.pages[page]
+        return self.secrets.kind(held.name) is not None or self.repeats.name(held.name, held.behind or None)
 
-    def _why(self, line: _Draft, episodes: tuple[str, ...]) -> str | None:
+    @staticmethod
+    def _among(line: _Draft, page: _Page) -> set[str] | None:
+        """The conversations a line is compared with. Six ordinary words are somewhere in any large memory, so a line Sleep
+        wrote is held to the conversations it was written from. Another conversation's words get in by hand:
+        an agent looks one up word for word and writes it down as a fact or on the page, or the person pastes it. A fact
+        says who wrote it; an edited line of a page keeps no record (`page_edits`). Those are compared with every one."""
+        from api.services import evidence
+
+        cited = {ev.episode for ev in line.rows if evidence.is_episode_id(ev.episode)}
+        return None if line.by_hand or not cited else cited | page.behind
+
+    def _why(self, line: _Draft, page: _Page, episodes: tuple[str, ...]) -> str | None:
         """Why a line never goes, or None."""
         # The value of a fact is read too: a number may stand only there.
         said = f"{line.text}\n{line.claim.predicate}: {line.claim.object}" if line.claim is not None else line.text
-        return (self.sources.stays(line.rows) or self.secrets.kind(said, line.claim, episodes)
-                or (SAID if self.repeats.line(line.text) else None))
+        stays = self.sources.stays(line.rows)
+        # A secret is said before what may be shown.
+        return (stays if stays == LOCKED else None) or self.secrets.kind(said, line.claim, episodes) or stays \
+            or (SAID if self.repeats.line(line.text, self._among(line, page)) else None)
 
     def lines(self, page: str) -> tuple[list[Line], int]:
         """One page's lines, and how many more it has than anybody could read."""
@@ -316,7 +337,7 @@ class _Held:
                 more += 1
                 continue
             episodes = tuple(dict.fromkeys(ev.episode for ev in d.rows if ev.episode))
-            why = named or self._why(d, episodes)
+            why = self._why(d, held, episodes) or named
             state = NEVER if why else GO if d.human else self.sources.may_go(d.rows, one_is_enough=d.claim is not None)
             # A fact a line of the page already says is given once.
             if d.claim is not None and fact_policy.covered(d.text, told.get(state, [])):
@@ -354,7 +375,7 @@ def _held(root: Path, name: str, bank: Path, pages: list[str]) -> _Held:
     repeats = said_words.Repeats({d.text for p in read.values() for d in p.drafts}, {p.name for p in read.values()})
     try:
         for path in private_store.paths(private_store.folder(bank)):
-            repeats.read(private_store.read_text(path, errors="replace"))
+            repeats.read(path.stem, private_store.read_text(path, errors="replace"))
     except OSError:
         raise FileRefused(UNCHECKED, "unchecked", 500) from None
     return _Held(bank, names, read, _Sources(bank), _Secrets(root, name, bank), repeats)
