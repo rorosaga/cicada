@@ -73,6 +73,12 @@ def test_role(sources, marks, sent, expected):
     assert chat_marks.role(sources, marks, sent) == expected
 
 
+@pytest.mark.parametrize("by_record, expected", [(4, "person"), (5, "agent")])
+def test_a_chat_is_an_agents_when_half_of_all_its_turns_are_marked_so(by_record, expected):
+    """A chat the person leads can hold a third of agents' messages, and their own are often too short for a mark."""
+    assert chat_marks.role({"typed": 10}, ["a", "b", "c"], set(), by_record) == expected
+
+
 def _session(memory, eid, sid, *, title, when, prompt_marks=(), sent_marks=(), typed=0, reply="Done for now."):
     fm = {"id": eid, "timestamp": when, "last_turn_at": when, "source": "claude-code", "origin": "claude-code",
           "harness": "claude-code", "session_id": sid, "capture_kind": "transcript", "title": title,

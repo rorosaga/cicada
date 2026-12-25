@@ -288,7 +288,7 @@ def held_back(memory_path: Path, item: Reminder, chats: dict | None = None) -> b
     if item.via != "hook" or not item.session:
         return False
     try:
-        from api.services import chat_list, chat_marks
+        from api.services import chat_list
 
         index = chats if chats is not None else chat_list.index(Path(memory_path))
         sent = index.get("sent") or {}
@@ -296,8 +296,7 @@ def held_back(memory_path: Path, item: Reminder, chats: dict | None = None) -> b
             return True
         chat = (index.get("chats") or {}).get(item.session)
         if chat:
-            others = {m for m in chat["marks"] if sent.get(m, set()) - {item.session}}
-            return chat_marks.role(chat["sources"], chat["marks"], others) == "agent"
+            return chat_list.role_by_record(chat, sent) == "agent"
     except Exception as exc:  # noqa: BLE001 — a failed read never hides a reminder the person asked for
         logger.debug(f"reminders.held_back: {type(exc).__name__}")
     return False

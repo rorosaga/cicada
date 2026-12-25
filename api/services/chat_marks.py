@@ -38,6 +38,9 @@ MIN_CHARS = 30
 SENT_CAP = 3000
 PROMPT_CAP = 300
 AGENT_SHARE = 0.3
+#: The same by the turns `who_typed` marked, counted against every turn, short ones too: a chat the person leads can hold a
+#: third of agents' messages (measured 2026-12-25), so here it takes half.
+RECORD_SHARE = 0.5
 SALT_FILE = "chat-mark-salt"
 #: Claude Code's `promptSource` / `turnOrigin` values, by what they say of the turn's author.
 HEADLESS = frozenset({"sdk"})
@@ -158,8 +161,8 @@ def origin_of(line: dict) -> str:
     return "typed"
 
 
-def role(prompt_sources: dict | None, prompt_marks: list | None, sent_by_others: set[str]) -> str | None:
-    """``agent`` | ``person`` for a session, or ``None`` when its capture carries no marks (an older capture, another
+def role(prompt_sources: dict | None, prompt_marks: list | None, sent_by_others: set[str], by_record: int = 0) -> str | None:
+    """``agent`` | ``person`` for a session (``by_record``: how many of its turns `who_typed` marked as an agent's), or ``None`` when its capture carries no marks (an older capture, another
     computer's post): the list then calls it the person's."""
     sources = prompt_sources if isinstance(prompt_sources, dict) else {}
     marks = [m for m in (prompt_marks or []) if isinstance(m, str)]
@@ -168,6 +171,8 @@ def role(prompt_sources: dict | None, prompt_marks: list | None, sent_by_others:
         return None
     if typed == 0:
         return "agent" if int(sources.get("headless") or 0) + int(sources.get("peer") or 0) else None
+    if by_record and by_record >= RECORD_SHARE * sum(int(v or 0) for v in sources.values()):
+        return "agent"
     matched = sum(1 for m in marks if m in sent_by_others)
     return "agent" if marks and matched / max(len(marks), 1) >= AGENT_SHARE else "person"
 
