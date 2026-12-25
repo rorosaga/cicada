@@ -47,6 +47,27 @@ nothing masked; the sheet says so, and only a plain `true` asks for it. A value 
 a word of this bank and is masked only where it was said (`RARE_CONVERSATIONS`), as everywhere else. The file's layout is
 unchanged: one top folder named after the bank. There is no command-line export.
 
+**A memory as one file, for the person's other Mac** (proposed ruling, `TODO.md`; G279; `api/services/memory_file.py`,
+`sealed_memory.py`, `routers/memory_file.py`). `POST /banks/{name}/export/for-my-mac {password, numbers, recentlyDeleted}`
+answers a `.cicada` file: a stored zip of `cicada.json` (format, purpose, version, day: readable before the password, no
+name and no count), `key.age` (a key made for this file, sealed by the password) and `memory.age` (everything else, sealed
+to that key, so it streams: 400 MB in about a second in 20 MB of memory). Inside: `history.bundle` (a git bundle, never a
+`.git` folder), `outside.json` (what lives beside the memory: the deleted list, the hidden numbers, Recently Deleted) and
+`contents.json`, with each part's size and SHA-256. The memory is only read: what git has not saved yet goes into one
+commit in a scratch repository that borrows its objects. Hidden numbers and Recently Deleted can be left out; without the
+second, their words are rewritten out of the file's history too. **Never in it:** sign-ins and keys, contact photos,
+activity traces, derived indexes, and a locked note's words beyond what was kept before the lock. A password, always.
+
+*Opening one* takes three steps, on this computer only: `POST /memory-files` (the bytes, to `$CICADA_HOME/incoming`, a day
+at most), `…/open {password}` (what it holds and what can be done with it: `can`), `…/use {as}`. A Mac whose memory has no
+conversations opens it as a memory of its own (`open`, a new id); one that has some goes through the bring-in's review
+(`bring_in`, `headless/reach.md`); the same memory, known by its first commit or by an earlier bring-in, is never brought
+into itself (`beside`, with `why`). A newer format, a wrong sum or size, a cut file, a link, a nested repository or a
+password that asks for too much work is refused in words before anything of the person's changes; a part this Cicada does
+not know is named, never dropped in silence. Exports from before this file open too (`.zip`, `.zip.age`), taking only
+objects and refs from their `.git`, never its config or hooks. The two Macs do not stay in step afterwards, and the sheet
+says so. There is no command-line form.
+
 **One door for conversations** (G281 stage 2, slice 1; `api/services/private_store.py`). Every read, listing and write
 of a conversation goes through `private_store`, so a later slice can seal them behind it; until then each call does what
 the code it replaced did, byte for byte. A conversation is still named by `<memory>/episodes/<id>.md` (ids, citations by

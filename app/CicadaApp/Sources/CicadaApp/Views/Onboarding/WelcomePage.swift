@@ -21,6 +21,8 @@ struct WelcomePage: View {
     var onChooseDrops: (() -> Void)? = nil
     let onGetStarted: () -> Void
     let onTryDemo: () -> Void
+    /// G279 — a new Mac: the memory the person exported on their other one.
+    var onOpenExported: (() -> Void)? = nil
 
     @FocusState private var nameFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -65,6 +67,9 @@ struct WelcomePage: View {
                     OnboardingOutlinedButton(title: Copy.welcomeTryTheDemo, action: onTryDemo).disabled(busy)
                 }
                 Spacer(minLength: 0)
+                if let onOpenExported, mode != .rerun, found == nil {
+                    TextButton(title: Copy.MemoryFile.welcomeLink, action: onOpenExported).disabled(busy)
+                }
             }
             .padding(.top, CicadaTheme.spacingSM)
         }

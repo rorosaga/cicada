@@ -5957,6 +5957,15 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     phrase is masked in them and counted on the sheet, *Keep it* included; one switch, *Include history*, off, gives the
     whole folder with nothing masked, and says so. The memory itself is never changed. *Revisit when:* people turn the
     history on only to get one masked word back.
+**PROPOSED, not approved and without a number (export_build, 2026-12-25; the owner has been asked; G279, G132; would amend
+    rulings 55, 109 and 111d).** An export asks who it is for, and one for the person's own other Mac holds everything. Why:
+    a new Mac could only be paired while the old one was on, and the export that existed could not be opened by Cicada at
+    all. **The rule:** *For another Mac of mine* is one file, always behind a password, with every page, conversation and
+    earlier version, and the hidden phone numbers and Recently Deleted unless unticked; hidden numbers travel in no other
+    kind. Sign-ins and keys never go. On a Mac with no conversations it opens as the memory; on one that has some it goes
+    through the bring-in's review, undoable for 30 days; the same memory is never brought into itself. Pairing is offered
+    first when both Macs are on, and the sheet says to use one of the two afterwards. *Revisit when:* people carry a file
+    back and forth between two Macs they use.
 125. **A likely secret Sleep has not checked yet reaches no agent (owner, 2026-12-23, via main and the orchestrator; G235;
     amends ruling 60's "An agent the person talks to reads the record as stored until they remove it").** Shown this change
     with the recommendation to take it, among the work waiting on him, the owner said yes to all of it: *"make sure to merge

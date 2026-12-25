@@ -13,6 +13,11 @@ final class BundleDocumentTypesTests: XCTestCase {
         for uti in ["public.zip-archive", "public.json", "public.html", "public.folder"] {
             XCTAssertTrue(text.contains("<string>\(uti)</string>"), uti)
         }
-        XCTAssertFalse(text.contains("<string>Owner</string>") || text.contains("<string>Default</string>"))
+        XCTAssertFalse(text.contains("<string>Default</string>"))
+        // G279: the one kind of file that is Cicada's own, and only that one.
+        let owned = text.components(separatedBy: "<dict>").filter { $0.contains("<string>Owner</string>") }
+        XCTAssertEqual(owned.count, 1)
+        XCTAssertTrue(owned.first?.contains("<array><string>com.rorosaga.cicada.memory</string></array>") == true)
+        XCTAssertTrue(text.contains("<key>public.filename-extension</key><array><string>cicada</string></array>"))
     }
 }

@@ -80,6 +80,7 @@ from api.routers import (
     status,
     sync,
     bring_in as bring_in_routes,
+    memory_file as memory_file_routes,
     sync_net as sync_net_routes,
     tools,
     traces,
@@ -457,6 +458,11 @@ async def lifespan(app: FastAPI):
     from api.services import trace_store
 
     asyncio.get_running_loop().run_in_executor(None, trace_store.sweep_if_present)
+    # A memory opened from a file and left unanswered is a whole memory in the clear: gone within a day (G279).
+    from api.services import memory_file
+
+    asyncio.get_running_loop().run_in_executor(None, memory_file.sweep)
+    scheduler.add_job(memory_file.sweep, "interval", hours=1, id="memory-file-sweep", replace_existing=True)
     scheduler.add_job(trace_store.sweep_if_present, "interval", hours=1, id="traces-sweep", replace_existing=True)
     # G76 (2026-12-05): every update brings Cicada's agent skill up to this version, in the agents' folders where
     # Cicada already put it (never a new copy, never one it did not write). Off the event loop; never raises.
@@ -720,6 +726,7 @@ app.include_router(memory.router, tags=["memory"])
 app.include_router(connections.router, tags=["connections"])
 app.include_router(sync.router, tags=["sync"])
 app.include_router(bring_in_routes.router, tags=["sync"])
+app.include_router(memory_file_routes.router, tags=["banks"])
 app.include_router(sync_net_routes.router, tags=["sync"])
 app.include_router(consumption.router, tags=["consumption"])
 app.include_router(reading.router, tags=["reading"])

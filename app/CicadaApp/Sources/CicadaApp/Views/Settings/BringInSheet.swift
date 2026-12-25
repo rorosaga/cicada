@@ -12,11 +12,14 @@ final class BringInModel {
         case planning(step: String?)
         case review(BringInReview)
         case applying
-        case done(followed: Bool)
+        /// `nil`: it came from a file, so no computer follows.
+        case done(followed: Bool?)
         case failed(String)
     }
 
     let device: String
+    /// Set when the memory came from a file (G279) and not from a paired computer.
+    let file: String?
     let name: String
     var phase: Phase = .planning(step: nil)
     var ticked: Set<String> = []
@@ -24,8 +27,14 @@ final class BringInModel {
     private var mergeId: String?
 
     init(device: String, name: String, api: APIClient = .shared) {
-        self.device = device; self.name = name; self.api = api
+        self.device = device; self.file = nil; self.name = name; self.api = api
     }
+
+    init(file: String, name: String, api: APIClient = .shared) {
+        self.device = ""; self.file = file; self.name = name; self.api = api
+    }
+
+    var title: String { file == nil ? Copy.BringIn.title(name) : Copy.MemoryFile.bringInTitle(name) }
 
     /// The sentence the server gave (`{code, detail}`), else the system's.
     static func sentence(_ error: Error) -> String {
@@ -55,7 +64,7 @@ final class BringInModel {
     func plan() async {
         phase = .planning(step: nil)
         do {
-            _ = try await api.planBringIn(device: device)
+            if let file { _ = try await api.planBringIn(file: file) } else { _ = try await api.planBringIn(device: device) }
             let job = try await follow("plan")
             guard let id = job.result?.mergeId else { throw APIError.serverUnreachable }
             mergeId = id
@@ -73,7 +82,7 @@ final class BringInModel {
         do {
             _ = try await api.applyBringIn(id: mergeId, ticks: BringInTicks.body(ticked, pairs: review.pairs))
             let job = try await follow("apply")
-            phase = .done(followed: job.result?.followed ?? false)
+            phase = .done(followed: file == nil ? job.result?.followed ?? false : nil)
         } catch {
             phase = .failed(Self.sentence(error))
         }
@@ -99,7 +108,7 @@ struct BringInSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(Copy.BringIn.title(model.name))
+            Text(model.title)
                 .font(CicadaTheme.headingFont)
                 .foregroundStyle(CicadaTheme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -122,11 +131,11 @@ struct BringInSheet: View {
         case .planning(let step):
             waiting(Copy.BringIn.planning(step, name: model.name))
         case .applying:
-            waiting(Copy.BringIn.applying(model.name))
+            waiting(model.file == nil ? Copy.BringIn.applying(model.name) : Copy.MemoryFile.applying(model.name))
         case .review(let review):
             BringInReviewView(review: review, ticked: $model.ticked)
         case .done(let followed):
-            Text(Copy.BringIn.done(model.name, followed: followed))
+            Text(followed.map { Copy.BringIn.done(model.name, followed: $0) } ?? Copy.MemoryFile.done)
                 .font(CicadaTheme.bodyFont)
                 .foregroundStyle(CicadaTheme.textPrimary)
         case .failed(let detail):
@@ -150,7 +159,7 @@ struct BringInSheet: View {
 
     private var footer: some View {
         HStack(spacing: CicadaTheme.spacingSM) {
-            if case .review = model.phase {
+            if case .review = model.phase, model.file == nil {
                 Text(Copy.BringIn.after(model.name))
                     .font(CicadaTheme.captionFont)
                     .foregroundStyle(CicadaTheme.textSecondary)
@@ -163,8 +172,11 @@ struct BringInSheet: View {
                     .accessibilityIdentifier("bringIn.close")
             case .failed:
                 NeutralButton(title: Copy.BringIn.cancel, size: .compact, shortcut: .cancelAction, action: close)
-                PrimaryActionButton(title: Copy.BringIn.tryAgain) { Task { await model.plan() } }
-                    .accessibilityIdentifier("bringIn.tryAgain")
+                // A file's plan can't be asked again: the file waited once, and went.
+                if model.file == nil {
+                    PrimaryActionButton(title: Copy.BringIn.tryAgain) { Task { await model.plan() } }
+                        .accessibilityIdentifier("bringIn.tryAgain")
+                }
             case .applying:
                 EmptyView()
             default:
