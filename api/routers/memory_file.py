@@ -158,11 +158,13 @@ async def open_file(file_id: str, request: Request, settings: Settings = Depends
 @router.post("/memory-files/{file_id}/use")
 async def use_file(file_id: str, request: Request, settings: Settings = Depends(get_settings)):
     """``{"as": "memory"}``: a memory of its own, and it opens (the memories, as ``GET /banks`` lists them).
-    ``{"as": "bring_in"}``: the bring-in's review of it (202, followed on ``GET /sync/bring-in``)."""
+    ``{"as": "bring_in"}``: the bring-in's review of it (202, followed on ``GET /sync/bring-in``). Somebody else's pages
+    also need ``"from"``: ``{"page": "<their page here>"}`` or ``{"name": "…"}``, the person's own answer."""
     from api.services import bring_in_remote
 
     only_here(request, HERE)
-    how = (await _body(request)).get("as")
+    body = await _body(request)
+    how, sender = body.get("as"), body.get("from")
     if how not in ("memory", "bring_in"):
         raise HTTPException(400, "Say what to do with the file: memory or bring_in.")
     if _sleeping():
@@ -170,8 +172,9 @@ async def use_file(file_id: str, request: Request, settings: Settings = Depends(
     try:
         if how == "bring_in":
             await run_in_threadpool(memory_file._opened, file_id)   # noqa: SLF001 - refused here, not in the job
+            who = await run_in_threadpool(memory_file.sender, settings.memory_path, sender) if sender is not None else None
             return JSONResponse(status_code=202, content=bring_in_remote.start("plan", settings.memory_path,
-                                                                              file_id=file_id))
+                                                                              file_id=file_id, sender=who))
         _refuse_switch_during_drain()
         name = await run_in_threadpool(memory_file.as_memory, settings.memory_root, file_id)
     except memory_file.FileRefused as exc:

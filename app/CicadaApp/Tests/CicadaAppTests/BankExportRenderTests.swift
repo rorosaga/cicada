@@ -62,7 +62,7 @@ final class BankExportRenderTests: XCTestCase {
                 let model = MemoryFileModel(url: URL(fileURLWithPath: "/tmp/cicada-demo.cicada"), phase: phase, calls: MemoryFileCalls(
                     send: { _ in try await Task.sleep(for: .seconds(60)); throw CancellationError() },
                     open: { _, _ in throw CancellationError() }, drop: { _ in }))
-                try write(MemoryFileSheet(model: model, onUse: { _ in }, onBringIn: { _ in }, onClose: {}), "\(name)-\(tail)", mode, dir)
+                try write(MemoryFileSheet(model: model, onUse: { _ in }, onBringIn: { _, _ in }, onClose: {}), "\(name)-\(tail)", mode, dir)
             }
         }
     }
@@ -109,6 +109,42 @@ final class BankExportRenderTests: XCTestCase {
             saved.to = "Sam"
             await saved.export()
             try write(ShareSheet(model: saved, onClose: {}), "s8-saved-\(tail)", mode, dir)
+        }
+    }
+
+    /// Somebody else's pages: who it is, reading them, and the review (G279 stage 4).
+    func testRenderTheSheetsFromSomeoneElse() throws {
+        guard let dir = ProcessInfo.processInfo.environment["BANK_EXPORT_RENDER_DIR"], !dir.isEmpty else {
+            throw XCTSkip("set BANK_EXPORT_RENDER_DIR to render the sheets from someone else")
+        }
+        func sheet(_ who: PagesSender?, reading: Bool = false) -> MemoryFileSheet {
+            let model = MemoryFileModel(url: URL(fileURLWithPath: "/tmp/Alpha.cicada"), phase: .opened(MemoryFileTests.sent), calls: MemoryFileCalls(
+                send: { _ in throw CancellationError() }, open: { _, _ in throw CancellationError() }, drop: { _ in }))
+            return MemoryFileSheet(model: model, onUse: { _ in }, onBringIn: { _, _ in }, onClose: {}, who: who, isReading: reading)
+        }
+        func pair(_ id: String, _ name: String, _ type: String) -> BringInReview.Pair {
+            .init(b: id, a: id, ticked: false, type: type, bName: name, aName: name, aSays: ["The arm ships on Friday"], bSays: ["The arm ships on Monday"])
+        }
+        let review = BringInReview(mergeId: "m", name: "Alpha Project", conversations: .init(new: 1),
+                                   pairs: [pair("alpha-project", "Alpha Project", "project"), pair("rob-example", "Rob Example", "person")],
+                                   newPages: ["concept": 1], received: .init(from: "Rob Example", earlier: .init(mergeId: "o", at: 1_797_500_000)))
+        let before = CicadaTheme.mode
+        defer { CicadaTheme.mode = before }
+        for mode in [ColorScheme.light, .dark] {
+            CicadaTheme.mode = mode == .dark ? .dark : .light
+            let tail = mode == .dark ? "dark" : "light"
+            try write(sheet(nil), "r1-who-\(tail)", mode, dir)
+            try write(sheet(.page("rob-example")), "r2-picked-\(tail)", mode, dir)
+            try write(sheet(.name("")), "r3-someone-new-\(tail)", mode, dir)
+            try write(sheet(.page("rob-example"), reading: true), "r4-read-\(tail)", mode, dir)
+            let model = BringInModel(file: "0", name: "Alpha Project", sender: .page("rob-example"))
+            model.phase = .review(review)
+            try write(BringInSheet(model: model, onClose: {}), "r5-review-\(tail)", mode, dir)
+            try write(BringInReviewView(review: review, ticked: .constant([]), comparing: "alpha-project|alpha-project")
+                .frame(width: 480).padding(), "r6-compare-\(tail)", mode, dir)
+            let row = BringInHistoryRow(mergeId: "m", name: "Alpha Project, from Rob Example", state: "done", undoUntil: 1_800_000_000,
+                                        file: true, received: true)
+            try write(BringInHistoryRows(initial: [row]).frame(width: 520).padding(), "r7-history-\(tail)", mode, dir)
         }
     }
 

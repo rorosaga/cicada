@@ -442,11 +442,3 @@ def test_ordinary_words_in_common_are_not_a_quote():
     asked.read("ep_b", "user: alpha project uses the gripper from the lab")
     assert asked.line(lines[0]) and asked.line(lines[0], {"ep_b"}) and not asked.line(lines[0], {"ep_a"})
     assert not any(asked.line(line, {"ep_a"}) for line in lines) and not asked.name("Alpha Project")
-
-
-def test_a_file_for_someone_waits_for_the_cicada_that_can_open_it(mac):
-    http = mac[1]
-    for password in (None, PASSWORD):
-        raw = _export(http, _look(http, pages=[PART]), password=password).content
-        got = http.post("/memory-files", content=raw)
-        assert got.status_code == 409 and got.json()["code"] == "newer"

@@ -13,7 +13,7 @@ struct ShareLook: Decodable, Equatable {
         var text: String
         var date: String?
         var state: State
-        /// For `never`: `said` (it repeats a conversation), `gone`, `password`, `card`, `number`, `locked`…
+        /// For `never`: `said` (it repeats a conversation), `received`, `gone`, `password`, `card`, `number`, `locked`…
         var why: String?
         /// It never goes, and the person can read it: it is no secret.
         var staysShown: Bool { state == .never && !id.isEmpty }

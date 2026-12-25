@@ -21,6 +21,10 @@ final class BringInModel {
     /// Set when the memory came from a file (G279) and not from a paired computer.
     let file: String?
     let name: String
+    /// Who sent it, when it is somebody else's pages.
+    let sender: PagesSender?
+    /// The earlier file of the same pages goes when this one comes in.
+    var replaces = true
     var phase: Phase = .planning(step: nil)
     var ticked: Set<String> = []
     private let api: APIClient
@@ -28,11 +32,11 @@ final class BringInModel {
     private var begun = false
 
     init(device: String, name: String, api: APIClient = .shared) {
-        self.device = device; self.file = nil; self.name = name; self.api = api
+        self.device = device; self.file = nil; self.name = name; self.sender = nil; self.api = api
     }
 
-    init(file: String, name: String, api: APIClient = .shared) {
-        self.device = ""; self.file = file; self.name = name; self.api = api
+    init(file: String, name: String, sender: PagesSender? = nil, api: APIClient = .shared) {
+        self.device = ""; self.file = file; self.name = name; self.sender = sender; self.api = api
     }
 
     var title: String { file == nil ? Copy.BringIn.title(name) : Copy.MemoryFile.bringInTitle(name) }
@@ -72,7 +76,7 @@ final class BringInModel {
     func plan() async {
         phase = .planning(step: nil)
         do {
-            if let file { _ = try await api.planBringIn(file: file) } else { _ = try await api.planBringIn(device: device) }
+            if let file { _ = try await api.planBringIn(file: file, from: sender) } else { _ = try await api.planBringIn(device: device) }
             let job = try await follow("plan")
             guard let id = job.result?.mergeId else { throw APIError.serverUnreachable }
             mergeId = id
@@ -88,7 +92,8 @@ final class BringInModel {
         guard let mergeId, case .review(let review) = phase else { return }
         phase = .applying
         do {
-            _ = try await api.applyBringIn(id: mergeId, ticks: BringInTicks.body(ticked, pairs: review.pairs))
+            _ = try await api.applyBringIn(id: mergeId, ticks: BringInTicks.body(ticked, pairs: review.pairs),
+                                              replacing: replaces ? review.received?.earlier?.mergeId : nil)
             let job = try await follow("apply")
             phase = .done(followed: file == nil ? job.result?.followed ?? false : nil)
         } catch {
@@ -141,7 +146,7 @@ struct BringInSheet: View {
         case .applying:
             waiting(model.file == nil ? Copy.BringIn.applying(model.name) : Copy.MemoryFile.applying(model.name))
         case .review(let review):
-            BringInReviewView(review: review, ticked: $model.ticked)
+            BringInReviewView(review: review, ticked: $model.ticked, replaces: $model.replaces)
         case .done(let followed):
             Text(followed.map { Copy.BringIn.done(model.name, followed: $0) } ?? Copy.MemoryFile.done)
                 .font(CicadaTheme.bodyFont)
@@ -231,16 +236,20 @@ struct BringInOfferRow: View {
 struct BringInReviewView: View {
     let review: BringInReview
     @Binding var ticked: Set<String>
+    var replaces: Binding<Bool> = .constant(true)
     @State private var showsAll = false
+    @State var comparing: String?
 
     static let shown = 8
 
     var body: some View {
         VStack(alignment: .leading, spacing: CicadaTheme.spacingMD) {
             VStack(spacing: 0) {
-                line(Copy.BringIn.conversationsLabel, Copy.BringIn.conversations(review))
-                SettingsDivider()
-                line(Copy.BringIn.newPagesLabel, Copy.BringIn.newPages(review.newPages))
+                if review.received == nil {
+                    line(Copy.BringIn.conversationsLabel, Copy.BringIn.conversations(review))
+                    SettingsDivider()
+                }
+                line(Copy.BringIn.newPagesLabel, Copy.BringIn.newPages(review.willBeNew(ticked)))
                 if let carried = review.carried, !carried.isEmpty {
                     SettingsDivider()
                     line(Copy.BringIn.carriedLabel, Copy.BringIn.kinds(carried))
@@ -255,12 +264,22 @@ struct BringInReviewView: View {
                 }
             }
             .settingsCardSurface()
+            if let received = review.received {
+                Text(Copy.Share.staysTheirs(received.from))
+                    .font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let earlier = received.earlier {
+                    Toggle(Copy.Share.replaces(received.from, earlier.at.flatMap { DayWords.day(Date(timeIntervalSince1970: $0), .long) }),
+                           isOn: replaces)
+                        .font(CicadaTheme.bodyFont)
+                }
+            }
             if !review.pairs.isEmpty {
                 VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                     Text(Copy.BringIn.same)
                         .font(CicadaTheme.font(size: 13, weight: .semibold))
                         .foregroundStyle(CicadaTheme.textPrimary)
-                    Text(Copy.BringIn.sameHint)
+                    Text(review.received == nil ? Copy.BringIn.sameHint : Copy.Share.sameHint)
                         .font(CicadaTheme.captionFont)
                         .foregroundStyle(CicadaTheme.textSecondary)
                 }
@@ -271,6 +290,7 @@ struct BringInReviewView: View {
                         ForEach(Array(pairs.enumerated()), id: \.element.id) { index, pair in
                             if index > 0 { SettingsDivider() }
                             pairRow(pair)
+                            if comparing == pair.id { compared(pair) }
                         }
                         if !showsAll, review.pairs.count > Self.shown {
                             SettingsDivider()
@@ -281,7 +301,8 @@ struct BringInReviewView: View {
                         }
                     }
                 }
-                .frame(maxHeight: CicadaTheme.scaled(260))
+                // As tall as its rows, up to a limit: a list asked only for a maximum was cut to one row and a half.
+                .frame(height: CicadaTheme.scaled(comparing != nil ? 260 : min(260, CGFloat(min(review.pairs.count, Self.shown + 1)) * 37)))
                 .settingsCardSurface()
             }
         }
@@ -305,6 +326,39 @@ struct BringInReviewView: View {
     }
 
     private func pairRow(_ pair: BringInReview.Pair) -> some View {
+        HStack(spacing: 0) {
+            pairToggle(pair)
+            if pair.aSays != nil {
+                TextButton(title: comparing == pair.id ? Copy.Share.hide : Copy.Share.compare, inline: true) {
+                    comparing = comparing == pair.id ? nil : pair.id
+                }
+                .padding(.trailing, CicadaTheme.spacingMD)
+            }
+        }
+    }
+
+    /// What both pages say, side by side: theirs, then the person's.
+    private func compared(_ pair: BringInReview.Pair) -> some View {
+        HStack(alignment: .top, spacing: CicadaTheme.spacingLG) {
+            says(Copy.Share.whose(review.received?.from ?? ""), pair.bSays ?? [])
+            says(Copy.Share.yours, pair.aSays ?? [])
+        }
+        .padding(.horizontal, CicadaTheme.spacingMD)
+        .padding(.bottom, CicadaTheme.spacingSM)
+    }
+
+    private func says(_ title: String, _ lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: CicadaTheme.spacingXS) {
+            SectionLabel(title)
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, text in
+                Text(DayWords.inText(text)).font(CicadaTheme.captionFont).foregroundStyle(CicadaTheme.textSecondary)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func pairToggle(_ pair: BringInReview.Pair) -> some View {
         Toggle(isOn: Binding(get: { ticked.contains(pair.id) },
                              set: { _ in ticked = BringInTicks.toggled(ticked, pair: pair, in: review.pairs) })) {
             HStack(spacing: CicadaTheme.spacingSM) {

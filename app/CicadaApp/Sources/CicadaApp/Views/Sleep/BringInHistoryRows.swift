@@ -77,7 +77,7 @@ struct BringInHistoryRows: View {
 
     static func title(_ row: BringInHistoryRow) -> String {
         let undone = row.state == "undone"
-        if row.isFile { return undone ? Copy.MemoryFile.rowUndone(row.name) : Copy.MemoryFile.row(row.name) }
+        if row.isFile { return undone ? Copy.MemoryFile.rowUndone(row.name) : row.received == true ? Copy.Share.row(row.name) : Copy.MemoryFile.row(row.name) }
         return undone ? Copy.BringIn.rowUndone(row.name) : Copy.BringIn.row(row.name)
     }
 
