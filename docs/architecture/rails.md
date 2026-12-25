@@ -431,7 +431,7 @@ work, update both.
   person turns it on (G232, 2026-11-04; Spotify and Goodreads too, ruling 72: a site's terms don't decide this, 2026-11-06); one person's
   LinkedIn profile only through the link their page lists, on the person's ask, stdio only (2026-10-16,
   `mcp.md`). A LinkedIn connection, or an X account they follow (ruling 79 (b)), alone makes no page; the person's own full-name mention of a connection does, its link proposed (ruling 79 (e); also read by their agent, listed to the app on the local API, ruling 78 (c)). The backend never fetches a
-  login-walled page. **`cicada read pages` (owner 2026-12-25)** runs in their agent's shell alone: ticked sites only, it scrolls and never clicks, a sign-in or a refusal
+  login-walled page. **`cicada read pages` (owner 2026-12-25)** runs in their agent's shell alone: ticked sites only, never a page that tells somebody who looked (a LinkedIn profile waits for the person's word), it scrolls and never clicks, a sign-in or a refusal
   stops that site, only a browser already connected, never while Sleep runs (`mcp.md`). **Exploring saved sites (ruling 25):** only the person's click or a trusted local agent they asked
   starts a run; the agent uses their signed-in session unless they turn it off, every capture says which (`mcp.md`).
 - **Skills (2026-10-15):** third-party skills install only on the person's consent, pinned to the commit they saw;

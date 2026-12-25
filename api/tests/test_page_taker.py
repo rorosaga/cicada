@@ -20,7 +20,7 @@ from _made_up_pages import made_up_site
 from _reading_fixtures import ask, enable, put_page
 from api import cli_app, config, main
 from api.hooks import page_taker
-from api.services import (bank_index, media_ingestor, page_read, reading_asks, reading_queue, reading_service,
+from api.services import (bank_index, media_ingestor, page_read, reading_asks, reading_hosts, reading_queue, reading_service,
                           reading_walls, sleep_cycle)
 from test_cli_app import _backend, _run, _template, env  # noqa: F401 - the CLI's fake backend and synthetic bank
 
@@ -146,7 +146,7 @@ def test_a_command_killed_halfway_leaves_no_tab(harness):
 
 def test_the_backend_has_no_road_to_it_and_it_can_do_nothing_but_read():
     named = [p.relative_to(ROOT).as_posix() for p in [*(ROOT / "api").rglob("*.py"), *(ROOT / "mcp").rglob("*.py")]
-             if "page_taker" in p.read_text(encoding="utf-8") and "/tests/" not in p.as_posix() and ".venv" not in p.parts]
+             if b"page_taker" in p.read_bytes() and "/tests/" not in p.as_posix() and ".venv" not in p.parts]
     assert sorted(named) == ["api/cli_app.py", "api/hooks/page_taker.py"]
     source = (ROOT / "api" / "hooks" / "page_taker.py").read_text(encoding="utf-8")
     for never in (".click(", "Input.", "click_at_xy", "type_text", "fill_input", "press_key", "dispatchEvent", ".submit(",
@@ -155,7 +155,7 @@ def test_the_backend_has_no_road_to_it_and_it_can_do_nothing_but_read():
         assert never not in source, never
     imported = {a.name.split(".")[0] for n in ast.walk(ast.parse(source)) if isinstance(n, ast.Import) for a in n.names} \
         | {n.module.split(".")[0] for n in ast.walk(ast.parse(source)) if isinstance(n, ast.ImportFrom)}
-    assert imported <= set(sys.stdlib_module_names)
+    assert imported <= {*sys.stdlib_module_names, "api"}      # `api.services.osproc`, in the command's own process
 
 
 # --- the made-up pages, in a scratch headless Chrome ---------------------------------------------------------------
@@ -251,6 +251,56 @@ def test_the_offer_says_when_sleep_runs(bank, monkeypatch):
     assert _offer()["sleeping"] is True
 
 
+PROFILE = "https://www.linkedin.com/in/bob-example"
+
+
+@pytest.mark.parametrize("url", [
+    PROFILE, PROFILE + "/", PROFILE + "/recent-activity/all/", "https://uk.linkedin.com/IN/bob-example",
+    "https://www.linkedin.com/pub/bob-example/1/2/3", "https://www.linkedin.com/%69n/bob-example",
+    "https://www.linkedin.com/posts/../in/bob-example", "https://www.linkedin.com/posts/%2e%2e/in/bob-example",
+    "https://www.linkedin.com/posts\\..\\in\\bob-example", "https://www.linkedin.com/profile/view?id=1", "https://lnkd.in/abc",
+    "https://www.linkedin.com/messaging/thread/1", "https://www.instagram.com/stories/bob/1", "https://www.instagram.com/bob",
+    "https://www.facebook.com/groups/1/posts/2", "https://www.facebook.com/stories/1", "https://fb.watch/abc",
+    "https://www.tiktok.com/@bob", "https://x.com/messages/1", "https://x.com/i/spaces/1", "https://x.com/i/%63hat",
+])
+def test_a_page_that_tells_somebody_who_looked_is_never_opened(url):
+    assert reading_hosts.seen_by_others(url)
+
+
+@pytest.mark.parametrize("url", [
+    LI.format("alpha_a-post-activity-1"), "https://www.linkedin.com/feed/update/urn:li:activity:1/",
+    "https://www.linkedin.com/pulse/alpha-article", "https://www.linkedin.com/company/alpha/about/", X.format(1),
+    "https://x.com/alpha", "https://twitter.com/alpha/status/1", "https://www.instagram.com/p/abc/",
+    "https://www.instagram.com/alpha/reel/abc", "https://www.facebook.com/alpha/posts/1", "https://www.reddit.com/r/a/comments/1",
+    "https://alpha.example/in/bob-example",
+])
+def test_a_page_that_tells_nobody_may_be_opened(url):
+    assert reading_hosts.seen_by_others(url) == ""
+
+
+def test_a_profile_waits_for_the_person_and_keeps_no_post_from_its_turn(bank):
+    from api.services import mcp_tools
+
+    put_page(bank, "li0", PROFILE, saved="2026-01-01")      # the oldest: it would be first
+    offer = _offer()
+    assert {p["url"] for p in offer["pages"]} == {LI.format(1), X.format(1)}
+    assert offer["left"] == [{"url": PROFILE, "site": "linkedin", "why": "LinkedIn shows the person that you looked"}]
+    said = mcp_tools.reading_queue(mcp_tools.ToolContext(memory_path=lambda: bank, session_id="s", harness="claude-code"))
+    assert LI.format(1) in said and "ask the person before you open it" not in said.split(PROFILE)[0]
+
+
+def test_only_a_profile_waiting_the_queue_says_to_ask_first(bank):
+    from api.services import mcp_tools
+
+    for i in (1, 2):
+        reading_asks.record_outcome(bank, media_ingestor.url_hash(LI.format(i)), "not_found", create=True, origin="site",
+                                    host="linkedin.com")
+    put_page(bank, "li0", PROFILE)
+    said = mcp_tools.reading_queue(mcp_tools.ToolContext(memory_path=lambda: bank, session_id="s", harness="claude-code"))
+    row = next(line for line in said.splitlines() if PROFILE in line)
+    assert "ask the person before you open it: LinkedIn shows the person that you looked" in row
+
+
 # --- the command -----------------------------------------------------------------------------------------------------
 
 def _read(url, **more):
@@ -322,6 +372,24 @@ def test_a_wall_in_another_language_stops_the_site_too(bank, monkeypatch, capsys
     _code, out, _ = _pages(bank, monkeypatch, capsys, {"linkedin": said, "x": _read(X.format(1))})
     assert out["data"]["pages"][0]["outcome"] == outcome and words not in out["text"]
     assert _offer()["stopped"] == ["linkedin"]
+
+
+def test_a_profile_is_left_with_its_reason_whoever_offers_it(bank, monkeypatch, capsys):
+    put_page(bank, "li0", PROFILE, saved="2026-01-01")
+    answers = {"linkedin": _read(LI.format(1)), "x": _read(X.format(1))}
+    _code, out, opened = _pages(bank, monkeypatch, capsys, answers)
+    assert PROFILE not in opened and len(opened) == 2
+    assert "LinkedIn shows the person that you looked" in out["text"] and out["data"]["left"][0]["url"] == PROFILE
+    wrong = {**_offer(), "pages": [{"url": PROFILE, "site": "linkedin", "siteLabel": "LinkedIn", "savedBecause": None,
+                                    "waiting": 1}]}
+    _code, out, opened = _pages(bank, monkeypatch, capsys, answers, offer=wrong)      # a backend that is wrong
+    assert opened == [] and out["data"]["pages"] == []
+
+
+def test_a_page_that_led_to_a_profile_gives_no_text(bank, monkeypatch, capsys):
+    _code, out, _ = _pages(bank, monkeypatch, capsys, {"linkedin": _read(PROFILE), "x": _read(X.format(1))})
+    assert out["data"]["pages"][0]["outcome"] == "failed" and out["text"].count("Page words.") == 1
+    assert "LinkedIn shows the person that you looked" in out["data"]["pages"][0]["why"]
 
 
 def test_nothing_opens_while_sleep_runs_and_the_rest_waits_when_it_starts(bank, monkeypatch, capsys):

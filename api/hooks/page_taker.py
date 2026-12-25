@@ -327,9 +327,11 @@ def run(harness: str, url: str, *, environ=None, timeout: float = PAGE_TIMEOUT_S
     source = _source()
     order = {"code": f"{source}\nprint({word!r} + ' page ' + json.dumps(take_page(globals(), {url!r}, {word!r})))\n",
              "cleanup": source, "word": word, "timeout": timeout}
+    from api.services import osproc   # only the command comes here; the guard below runs without the package
+
     proc = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), harness], stdin=subprocess.PIPE,
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env,
-                            start_new_session=True)
+                            **osproc.group())
     said: list[str] = []
     errors = threading.Thread(target=lambda: said.extend(proc.stderr), daemon=True)
     errors.start()

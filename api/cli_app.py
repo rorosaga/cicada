@@ -1044,9 +1044,15 @@ def cmd_read_pages(boot, args) -> Result:
     stopped = waiting.get("stopped") or []
     left_alone = ("Left alone since a sign-in or a refusal: " + ", ".join(reading_hosts.site_label(s) for s in stopped)
                   + ". Do not open them another way.") if stopped else ""
+    left = waiting.get("left") or []
+    if left:
+        whys = "; ".join(sorted({p["why"] for p in left}))
+        left_alone = " ".join(filter(None, [left_alone, f"Left in the queue for the person to decide: {len(left)} page"
+                                                        f"{'' if len(left) == 1 else 's'} ({whys}). Do not open "
+                                                        f"{'it' if len(left) == 1 else 'them'} unless they say so."]))
     if not waiting.get("pages"):
-        return Result(text=" ".join(filter(None, ["No page is waiting on a site the person ticked.", left_alone])),
-                      data={"pages": [], "stopped": stopped}, warnings=warnings)
+        return Result(text=" ".join(filter(None, ["No page is waiting that this may open.", left_alone])),
+                      data={"pages": [], "stopped": stopped, "left": left}, warnings=warnings)
     harness = shutil.which("browser-harness")
     if harness is None:
         raise Refusal("refused", "browser-harness is not installed for this shell, so no page was opened. Read the pages "
@@ -1066,6 +1072,8 @@ def cmd_read_pages(boot, args) -> Result:
             if pages and call(boot, "GET", "/sleep/status", query={"brief": 1}).get("status") != "idle":
                 notes.append("Sleep started, so the rest was not opened.")
                 break
+            if reading_hosts.seen_by_others(row["url"]):   # whatever the backend said
+                continue
             if not _paced(home / "read-pages.json", row["site"]):
                 notes.append(f"{row['siteLabel']} had its {READ_MAX_HOUR} pages this hour.")
                 continue
@@ -1080,6 +1088,9 @@ def cmd_read_pages(boot, args) -> Result:
             if got.get("final_url") and reading_hosts.site_of(got["final_url"]) != row["site"] \
                     and got["outcome"] != "needs_login":
                 got = {"outcome": "failed", "why": "it led to a site the person did not tick", "seconds": got["seconds"]}
+            elif got["outcome"] in ("read", "cut_off", "empty") and got.get("final_url") \
+                    and (seen := reading_hosts.seen_by_others(got["final_url"])):
+                got = {"outcome": "failed", "why": f"it led to another kind of page. {seen}", "seconds": got["seconds"]}
             if got["outcome"] in ("read", "cut_off", "empty") and (said := _wall_in_words(got)):
                 got = {**said, "seconds": got["seconds"]}
             page = {**{k: row[k] for k in ("url", "site", "siteLabel", "savedBecause")},
@@ -1102,7 +1113,7 @@ def cmd_read_pages(boot, args) -> Result:
     if more:
         after.append(f"{more} more waiting: run this again once these are recorded.")
     text = "\n\n".join([*map(_page_block, pages), " ".join(filter(None, [*notes, left_alone, *after]))])
-    return Result(text=text, data={"pages": pages, "more": more, "stopped": stopped, "notes": notes}, warnings=warnings)
+    return Result(text=text, data={"pages": pages, "more": more, "stopped": stopped, "left": left, "notes": notes}, warnings=warnings)
 
 
 def cmd_feed_list(boot, args) -> Result:

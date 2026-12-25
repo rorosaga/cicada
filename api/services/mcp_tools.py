@@ -855,7 +855,10 @@ def reading_queue(ctx: ToolContext, limit=None, unattended=False) -> str:
         n = max(1, min(int(limit) if limit is not None else MAX_QUEUE_ROWS, MAX_QUEUE_ROWS))
     except (TypeError, ValueError):
         n = MAX_QUEUE_ROWS
-    entries = queue.entries(memory_path, include_words_origin=ctx.raw_excerpts)
+    # A page whose site tells somebody who looked waits for the person's word: last, and never in another page's place.
+    # One they pressed "Ask an agent" on has it, so it keeps its turn and its row only says what the site shows.
+    entries = sorted(queue.entries(memory_path, include_words_origin=ctx.raw_excerpts),
+                     key=lambda e: e.origin != "ask" and bool(reading_hosts.seen_by_others(e.url)))
     rows: list[str] = []
     taken_sites: set[str] = set()
     held_back = 0
@@ -893,7 +896,10 @@ def reading_queue(ctx: ToolContext, limit=None, unattended=False) -> str:
         if e.why and ctx.raw_excerpts:
             has_why = True
             why_part = f" \u2014 saved because: {e.why}"
-        rows.append(f"{len(rows) + 1}. {e.url} ({reading_hosts.display_host(e.host)}, {how}){title_part}{why_part}")
+        seen = reading_hosts.seen_by_others(e.url)
+        seen_part = "" if not seen else f" \u2014 {seen}" if e.origin == "ask" else \
+            f" \u2014 ask the person before you open it: {seen}"
+        rows.append(f"{len(rows) + 1}. {e.url} ({reading_hosts.display_host(e.host)}, {how}){title_part}{why_part}{seen_part}")
     yt_text = "\n".join(_list_lines(ctx, memory_path))
     if not rows:
         return yt_text or "Nothing is waiting: no link is waiting for an agent to read right now."

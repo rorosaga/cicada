@@ -40,7 +40,7 @@ from __future__ import annotations
 import ipaddress
 import re
 from dataclasses import dataclass
-from urllib.parse import parse_qsl, urlparse
+from urllib.parse import parse_qsl, unquote, urlparse
 
 #: The login-walled families the backend never requests. The key names the
 #: family (so ``lnkd.in`` and ``twitter.com`` fold into ``linkedin`` and ``x``);
@@ -340,6 +340,45 @@ def site_of(url_or_host: str) -> str:
         return host
     keep = 3 if len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL else 2
     return ".".join(labels[-keep:])
+
+
+#: Sites that tell somebody who looked, signed in: ``site -> (the page kinds nobody is told about, what the site tells)``.
+#: The kinds are the ones allowed, never the ones refused, so an address of a kind not known here counts as seen. LinkedIn
+#: names a profile's visitors; Instagram and Facebook a story's, Facebook a group post's too; TikTok a profile's and a
+#: video's, when both people keep view history. X shows counts and no names, but a message shows it was read and a
+#: Space who is in it. Looked up 2026-12-25 (`docs/architecture/mcp/browser.md`).
+_SEEN: dict[str, tuple[re.Pattern[str] | None, str]] = {
+    "linkedin": (re.compile(r"(posts|pulse|company|school|showcase|newsletters)/[^/]+(/.*)?|feed/update/[^/]+"),
+                 "LinkedIn shows the person that you looked"),
+    "instagram": (re.compile(r"([^/]+/)?(p|reel|tv)/[^/]+"), "Instagram shows who looked at a story"),
+    "facebook": (re.compile(r"(?!groups/|stories/|share/)[^/]+/(posts|videos)/.+|reel/[^/]+|watch"),
+                 "Facebook shows who looked at a story or a group's post"),
+    "tiktok": (None, "TikTok can show the person that you looked"),
+    "x": (re.compile(r"(?!messages(/|$)|i/(chat|spaces|broadcasts)(/|$)).*"), "X shows others that you are there"),
+}
+#: The sites' own hosts: a short link of theirs (``lnkd.in``, ``fb.watch``) does not say what it opens.
+_SEEN_HOSTS = ("linkedin.com", "instagram.com", "facebook.com", "tiktok.com", "x.com", "twitter.com")
+
+
+def seen_by_others(url: str) -> str:
+    """Why opening ``url`` in the person's signed-in browser may tell somebody that they looked, or ``""``. That is theirs
+    to decide, so nothing opens such a page by itself. A short link (``lnkd.in``) does not say where it leads: seen."""
+    site = site_of(url)
+    if site not in _SEEN:
+        return ""
+    kinds, why = _SEEN[site]
+    try:
+        path = unquote(urlparse(url).path).lower()
+    except ValueError:
+        return why
+    # A browser folds `..` and turns a backslash into `/` before it asks: such an address opens another page than it reads.
+    plain = "\\" not in path and not {".", ".."} & set(path.split("/"))
+    path = "/".join(p for p in path.split("/") if p)
+    if plain and kinds is not None and _any_on(host_of(url), _SEEN_HOSTS) and kinds.fullmatch(path):
+        return ""
+    if site == "linkedin" and path.split("/")[0] not in ("in", "pub"):
+        return why + ", and this may open a profile"
+    return why
 
 
 def site_label(site: str) -> str:

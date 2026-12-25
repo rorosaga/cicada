@@ -163,16 +163,18 @@ def get_reading_sites(request: Request, response: Response, settings: Settings =
 @router.get("/reading/pages")
 def get_reading_pages(settings: Settings = Depends(get_settings)):
     """What `cicada read pages` may open now: the first waiting page of each site the person ticked, how many wait behind
-    it, the sites left alone since a sign-in or a refusal, and whether Sleep is running. A read; the command opens the
+    it, the sites left alone since a sign-in or a refusal, the pages left because the site tells somebody who looked
+    (``left``, with why), and whether Sleep is running. A read; the command opens the
     pages, in the shell of the person's own agent. A plain ``def``: a cold bank's scan runs in the threadpool."""
-    entries, stopped = reading_queue.for_command(settings.memory_path)
+    entries, stopped, seen = reading_queue.for_command(settings.memory_path)
     first: dict[str, dict] = {}
     for e in entries:
         row = first.setdefault(e.site, {"url": e.url, "site": e.site, "siteLabel": reading_hosts.site_label(e.site),
                                         "savedBecause": e.why or None, "waiting": 0})
         row["waiting"] += 1
     return {"enabled": reading_settings.agent_enabled(), "sleeping": sleep_cycle.get_sleep_state().status == "running",
-            "pages": list(first.values()), "stopped": stopped}
+            "pages": list(first.values()), "stopped": stopped,
+            "left": [{"url": e.url, "site": e.site, "why": reading_hosts.seen_by_others(e.url)} for e in seen]}
 
 
 _ICON_SEMAPHORE = asyncio.Semaphore(4)

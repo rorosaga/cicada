@@ -145,6 +145,21 @@ code, not in the agent's memory:
   a page asked for a sign-in or refused (`needs_login`, `blocked`) is offered nothing until that row expires (a week) or the
   person asks again. One page of a site a run, 8 s between two visits and 30 an hour across runs (`read-pages.json`), one
   run at a time (`read-pages.lock`), and nothing opens while Sleep runs, asked again before every page.
+- **Never a page that tells somebody who looked** (`reading_hosts.seen_by_others`; owner's team 2026-12-25). A LinkedIn
+  profile names its visitors to the person viewed, and nobody agreed to that by saving a link. Such a page stays in the queue
+  with its reason, the command and `cicada_reading_queue`'s row both say to ask the person first, and it takes no other
+  page's turn. A page they pressed "Ask an agent" on is theirs to have opened by hand: its row keeps its turn and names what
+  the site shows; the command leaves that one too. The rule names the kinds that may open, so an address of an unknown kind waits:
+
+  | Site | Who is told (looked up 2026-12-25) | What may open |
+  |---|---|---|
+  | LinkedIn | a profile's visitors, by name unless the viewer browses privately; a post gives its author counts and shares, no names; for a company page only totals were found, no plain promise | posts, articles, newsletters, company, school and showcase pages; never `/in/`, nor a `lnkd.in` link, which may lead there |
+  | X | nobody: views are counted, no names | everything but messages (read receipts) and Spaces (who is in it) |
+  | Instagram | a story's viewers | posts and reels |
+  | Facebook | a story's viewers; a group post's "seen by" list (the reports are old) | a page's posts and videos, reels |
+  | TikTok | a profile's and a video's viewers, when both people keep view history on | nothing |
+
+  A page that leads to such a page after it was opened gives no text, but it was opened: only the address can be judged first.
 - **What it does to a page** (`api/hooks/page_taker.py`, run inside `browser-harness`): one background tab of its own, a wait
   until the text stops growing, up to nine scrolls, the main part's text without menus and side columns, the tab closed by its
   id. Never a click, a key, a picture, a cookie or a tab brought to the front. It only uses a browser already connected
