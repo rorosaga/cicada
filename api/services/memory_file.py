@@ -50,7 +50,7 @@ from pathlib import Path
 
 from loguru import logger
 
-from api.services import private_store, sealed_export, sealed_memory
+from api.services import osproc, private_store, sealed_export, sealed_memory
 
 SUFFIX = ".cicada"
 FOR_OWN_MAC, FOR_SOMEONE = "own_mac", "someone"
@@ -246,7 +246,7 @@ def make(root: Path, name: str, password: str, *, numbers: bool = True, deleted:
         sealed_export.seal(lambda pipe: _write(repo, outside, contents, pipe), out, secret,
                            program=(str(Path(sealed_memory.__file__).resolve()), "seal", str(out), json.dumps(header)))
     finally:
-        shutil.rmtree(folder, ignore_errors=True)
+        osproc.rmtree(folder)
     logger.info(f"memory file: made, {contents['conversations']} conversations, {contents['pages']} pages")
     return out
 
@@ -273,7 +273,7 @@ def sweep(*, older_than: float = KEPT_S) -> int:
         if folder.is_dir():
             try:
                 if time.time() - folder.stat().st_mtime > older_than:
-                    shutil.rmtree(folder, ignore_errors=True)
+                    osproc.rmtree(folder)
                     gone += 1
             except OSError:
                 pass
@@ -294,7 +294,7 @@ def begin() -> tuple[str, Path]:
 @private_store.raw("removes a file that waited to be opened")
 def drop(file_id: str) -> None:
     if ID_RE.match(file_id or ""):
-        shutil.rmtree(_root() / file_id, ignore_errors=True)
+        osproc.rmtree(_root() / file_id)
 
 
 def room_for(size: int) -> bool:
@@ -354,8 +354,6 @@ def _day(value) -> str | None:
 # --------------------------------------------------------------------------------------------------- opening it
 
 def _unseal(path: Path, target: Path, password: str) -> None:
-    from api.services import osproc
-
     try:
         secret = sealed_export.clean_password(password)
     except sealed_export.SealError:
@@ -521,8 +519,8 @@ def _from_export(inner: Path, folder: Path) -> tuple[dict, dict]:
             _git(repo, "fsck", "--no-dangling", "--no-progress")
             _check_tree(repo)
             _git(repo, "read-tree", "HEAD")
-            shutil.rmtree(made, ignore_errors=True)
-        shutil.rmtree(old, ignore_errors=True)
+            osproc.rmtree(made)
+        osproc.rmtree(old)
         for rel, info in files:
             where = repo / rel
             where.parent.mkdir(parents=True, exist_ok=True)
@@ -750,7 +748,7 @@ def as_memory(root: Path, file_id: str) -> str:
                            else "From an export", "id": bank_registry.new_bank_id()}
             bank_registry.save_registry(root, registry)
         except BaseException:
-            shutil.rmtree(target, ignore_errors=True)
+            osproc.rmtree(target)
             people_directory.path(name, phone_numbers.VAULT_FILE).unlink(missing_ok=True)
             delete_tombstone.take_back(target, opened["bankId"])
             raise
