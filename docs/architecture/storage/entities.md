@@ -33,7 +33,7 @@ hold is the same** (next paragraph); hidden numbers are out of either, because t
 outside it. An export carries empty folders: `git gc` leaves `.git/refs` with no file in
 it, and without that folder git calls the exported history no repository (until 2026-12-11 it was lost that way).
 
-**An export is a copy to keep** (proposed ruling, `TODO.md`; `api/services/export_copy.py`). By default it holds the files
+**An export is a copy to keep** (ruling 126a; `api/services/export_copy.py`). By default it holds the files
 as they are now and no git history, so neither a password taken out with Remove nor a conversation in Recently Deleted is
 in it. What `sensitive_text` finds is masked as `[held back: <kind>]`, sure or not, kept or not (*Keep it* keeps it in the
 memory, not in a file that leaves it), through `sensitive_purge`'s structured removers, so a masked page still parses: a
@@ -47,7 +47,7 @@ nothing masked; the sheet says so, and only a plain `true` asks for it. A value 
 a word of this bank and is masked only where it was said (`RARE_CONVERSATIONS`), as everywhere else. The file's layout is
 unchanged: one top folder named after the bank. There is no command-line export.
 
-**A memory as one file, for the person's other Mac** (proposed ruling, `TODO.md`; G279; `api/services/memory_file.py`,
+**A memory as one file, for the person's other Mac** (ruling 126b; G279; `api/services/memory_file.py`,
 `sealed_memory.py`, `routers/memory_file.py`). `POST /banks/{name}/export/for-my-mac {password, numbers, recentlyDeleted}`
 answers a `.cicada` file: a stored zip of `cicada.json` (format, purpose, version, day: readable before the password, no
 name and no count), `key.age` (a key made for this file, sealed by the password) and `memory.age` (everything else, sealed
