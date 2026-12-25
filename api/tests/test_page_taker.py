@@ -386,6 +386,17 @@ def test_a_profile_is_left_with_its_reason_whoever_offers_it(bank, monkeypatch, 
     assert opened == [] and out["data"]["pages"] == []
 
 
+def test_a_feed_link_that_marks_one_post_opens_that_post(bank, monkeypatch, capsys):
+    marked = "https://www.linkedin.com/feed/?highlightedUpdateUrn=urn%3Ali%3Aactivity%3A7000000000000000001&origin=inapp"
+    post = "https://www.linkedin.com/feed/update/urn:li:activity:7000000000000000001/"
+    put_page(bank, "li0", marked, saved="2026-01-01")
+    _code, out, opened = _pages(bank, monkeypatch, capsys, {"linkedin": _read(post), "x": _read(X.format(1))})
+    assert opened[0] == post and out["data"]["pages"][0]["url"] == marked     # recorded under the link they saved
+    assert "call cicada_reading_queue once" in out["text"]
+    for other in ("https://www.linkedin.com/feed/", "https://www.linkedin.com/feed/?highlightedUpdateUrn=../../in/bob-example"):
+        assert reading_hosts.page_to_open(other) == other and reading_hosts.seen_by_others(other)
+
+
 def test_a_page_that_led_to_a_profile_gives_no_text(bank, monkeypatch, capsys):
     _code, out, _ = _pages(bank, monkeypatch, capsys, {"linkedin": _read(PROFILE), "x": _read(X.format(1))})
     assert out["data"]["pages"][0]["outcome"] == "failed" and out["text"].count("Page words.") == 1

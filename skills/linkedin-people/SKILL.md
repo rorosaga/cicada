@@ -39,8 +39,11 @@ because the person asked. Cicada refuses past ten profiles a day.
 1. Answer from memory first: `cicada_recall("<name>")`, then
    `cicada_recall_detail(<id>)`. Say what Cicada holds and how old it is (the
    LinkedIn facts carry their date).
-2. If the person wants it current, open the listed profile link in the
-   person's own browser (your browser tool, signed in as them). Read only the
+2. If the person wants it current, tell them once, before the first profile
+   you open for them, that LinkedIn may show that person they looked, and that
+   private viewing mode is their own setting on LinkedIn. Then open the listed
+   profile link in the person's own browser (your browser tool, signed in as
+   them); their request stands, so do not ask again. Read only the
    profile's top card and current experience: the name, the current position
    and company. Do not open other tabs, other profiles, messages, or anything
    that changes their account.

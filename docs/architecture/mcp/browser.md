@@ -164,6 +164,10 @@ code, not in the agent's memory:
   until the text stops growing, up to nine scrolls, the main part's text without menus and side columns, the tab closed by its
   id. Never a click, a key, a picture, a cookie or a tab brought to the front. It only uses a browser already connected
   (`BH_REQUIRE_EXISTING_DAEMON`): a new connection makes Chrome ask and come to the front, which is the person's to start.
+- **What real pages taught (2026-12-25, four posts on X, 3 to 9 s a page).** Only a button whose shown words ask for more
+  makes a page `cut_off`: X labels every post's menu "More" for screen readers. A LinkedIn link to the feed that marks one post
+  opens as that post (`reading_hosts.page_to_open`) and is recorded under the link that was saved. The answer says how to get
+  `cicada_record_read` when the agent's tool list does not hold it yet.
 - **What it answers**, per page: `read`; `cut_off` (the page asks for a click to show the rest, or the text passes 24,000
   characters; a text only clamped by its style is whole); `empty`; or stopped: `needs_login` (a password box, a code, a
   sign-in address or dialog, also one that comes up on scrolling), `blocked` (a captcha, 403, 429, 451, 999),
