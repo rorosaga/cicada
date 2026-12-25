@@ -1863,10 +1863,10 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 52 | Meetings are consolidated in memory | In force |
 | 53 | GitHub connects with a code, and every repository the person owns is a page on sync; a project lists its repositories | In force |
 | 54 | The settling step: a question worked the way an agent would, with what leaves held in code | In force; amended by 84 |
-| 55 | A number the person gives for someone consolidates onto that person's page as a token; the digits stay in a vault on this Mac, outside every bank | In force |
+| 55 | A number the person gives for someone consolidates onto that person's page as a token; the digits stay in a vault on this Mac, outside every bank | In force; amended by 126 |
 | 56 | A project starts only from the person or an agent on their ask; things link to the projects that exist by context | In force |
 | 57 | Capture for apps without hooks defaults to the tool their model calls as they talk | In force |
-| 58 | Exports are one-time | In force |
+| 58 | Exports are one-time | In force; amended by 126 |
 | 59 | One click may open the connector's own port to the internet | In force |
 | 60 | A confident sensitive hit is held back from the engine; an unsure one is reported | In force; amended by 125 |
 | 61 | A chat can change a book's status, and books have covers | In force; amended by 71 |
@@ -1922,9 +1922,9 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 106 | Cicada names the agent: a past conversation or a write from an agent is said by the harness or app it came from, never "an agent" | In force |
 | 107 | A private log of what Sleep's small judges answered, on the owner's Mac; thresholds may be set from it | In force |
 | 108 | A reminder the person asks for is kept with their words and alerts only from the Cicada phone app; always-on assistants read today's list | In force |
-| 109 | A second home's memory may be brought into the home once, reviewed and undoable, written by the home alone; its history stays on a kept ref | In force |
+| 109 | A second home's memory may be brought into the home once, reviewed and undoable, written by the home alone; its history stays on a kept ref | In force; amended by 126 |
 | 110 | Cicada aims for 10x on two goals, measured as means over several runs with same-day controls | In force |
-| 111 | A lock on the window, a phone whose access is said and bounded, and the memory sealed in stages | In force; amended by 117 |
+| 111 | A lock on the window, a phone whose access is said and bounded, and the memory sealed in stages | In force; amended by 117 and 126 |
 | 112 | An agent's decision comes up in a chat only when the chat is about it | In force |
 | 113 | A local model Cicada runs by itself uses Apple-silicon frameworks; Ollama stays an engine the person may choose | In force |
 | 114 | Skills are pages like any other type; the Skills page is gone | In force |
@@ -1937,6 +1937,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 123 | Several accounts of the person's on one source are told apart: the save names its account, its picture is the last its page showed, nothing is guessed | In force |
 | 121 | Two names for one person or one thing are joined by Sleep when the record shows it, held apart with the doubt on record when it does not, and settled when later words do | In force; off unless turned on (`two_names.py on`) |
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
+| 126 | An export says who it is for and what is inside; what belongs to others and likely secrets stay unless the person says otherwise | In force; amends 55, 58, 109, 111 |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
 | 122 | The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened | In force |
 
@@ -5949,8 +5950,12 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     `why != "plan"`); each is a one-line change, costed in G237. Changed-source reads need no engine at all (`source_refresh`).
     **Not yet proved:** no call has reached the real API; G237 names the one small run that does. **Revisit** if that run
     differs from the plan's own spread on pages, claims or spans, or if the first real 429 does not read as designed.
-**PROPOSED, not approved and without a number (export_build, 2026-12-25; the owner has been asked; G279, G235; would amend
-    what ruling 111d's export holds).** A copy to keep leaves out the history and masks passwords unless the person ticks
+126. **An export says who it is for and what is inside; what belongs to others, and every likely secret, stays unless the
+    person says otherwise (owner, 2026-12-25, via main and the orchestrator; G279, G132, G235; amends rulings 55, 58, 109
+    and 111d).** Shown the proposal and its four picks, he said yes: *"yes to all"*. Built in four parts, each in its own PR.
+    **The password:** always for another Mac of the person's; on to begin with for a file to someone else; off for a copy
+    to keep (111d: offered, never turned on by itself). Never kept.
+    **a — A copy to keep** leaves out the history and masks passwords unless the person ticks
     otherwise. Why: today's export holds every earlier version, so a password taken out with Remove is still in it, and a
     flagged one stands in clear in its conversation; both were seen on a made-up memory, and the sheet said neither. **The
     rule:** an export holds the files as they are now; what is likely a password, key, card, bank account, ID or recovery

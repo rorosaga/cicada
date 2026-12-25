@@ -33,7 +33,7 @@ hold is the same** (next paragraph); hidden numbers are out of either, because t
 outside it. An export carries empty folders: `git gc` leaves `.git/refs` with no file in
 it, and without that folder git calls the exported history no repository (until 2026-12-11 it was lost that way).
 
-**An export is a copy to keep** (proposed ruling, `TODO.md`; `api/services/export_copy.py`). By default it holds the files
+**An export is a copy to keep** (ruling 126a; `api/services/export_copy.py`). By default it holds the files
 as they are now and no git history, so neither a password taken out with Remove nor a conversation in Recently Deleted is
 in it. What `sensitive_text` finds is masked as `[held back: <kind>]`, sure or not, kept or not (*Keep it* keeps it in the
 memory, not in a file that leaves it), through `sensitive_purge`'s structured removers, so a masked page still parses: a
