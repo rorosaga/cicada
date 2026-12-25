@@ -1949,20 +1949,60 @@ def person_turns(episode: dict) -> list[str]:
 
 def _cited_episodes(memory_path: Path, fm: dict) -> set[str]:
     """The conversations a question already rests on: the one that raised it and each option claim's evidence."""
-    from api.services.claims import parse_claims
-
     out = {str(fm.get("source_episode") or ""), *(str(e) for e in fm.get("source_episodes") or [])}   # a folded which-one question's too
     ids = {str(o.get("claim_id")) for o in inbox_questions.normalize_options(fm.get("options")) if o.get("claim_id")}
     if ids:
-        page = _page(memory_path, str(fm.get("entity_id") or ""))
-        if page is not None:
-            try:
-                for c in parse_claims(page[2]):
-                    if c.id in ids:
-                        out |= {str(e.episode) for e in c.evidence or []}
-            except Exception:  # noqa: BLE001
-                pass
+        for c in _claims_of(memory_path, fm):
+            if c.id in ids:
+                out |= {str(e.episode) for e in c.evidence or []}
     return {e for e in out if e}
+
+
+def _claims_of(memory_path: Path, fm: dict) -> list:
+    """The claims of the page a question is about, parsed once per version of the page (`claim_reads`): a memory asks a
+    hundred questions about the page it says most about. Empty when there is no page, or none a parse can read."""
+    from api.services import claim_reads
+    from api.services.id_utils import resolve_entity_file
+
+    page_id = str(fm.get("entity_id") or "")
+    path = resolve_entity_file(Path(memory_path), page_id) if page_id else None
+    try:
+        return (claim_reads.page_claims(path) or []) if path is not None else []
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _may_answer(memory_path: Path, fm: dict) -> Callable[[str], bool]:
+    """Which of the person's lines could settle this question at all: a call is made only over those (2026-12-25; the first
+    batch of a real night touched 137 open questions, and no line of 126 of them could have closed one).
+
+    * a conflict: the line says one of the options, the check its answer has to pass anyway (:func:`answer_supported`, over
+      a part of the same line), so nothing that would have settled is left out;
+    * a "same as?": the line names the other one too, by a name the two do not share ("Alex moved" says nothing about
+      whether Alex is Alex Example);
+    * anything else: every line about it."""
+    from api.services import inbox_ask_gate
+
+    kind = str(fm.get("kind") or "")
+    if kind == "conflict":
+        options = list(_option_words(memory_path, fm, _conflict_choices(fm)).values())
+        return lambda line: any(_says_option(said, *o) for said in [_fold_name(line)] for o in options)
+    if kind == "merge_suggestion":
+        target = str(fm.get("merge_target_hint") or "")
+        page = _page(memory_path, target)
+        name = str((page[1].get("name") if page else "") or target)
+        other = {"entity_id": target, "entity_name": name,
+                 "aliases": [re.sub(r"\s*\([^)]*\)", "", name), *((page[1].get("aliases") or []) if page else [])]}
+        own = set(inbox_ask_gate.names(inbox_ask_gate.with_page_names(memory_path, fm)))
+        apart = [n for n in inbox_ask_gate.names(other) if n not in own]
+        if apart:
+            return lambda line: inbox_ask_gate.named_in({"aliases": apart}, line)
+    return lambda line: True
+
+
+def _conflict_choices(fm: dict) -> dict[str, str]:
+    return {str(o.get("key")): str(o.get("label") or "") for o in inbox_questions.normalize_options(fm.get("options"))
+            if str(o.get("key")) not in _GENERIC_KEYS}
 
 
 def touched(memory_path: Path, episodes: list[dict], items: list[tuple[Path, dict, str]],
@@ -1980,7 +2020,7 @@ def touched(memory_path: Path, episodes: list[dict], items: list[tuple[Path, dic
         if kind not in CONVERSATION_KINDS or _blocked(fm, today) or str(fm.get("asks") or "") in ("sources", "speaker"):
             continue   # taken back, or put off by the person (a where-to-check question: its own rule only)
         full = inbox_ask_gate.with_page_names(memory_path, fm)
-        cited = None
+        cited = may = None
         for eid, lines in convos:
             ok, _why = inbox_ask_gate.relevant(full, "\n".join(lines))
             if not ok:
@@ -1988,9 +2028,12 @@ def touched(memory_path: Path, episodes: list[dict], items: list[tuple[Path, dic
             cited = _cited_episodes(memory_path, fm) if cited is None else cited
             if eid in cited:
                 continue   # the conversation that raised it never answers it
+            may = may or _may_answer(memory_path, fm)
             about = [ln for ln in lines if inbox_ask_gate.named_in(full, ln)] or lines
-            out.append((path, fm, eid, [ln[:MAX_LINE_CHARS] for ln in about[-MAX_LINES:]]))
-            break
+            about = [ln for ln in (ln[:MAX_LINE_CHARS] for ln in about) if may(ln)]
+            if about:
+                out.append((path, fm, eid, about[-MAX_LINES:]))
+                break
     return out
 
 
@@ -2026,10 +2069,7 @@ def _question_prompt(memory_path: Path, fm: dict, lines: list[str], *,
     choices: dict[str, str] = {}
     question = str(fm.get("question") or fm.get("title") or f"About {name}")
     if kind == "conflict":
-        for o in inbox_questions.normalize_options(fm.get("options")):
-            key = str(o.get("key"))
-            if key not in ("neither", "both", "other", "remind_later"):
-                choices[key] = str(o.get("label") or "")
+        choices = _conflict_choices(fm)
         how = ("Pick the option their words state. Options:\n"
                + "\n".join(f"- {k}: {v}" for k, v in choices.items()))
     elif kind == "followup":
@@ -2158,8 +2198,6 @@ def answer_supported(memory_path: Path, fm: dict, request: dict, quote: str, *, 
     * a conflict's option: its label's words are in the quote, or the object of the claim it stands for is;
     * a follow-up's option: the quote says that state (:data:`_FOLLOWUP_WORDS`) or the option's label.
     A merge or keep-apart answer from the person's words is left to its own rules (move 1 only)."""
-    from api.services.claims import parse_claims
-
     said = _fold_name(quote)
     if not said:
         return False
@@ -2176,24 +2214,28 @@ def answer_supported(memory_path: Path, fm: dict, request: dict, quote: str, *, 
     if action != "resolve":
         return True
     kind, key = str(fm.get("kind") or ""), str(request.get("option_key") or "")
-    lab = _fold_name(label)
-    lab_words = [w for w in lab.split() if w not in _ANSWER_FILLER]
-    if lab_words and all(w in words for w in lab_words):
+    if kind == "followup" and words & _FOLLOWUP_WORDS.get(key, frozenset()):
         return True
-    if kind == "followup":
-        return bool(words & _FOLLOWUP_WORDS.get(key, frozenset()))
-    if kind == "conflict":
-        option = next((o for o in inbox_questions.normalize_options(fm.get("options")) if str(o.get("key")) == key), {})
-        claim_id = str(option.get("claim_id") or "")
-        page = _page(memory_path, str(fm.get("entity_id") or "")) if claim_id else None
-        if page is not None:
-            try:
-                claim = next((c for c in parse_claims(page[2]) if c.id == claim_id), None)
-            except Exception:  # noqa: BLE001
-                claim = None
-            obj = _fold_name(getattr(claim, "object", "")) if claim is not None else ""
-            return bool(obj) and _phrase_in(obj, said)
-    return False
+    return _says_option(said, *_option_words(memory_path, fm, {key: label})[key])
+
+
+def _option_words(memory_path: Path, fm: dict, choices: dict[str, str]) -> dict[str, tuple[frozenset[str], str]]:
+    """``{option key: (its label's words but fillers, the value of the claim it stands for)}``, folded: what a line has to
+    say to state that option (:func:`_says_option`)."""
+    held: dict[str, str] = {}
+    if str(fm.get("kind") or "") == "conflict":
+        ids = {str(o.get("key")): str(o.get("claim_id")) for o in inbox_questions.normalize_options(fm.get("options"))
+               if o.get("claim_id")}
+        if ids.keys() & choices.keys():
+            wanted = set(ids.values())
+            objects = {c.id: _fold_name(getattr(c, "object", "")) for c in _claims_of(memory_path, fm) if c.id in wanted}
+            held = {key: objects.get(claim, "") for key, claim in ids.items()}
+    return {key: (frozenset(w for w in _fold_name(label).split() if w not in _ANSWER_FILLER), held.get(key, ""))
+            for key, label in choices.items()}
+
+
+def _says_option(said: str, label: frozenset[str], held: str) -> bool:
+    return bool(label and label <= set(said.split())) or bool(held and _phrase_in(held, said))
 
 
 #: Words of a ``value-of-…`` label that name no matter by themselves.
@@ -2510,6 +2552,19 @@ _NOT_ANSWERED = frozenset({"not_answered", "quote_not_found", "no_option", "no_a
                            "answer_not_stated", "same_name", "subject_not_named", "matter_not_said"})
 
 
+#: ``(bank, question) → (its file, {(conversation, line)})``: the lines `run_pass` read and found no answer in, so move 3,
+#: which comes right after it, does not read those alone again. In this process only, like the one above.
+_LINES_READ: dict[tuple[str, str], tuple[bytes, frozenset]] = {}
+
+
+def _all_read(memory_path: Path, path: Path, found: list) -> bool:
+    question, lines = _LINES_READ.get(_record_key(memory_path, path), (b"", frozenset()))
+    try:
+        return bool(lines) and question == path.read_bytes() and all((eid, line) in lines for _tag, eid, line in found)
+    except OSError:
+        return False
+
+
 def _record_key(memory_path: Path, path: Path) -> tuple[str, str]:
     return os.path.realpath(memory_path), path.stem
 
@@ -2526,7 +2581,7 @@ async def read_record_answer(memory_path: Path, path: Path, fm: dict, llm_fn, *,
     # ``lines``: the caller already searched (`question_revisit` keeps its own memory, outside every bank, and passes
     # ``memory=None`` so the in-process one never hides a read the stronger model should make).
     found = lines if lines is not None else await asyncio.to_thread(record_lines, memory_path, fm)   # off the loop
-    if not found:
+    if not found or (memory is not None and _all_read(memory_path, path, found)):
         return None, "not_on_record"
     if str(fm.get("kind") or "") == "followup" and not _followup_choices(memory_path, fm)[0]:
         return None, "not_on_record"
@@ -3398,7 +3453,7 @@ def touched_in_run(memory_path: Path, batches: list[list[str]], items: list[tupl
         if kind not in CONVERSATION_KINDS or _blocked(fm, today) or str(fm.get("asks") or "") in ("sources", "speaker"):
             continue
         full = inbox_ask_gate.with_page_names(memory_path, fm)
-        cited = None
+        cited = may = None
         found: list[list[tuple[str, str, str]]] = []
         for eid, lines in convos:
             if not inbox_ask_gate.relevant(full, "\n".join(lines))[0]:
@@ -3407,9 +3462,12 @@ def touched_in_run(memory_path: Path, batches: list[list[str]], items: list[tupl
             if eid in cited or (kind == "conflict"
                                 and batch_of[eid] <= max((batch_of[c] for c in cited if c in batch_of), default=-1)):
                 continue
+            may = may or _may_answer(memory_path, fm)
             about = [ln for ln in lines if inbox_ask_gate.named_in(full, ln)] or lines
-            tag = f"C{len(found) + 1}"
-            found.append([(tag, eid, " ".join(ln.split())[:MAX_LINE_CHARS]) for ln in about[-MAX_LINES:]])
+            about = [ln for ln in (" ".join(ln.split())[:MAX_LINE_CHARS] for ln in about) if may(ln)]
+            if about:
+                tag = f"C{len(found) + 1}"
+                found.append([(tag, eid, ln) for ln in about[-MAX_LINES:]])
         rows = [row for convo in found for row in convo][-MAX_RUN_LINES:]
         if rows:
             out.append((path, fm, rows))
@@ -3418,9 +3476,10 @@ def touched_in_run(memory_path: Path, batches: list[list[str]], items: list[tupl
 
 async def run_pass(memory_path: Path, settings, batches: list[list[str]], report: Report, *, llm_fn,
                    engine: str | None = None) -> None:
-    """Move 1 once for a whole run: each question its conversations touched is read once, over all of them.
-    ``report.run_read`` says it got to the end, so what is still owed is known. A pass that was stopped goes on where it was:
-    a question it had read, over the same lines, is not read again (`run_finish.note_asked`)."""
+    """Move 1 once for a whole run: each question its conversations touched is read once, over all of them, and only when a
+    line could settle it (:func:`_may_answer`). ``report.run_read`` says it got to the end, so what is still owed is known.
+    A pass that was stopped, had a call fail or came to its cap goes on where it was: a line read for a question is not
+    read for it again unless the question changed (`run_finish.note_asked`), and what was not reached is read next time."""
     from api.services import run_finish
 
     if llm_fn is None:
@@ -3428,14 +3487,21 @@ async def run_pass(memory_path: Path, settings, batches: list[list[str]], report
     asked = await asyncio.to_thread(run_finish.asked, memory_path)
 
     def _touched():
-        return touched_in_run(memory_path, batches, pending(memory_path))[:CONVERSATION_CAP * len(batches)]
+        return touched_in_run(memory_path, batches, pending(memory_path))
+    left, whole = CONVERSATION_CAP * len(batches), True
     for path, fm, rows in await asyncio.to_thread(_touched):
         kind = str(fm.get("kind") or "")
         try:
             fingerprint = path.read_bytes()
-            reading = run_finish.asked_hash(fingerprint, rows)
-            if asked.get(path.stem) == reading:
+        except OSError:
+            continue   # answered since
+        try:
+            rows = run_finish.not_read_yet(asked.get(path.stem), fingerprint, rows)
+            if not rows:
                 continue
+            if left <= 0:
+                return
+            left -= 1
             report.read += 1
             with training_record.about(questions=[path.stem], episodes=list(dict.fromkeys(eid for _t, eid, _l in rows))):
                 d, why = await _off_loop(_read_rows, memory_path, path, fm, rows, llm_fn)
@@ -3444,15 +3510,18 @@ async def run_pass(memory_path: Path, settings, batches: list[list[str]], report
             if paused:
                 report.stopped = paused
                 return
-            d, why = None, "read_failed"
+            d, why, whole = None, "read_failed", False
         if d is None:
             report.count(kind, f"conversation:{why}")
             if why != "read_failed":
-                await asyncio.to_thread(run_finish.note_asked, memory_path, path.stem, reading)
+                was, lines = _LINES_READ.get(_record_key(memory_path, path), (b"", frozenset()))
+                _LINES_READ[_record_key(memory_path, path)] = (
+                    fingerprint, (lines if was == fingerprint else frozenset()) | {(eid, line) for _t, eid, line in rows})
+                await asyncio.to_thread(run_finish.note_asked, memory_path, path.stem, fingerprint, rows)
             continue
         d.fingerprint = fingerprint
         await _settle_one(memory_path, settings, d, report, engine=engine, admitted=False)
-    report.run_read = True
+    report.run_read = whole
 
 
 async def _read_rows(memory_path: Path, path: Path, fm: dict, rows, llm_fn) -> tuple[Decision | None, str]:

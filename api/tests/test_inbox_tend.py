@@ -23,6 +23,7 @@ from api.services import (
     inbox_tend,
     markdown_parser,
     predicates,
+    run_finish,
     sleep_cycle,
     web_settle,
 )
@@ -667,26 +668,26 @@ def test_the_inbox_routes_list_and_undo_sleeps_settles(memory):
     assert markdown_parser.parse(memory / "entities" / "example-gadget.md").frontmatter["status"] == "decaying"
 
 
-def test_every_batch_tends_and_the_policy_runs_once_per_drain(tmp_path, monkeypatch):
+def test_the_questions_and_the_policy_run_once_per_drain(tmp_path, monkeypatch):
     import drain_harness
 
     drain_harness.install(monkeypatch)
     root = tmp_path / "drain"
     root.mkdir()
     bank = drain_harness.seed_bank(root, drain_harness.episode_ids(5))
-    seen: list[tuple[list[str], bool]] = []
+    seen: list[tuple[list[int], bool]] = []
 
-    async def recorder(memory_path, settings, *, episodes, run_policy, llm_fn=None, engine=None):
-        seen.append(([e["id"] for e in episodes], run_policy))
-        return inbox_tend.Report()
+    async def recorder(memory_path, settings, *, episodes, run_policy, llm_fn=None, engine=None, batches=()):
+        seen.append(([len(ids) for ids in batches], run_policy))
+        return inbox_tend.Report(run_read=True)
 
     monkeypatch.setattr(inbox_tend, "tend", recorder)
     state = sleep_cycle.get_sleep_state()
     state.status, state.drain, state.drain_run, state.cancel_requested = "idle", None, False, False
     run(sleep_cycle.run(drain_harness.settings(bank, sleep_max_episodes_per_cycle=2), "sleep_tend_0",
                         user_triggered=True, drain=True))
-    assert [len(ids) for ids, _ in seen] == [2, 2, 1]          # each batch's own conversations
-    assert [policy for _, policy in seen] == [False, False, True]   # the small stuff once, with decay
+    assert seen == [([2, 2, 1], True)]   # the open questions once, over every batch, and the small stuff with them
+    assert not run_finish.reads(bank, run_finish.QUESTIONS)
     state.status, state.drain, state.drain_run = "idle", None, False
 
 

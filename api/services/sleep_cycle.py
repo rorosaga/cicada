@@ -4745,10 +4745,14 @@ async def _run_stages(
         trailers={"engine": _state.last_engine, "sessions": _collect_session_ids(episodes),
                   "authors": agent_engine.models_used() or (
                       [settings.litellm_model] if _state.last_engine == "litellm" and settings.litellm_model else [])})
-    if later:
+    # What a run that was stopped left (`run_finish`): read with this one's first batch, not only at an end it may not reach.
+    questions_left = batch is not None and batch.index == 1 and not later and bool(
+        await asyncio.to_thread(run_finish.reads, memory_path, run_finish.QUESTIONS))
+    if batch is not None and not decay_only:
         await asyncio.to_thread(
             run_finish.owe_reads, memory_path, [e.get("id") for e in episodes],
-            (run_finish.QUESTIONS,) if grouped_save_read.saves_only_batch(batch) else (run_finish.HABITS, run_finish.QUESTIONS))
+            (run_finish.HABITS, run_finish.QUESTIONS) if later and not grouped_save_read.saves_only_batch(batch)
+            else (run_finish.QUESTIONS,))
     reread: set[str] = set()   # edited conversations a failed step leaves unread (`facts_owed`: never replayed)
     # Fix round 1, M3: the FIRST real disk write in the pipeline — everything
     # before this point (Stages 1-4) only computed `changes` in memory. Flip
@@ -5232,20 +5236,22 @@ async def _run_stages(
     if habits is not None:
         await asyncio.to_thread(run_finish.reads_paid, memory_path, run_finish.HABITS, left=habits.unread)
     if not _state.cancel_requested:
-        if batch is None or not run_finish.on(settings):
-            await _tend_inbox_safely(memory_path, settings, processed_episodes,
-                                     run_policy=batch is None or bool(batch.decay), engine=engine,
+        if batch is None:
+            await _tend_inbox_safely(memory_path, settings, processed_episodes, run_policy=True, engine=engine,
                                      corrected=corrected_questions)
-        elif batch.finish is not None and (batch.finish.reads or batch.finish.policy):
-            batches = (await asyncio.to_thread(run_finish.reads, memory_path, run_finish.QUESTIONS)
-                       if batch.finish.reads else [])
-            report = await _tend_inbox_safely(memory_path, settings, [], run_policy=batch.finish.policy, engine=engine,
-                                              batches=batches)
-            if batches and report is not None and report.run_read:
-                await asyncio.to_thread(run_finish.reads_paid, memory_path, run_finish.QUESTIONS)
-        elif corrected_questions:
-            await _tend_inbox_safely(memory_path, settings, [], run_policy=False, engine=engine,
-                                     corrected=corrected_questions)
+        else:
+            # Each open question is read once over the run's conversations (`run_finish`), not once a batch: in the batch
+            # that ends them (before the small stuff is assumed: words come before silence) and in the last one.
+            if run_finish.on(settings):
+                reading, policy = bool(batch.finish and batch.finish.reads), bool(batch.finish and batch.finish.policy)
+            else:
+                reading, policy = batch.decay or not batch.keep_cancel or questions_left, bool(batch.decay)
+            batches = (await asyncio.to_thread(run_finish.reads, memory_path, run_finish.QUESTIONS)) if reading else []
+            if batches or policy or corrected_questions:
+                report = await _tend_inbox_safely(memory_path, settings, [], run_policy=policy, engine=engine,
+                                                  corrected=corrected_questions, batches=batches)
+                if batches and report is not None and report.run_read:
+                    await asyncio.to_thread(run_finish.reads_paid, memory_path, run_finish.QUESTIONS)
 
     # Logo warm-up and the connector poll (final-review H1: the poll must
     # run AFTER `_finalize`'s commit so its own `git add -A` finds a clean
