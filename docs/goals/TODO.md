@@ -5980,8 +5980,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     the file. The password starts on and can be turned off. The sheet says that deleting it here won't delete it there, and a
     later Delete names who has a copy. Cicada never suggests sending one. *Revisit when:* people tick the same kind of
     left-out line every time, or facts they meant to give keep staying because they are worded as they said them.
-**PROPOSED, not approved and without a number (export_build, 2026-12-25; the owner has been asked; G279, G132; would amend
-    ruling 109).** What somebody else sent stays theirs for good and changes nothing the person said. Why: the bring-in
+    **d — What somebody else sent.** What somebody else sent stays theirs for good and changes nothing the person said. Why: the bring-in
     was made for the person's own memory; used on a friend's file it would take the friend's page for the person's own and
     keep the friend's words marked as the person's. **The rule:** the name in the file is only a claim, so the person picks
     who sent it. Every line keeps that name and its day, and rests on one arrival in which only the sender speaks. It never

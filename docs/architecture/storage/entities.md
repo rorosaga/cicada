@@ -92,7 +92,7 @@ is listed with why, and nothing is reworded; and a fact that is the person's own
 (`given_away.py`) keeps to whom, when and which page and conversation ids, no words, so a later Delete can say whose copy
 stays; it goes with its memory.
 
-**Pages somebody else sent** (proposed ruling, `TODO.md`; G279; `api/services/from_someone.py`). Opening a `.cicada` for
+**Pages somebody else sent** (ruling 126d; G279; `api/services/from_someone.py`). Opening a `.cicada` for
 `someone` answers `can: "receive"`: its title, the name it claims, the people here, and every line, to be read first.
 `read` holds the file to its shape (sums, types, 60 pages, 40,000 lines, 6 million characters, 32 MB) and writes every
 string again as one line of plain words: no line break, link, picture, comment, code block, number token or character that
