@@ -328,6 +328,25 @@ def entries(memory_path: Path, *, include_words_origin: bool = True, now: dateti
     return with_why(memory_path, saved, idx) + _safe_checks(memory_path, now)
 
 
+def for_command(memory_path: Path, *, now: datetime | None = None) -> tuple[list[Entry], list[str], list[Entry]]:
+    """What `cicada read pages` may open, in the queue's order, and the sites it leaves alone. Stricter than the queue it
+    is cut from: only a page of a site the person ticked (their "Ask an agent" on any other page stays for an agent by
+    hand), never a source to check, and nothing at all of a site where a page asked for a sign-in or refused, until that
+    row expires (a week) or the person asks again. Third, the waiting pages it never opens because the site tells
+    somebody who looked (`reading_hosts.seen_by_others`): they stay in the queue for the person to decide."""
+    if not reading_settings.agent_enabled():
+        return [], [], []
+    memory_path = Path(memory_path)
+    rows = _live_rows(memory_path, now)
+    stopped = {reading_hosts.site_of(r.get("host") or "") for r in rows if r.get("state") in ("needs_login", "blocked")} - {""}
+    idx = media_ingestor.load_url_index(memory_path)
+    waiting = [e for e in ask_entries(memory_path, rows, idx) + site_entries(memory_path, rows)
+               if reading_settings.site_allowed(e.site) and e.site not in stopped]
+    seen = [e for e in waiting if reading_hosts.seen_by_others(e.url)]
+    open_ = [e for e in waiting if e not in seen]
+    return with_why(memory_path, open_, idx), sorted(stopped & set(reading_settings.allowed_sites())), seen
+
+
 def _saved_episodes(memory_path: Path, entry: Entry, idx: dict) -> list[str]:
     """The episodes a saved link's reason can sit on: its index row's episode and its page's source episodes (a link
     saved again keeps a reason per save, G191 v3)."""
