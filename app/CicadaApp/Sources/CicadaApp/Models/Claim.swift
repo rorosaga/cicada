@@ -123,6 +123,8 @@ struct Claim: Identifiable, Codable, Hashable {
     // and conversation fields R-PB13 added beside it. All optional-with-default:
     // a legacy claim has no evidence and an older backend none of the rest.
     let evidence: [Evidence]
+    /// The day each of `sourceEpisodes` was said, sent only for a claim with no evidence (its "Mentioned here" chips).
+    let episodeDays: [String: String]
     let sessionIds: [String]
     let origin: String?
     let recordedAt: String?
@@ -163,7 +165,7 @@ struct Claim: Identifiable, Codable, Hashable {
         case epistemic, sourceTrust, confidence, validFrom, validTo, expectedEnd
         case supersededBy, supersedes, sourceEpisodes, premises, authoredBy
         case evidence, sessionIds, origin, recordedAt, authorKind, authorProvider
-        case authorModel, authorEffort, trace, unsure
+        case authorModel, authorEffort, trace, unsure, episodeDays
     }
 
     init(from c: Decoder) throws {
@@ -188,6 +190,7 @@ struct Claim: Identifiable, Codable, Hashable {
         premises = try k.decodeIfPresent([String].self, forKey: .premises) ?? []
         authoredBy = try k.decodeIfPresent(String.self, forKey: .authoredBy) ?? "unknown"
         evidence = try k.decodeIfPresent([Evidence].self, forKey: .evidence) ?? []
+        episodeDays = (try? k.decodeIfPresent([String: String].self, forKey: .episodeDays)) ?? [:]
         sessionIds = try k.decodeIfPresent([String].self, forKey: .sessionIds) ?? []
         origin = try k.decodeIfPresent(String.self, forKey: .origin)
         recordedAt = try k.decodeIfPresent(String.self, forKey: .recordedAt)

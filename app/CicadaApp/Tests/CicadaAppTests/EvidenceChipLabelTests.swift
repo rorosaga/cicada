@@ -63,6 +63,20 @@ final class EvidenceChipLabelTests: DatedTestCase {
             .contains("December 22nd"))
     }
 
+    /// An entity page's quotes: the day comes with each span (and, for a claim with no evidence, with the claim).
+    func testAPagesQuoteShowsTheDaySentWithTheClaim() throws {
+        let json = #"{"id":"clm_1","subject":"alpha-project","sourceEpisodes":["ep_2026-12-23_001"],"evidence":[{"episode":"ep_2026-12-23_001","start":0,"end":5,"kind":"user","day":"2026-12-22"}]}"#
+        let mention = #"{"id":"clm_2","subject":"alpha-project","sourceEpisodes":["ep_2026-12-23_001"],"episodeDays":{"ep_2026-12-23_001":"2026-12-22"}}"#
+        for (body, words) in [(json, "You said · Dec 22nd"), (mention, "Mentioned here · Dec 22nd")] {
+            let claim = try JSONDecoder().decode(Claim.self, from: Data(body.utf8))
+            let chip = try XCTUnwrap(EvidenceChipModel.chips(evidence: claim.evidence, sourceEpisodes: claim.sourceEpisodes,
+                                                             subjectId: claim.subject, days: claim.episodeDays).first)
+            XCTAssertEqual(EvidenceLabel.chipText(chip, meta: nil, locale: us, timeZone: utc), words)
+            XCTAssertTrue(EvidenceLabel.accessibility(chip, meta: nil, opens: true, locale: us, timeZone: utc)
+                .contains("December 22nd"))
+        }
+    }
+
     func testChipTextCarriesTheDayFromTheEpisodeIdAndAPageHasNone() {
         let span = EvidenceChipModel(source: .stored(Evidence(episode: "ep_2026-09-03_004", start: 1, end: 5,
                                                               kind: .assistant)))

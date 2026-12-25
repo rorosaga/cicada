@@ -133,6 +133,7 @@ class TurnAuthorship:
         self._stamps: dict[str, list[agent_turns.Stamp]] = {}
         self._bodies: dict[str, str | None] = {}
         self._starts: dict[str, list[int]] = {}
+        self._turns: dict[str, tuple] = {}
 
     def _index(self) -> dict[str, bank_index.IndexedFile]:
         if self._files is None:
@@ -191,6 +192,27 @@ class TurnAuthorship:
                     self._bodies[episode] = None
         return self._bodies[episode]
 
+    def day(self, episode: str, start: int = -1, end: int = -1) -> str | None:
+        """The day words were said, as the person counts days (ruling 34): the time of the turn ``start`` falls in, else
+        the conversation's, else the day in its id (:func:`day_said`). ``None`` for a page. The body is read only for a
+        conversation whose turns fall on more than one day."""
+        if not evidence.is_episode_id(episode):
+            return None
+        fm = self.frontmatter(episode) or {}
+        whole = day_said(fm.get("timestamp"), episode)
+        if start < 0 or not any(s.ts and day_said(s.ts, episode) != whole for s in self.stamps(episode)):
+            return whole
+        body = self._body(episode)
+        if body is None or end > len(body):
+            return whole
+        if episode not in self._turns:
+            stamps = {s.offset: {"ts": s.ts, "speaker": s.speaker} for s in self.stamps(episode)}
+            gaps = evidence.gap_ranges(fm, body)
+            self._turns[episode] = (stamps, gaps, evidence.turns(body, stamps=stamps, gaps=gaps))
+        stamps, gaps, spans = self._turns[episode]
+        turn = evidence.turn_at(body, start, stamps, gaps, spans=spans)
+        return day_said((turn or {}).get("ts") or fm.get("timestamp"), episode)
+
     def for_claim(self, claim: Claim, author_kind: str) -> Pair:
         if author_kind != git_service.HARNESS_KIND:
             return NONE
@@ -220,8 +242,18 @@ class TurnAuthorship:
         return (hit.model, hit.effort) if hit is not None and hit.speaker == "assistant" else NONE
 
 
+def day_said(stamp, episode_id: str) -> str | None:
+    """The one day a quote is labelled with (ruling 34): ``stamp`` (a turn's or a conversation's) in the person's zone,
+    else the day in the id, which is the UTC day for a capture from before the ruling."""
+    from api.services import ask_sources, episode_ids
+
+    said = episode_ids.local_day(stamp)
+    return said.isoformat() if said is not None else ask_sources.episode_day(episode_id) or None
+
+
 def evidence_model(ev: Evidence, turns: TurnAuthorship | None) -> EvidenceModel:
-    """One span on the wire (G118) with its turn's model (C3). `turns=None`
-    serves the two fields as null — a caller with no bank to read."""
+    """One span on the wire (G118) with its turn's model (C3) and the day it was said. `turns=None`
+    serves the three fields as null — a caller with no bank to read."""
     model, effort = turns.for_span(ev) if turns is not None else NONE
-    return EvidenceModel(**ev.to_dict(), model=model, effort=effort)
+    day = turns.day(ev.episode, ev.start, ev.end) if turns is not None else None
+    return EvidenceModel(**ev.to_dict(), model=model, effort=effort, day=day)

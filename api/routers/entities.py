@@ -873,7 +873,7 @@ async def keep_fact(
     has its own relevance apart from its page: a kept fact never fades or asks, never holds its page up, and a
     retrieval never revives the page. Committed alone, ``Cicada-Author: user``, trigger ``user/companion_app``
     (`fact_keep`). 404: no such page or open fact; 409 while Sleep holds the pages (G177)."""
-    from api.services import fact_keep, transclusion_resolver
+    from api.services import fact_keep, transclusion_resolver, turn_authorship
 
     try:
         claim = await run_in_threadpool(fact_keep.set_keep, settings.memory_path, entity_id, claim_id, request.keep)
@@ -882,7 +882,8 @@ async def keep_fact(
     except MalformedClaimsBlockError as exc:
         # A line of this page's facts cannot be read: change nothing rather than rewrite the block without it.
         raise HTTPException(409, "This page's facts could not all be read, so nothing was changed.") from exc
-    return transclusion_resolver.claim_to_model(claim, turns=None)
+    return await run_in_threadpool(
+        lambda: transclusion_resolver.claim_to_model(claim, turns=turn_authorship.TurnAuthorship(settings.memory_path)))
 
 
 # --- Places (ruling 48 part 6; vision item 5 part B) -------------------------------------------------------------------
