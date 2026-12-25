@@ -326,18 +326,24 @@ async def _export_zip(name: str, settings: Settings, password: str | None = None
         raise HTTPException(500, str(exc)) from None
 
 
+def only_here(request: Request, sentence: str) -> None:
+    """403 with ``sentence`` unless the request comes from this computer: a password never crosses a network."""
+    from api.services import agent_seen
+    from api.services.auth import request_device
+
+    if request_device(request) is not None or agent_seen.how_from_request(
+            peer=request.client.host if request.client else None, headers=request.headers, device=False) != "local":
+        raise HTTPException(403, sentence)
+
+
 @router.post("/banks/{name}/export")
 async def export_bank_sealed(name: str, request: Request, settings: Settings = Depends(get_settings)):
     """The same zip as a password-protected ``age`` file (ruling 111d, ``sealed_export``): ``{"password": "…"}`` in,
     the ``.zip.age`` out, with the same ``history`` choice beside the password (off unless it is ``true``). The password is asked for on this computer only: a request from another device is 403, so it
     never crosses a network. The body is read by hand, because a model's 422 answer repeats what it was sent."""
-    from api.services import agent_seen, sealed_export
-    from api.services.auth import request_device
+    from api.services import sealed_export
 
-    device = request_device(request)
-    if device is not None or agent_seen.how_from_request(
-            peer=request.client.host if request.client else None, headers=request.headers, device=False) != "local":
-        raise HTTPException(403, "Make a password-protected export on the computer that keeps this memory.")
+    only_here(request, "Make a password-protected export on the computer that keeps this memory.")
     try:
         body = await request.json()
         password = sealed_export.clean_password(body.get("password") if isinstance(body, dict) else None)

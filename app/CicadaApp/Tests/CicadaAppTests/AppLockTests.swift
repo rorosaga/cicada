@@ -282,6 +282,6 @@ final class AppLockTests: XCTestCase {
                                  "ConnectionPermissionsSheet.swift", "ContentView.swift", "Copy+AppLock.swift", "HomeStripView.swift",
                                  "NewConnectorSheet.swift", "NumberTokens.swift", "PairDeviceSheet.swift",
                                  "PrivacyView.swift", "QuoteBlock.swift", "RecentlyDeletedPage.swift",
-                                 "SettingsIndex.swift", "SettingsRowID.swift", "SignInApprovalPanel.swift"])
+                                 "SettingsIndex.swift", "SettingsRowID.swift", "ShareSheet.swift", "SignInApprovalPanel.swift"])
     }
 }

@@ -87,6 +87,8 @@ PRIVATE: dict[str, str] = {
     "remote": "the remote connector's clients and their grants",
     "merge": "a memory being brought in",
     "exports": "exported memories",
+    "given": "to whom pages were given, and when",
+    "incoming": "a memory from a file, waiting for the person to say what to do with it",
     "backup": "dated versions of every memory (G282)",
     # deleting
     "recently_deleted": "what was deleted, for 30 days",
@@ -146,6 +148,7 @@ PLAIN: dict[str, str] = {
     "keep_awake_manual.json": "an on/off switch and a time",
     "judge-log-on": "an on/off switch",
     "training-record-on": "an on/off switch",
+    "sleep-update-off": "an on/off switch (`sleep_update.OFF_FILE`)",
     "two-names-on": "an on/off switch",
     "update-helper.pid": "a process id",
     "read-pages.json": "when `cicada read pages` last opened a page of each site: site names and times",

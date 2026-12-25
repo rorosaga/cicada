@@ -527,6 +527,15 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     # Ruling 45: a Claude export's projects make or match pages, inside their own admission.
     "POST /banks/{name}/import": (PER_WRITE, "api.services.provider_projects.after_import"),
     "POST /banks/{name}/export": (OUTSIDE, None),     # ruling 111d: a file in $CICADA_HOME/exports, the bank only read
+    # G279: the same for the person's other Mac; a file being opened waits in $CICADA_HOME/incoming, and only `use`
+    # makes a memory of it (a new folder, then the switch) or hands it to the bring-in's plan.
+    "POST /banks/{name}/export/for-my-mac": (OUTSIDE, None),
+    "POST /banks/{name}/export/for-someone/look": (NONE, None),
+    "POST /banks/{name}/export/for-someone": (OUTSIDE, None),   # and to whom, in $CICADA_HOME/given
+    "POST /memory-files": (OUTSIDE, None),
+    "POST /memory-files/{file_id}/open": (OUTSIDE, None),
+    "POST /memory-files/{file_id}/use": (BANKS, None),
+    "DELETE /memory-files/{file_id}": (OUTSIDE, None),
     "PUT /settings/owner": (ADMITTED, None),
     "PUT /settings/editors": (OUTSIDE, None),         # G198: $CICADA_HOME/editors.json, never the bank
     "PUT /settings/outbound": (OUTSIDE, None),        # G139: $CICADA_HOME/outbound.json, never the bank

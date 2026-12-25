@@ -114,6 +114,14 @@ ROUTES: dict[str, str] = {
     "POST /banks/{name}/activate": REFUSE,
     "POST /banks/{name}/duplicate": REFUSE,
     "POST /banks/{name}/export": LOCAL,          # reads this computer's copy, as the plain export (a GET) does
+    "POST /banks/{name}/export/for-my-mac": LOCAL,
+    "POST /banks/{name}/export/for-someone/look": LOCAL,
+    "POST /banks/{name}/export/for-someone": LOCAL,
+    # A memory from a file (G279) is this computer's own; one that follows a home has the home's.
+    "POST /memory-files": REFUSE,
+    "POST /memory-files/{file_id}/open": REFUSE,
+    "POST /memory-files/{file_id}/use": REFUSE,
+    "DELETE /memory-files/{file_id}": REFUSE,
     "POST /banks/{name}/import": REFUSE,
     "POST /banks/{name}/rename": REFUSE,
     # --- maintenance runs belong to the home (they rewrite many pages) ------------------------------------------------

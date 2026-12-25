@@ -312,6 +312,8 @@ struct ContentView: View {
         .sheet(isPresented: Binding(get: { router.reportProblemOpen }, set: { router.reportProblemOpen = $0 })) {
             ReportProblemSheet { router.reportProblemOpen = false }
         }
+        // G279 — a memory's file, opened from anywhere: its password, then what to do with it.
+        .modifier(MemoryFileHost(store: store))
         // ROR-117 — an added recording, video or photo plays or shows here; the sheet closing stops the player.
         .sheet(item: Binding(get: { router.mediaRoute }, set: { router.mediaRoute = $0 })) { route in
             MediaSheet(route: route, onAdd: addMedia, openPage: { page in

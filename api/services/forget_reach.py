@@ -186,6 +186,8 @@ HOME: dict[str, tuple[str, str]] = {
     "remote": (KEPT, "the connector's clients"),
     "merge": (KEPT, "a memory being brought in; its folder goes when that ends (`bring_in_apply`)"),
     "exports": (LEFTOVER, "an export on its way to the browser"),
+    "incoming": (KEPT, "a memory from a file, which goes within a day (`memory_file.sweep`)"),
+    "given": (KEPT, "to whom pages were given, by id: a later delete says their copy stays (`given_away`)"),
     "backup": (OWN, "every dated version follows the rewritten history (`backup.record_purge`)"),
     # deleting
     "recently_deleted": (OWN, "the entry goes last"),
@@ -420,7 +422,7 @@ LEFTOVERS = {
     "engine-scratch": re.compile(
         r"codex/call-[a-z0-9_]{8}\.(?:md|json)"                                                # codex_engine._write_private
         r"|(?:cursor|opencode|grok|antigravity)/call-[a-z0-9_]{8}/(?:request\.md|\.cursor/cli\.json)"),  # cli_engines.build_call
-    "exports": re.compile(r"cicada-[^/]+-\d{8}T\d{6}Z(?:-\d+)?\.zip(?:\.age)?"),                # bank_registry.export_path
+    "exports": re.compile(r"cicada-[^/]+-\d{8}T\d{6}Z(?:-\d+)?\.(?:zip(?:\.age)?|cicada)"),      # bank_registry.export_path
 }
 _TEXT = (".jsonl", ".log", ".txt", ".md")
 

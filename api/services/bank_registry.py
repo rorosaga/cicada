@@ -1013,7 +1013,8 @@ def export_zip(root: Path, name: str, dest_dir: Path, *, history: bool = False, 
     return dest
 
 
-def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", now: datetime | None = None) -> Path:
+def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", ending: str = ".zip",
+                now: datetime | None = None) -> Path:
     """A free name for one export in `dest_dir`, which is made, and swept of what an old download left."""
     if name not in (load_registry(Path(root)).get("banks") or {}):
         raise UnknownBank(f"Unknown bank '{name}'")
@@ -1023,18 +1024,19 @@ def export_path(root: Path, name: str, dest_dir: Path, *, suffix: str = "", now:
     # cleanup, and every archive is a full copy of a bank: sweep any left over
     # from more than an hour ago before writing a new one.
     cutoff = time.time() - _EXPORT_MAX_AGE_S
-    for stale in private_store.paths(dest_dir, "cicada-*.zip*"):   # a password-protected one too (`sealed_export`)
+    # A password-protected one too (`sealed_export`), and one for another Mac (`memory_file`).
+    for stale in [*private_store.paths(dest_dir, "cicada-*.zip*"), *private_store.paths(dest_dir, "cicada-*.cicada")]:
         try:
             if stale.stat().st_mtime < cutoff:
                 private_store.unlink(stale)
         except OSError:
             pass
-    dest = dest_dir / f"cicada-{name}-{stamp}.zip{suffix}"
+    dest = dest_dir / f"cicada-{name}-{stamp}{ending}{suffix}"
     # Two exports of one bank in the same second: the second must not
     # truncate the archive the first is still streaming.
     n = 2
     while dest.exists():
-        dest = dest_dir / f"cicada-{name}-{stamp}-{n}.zip{suffix}"
+        dest = dest_dir / f"cicada-{name}-{stamp}-{n}{ending}{suffix}"
         n += 1
     return dest
 

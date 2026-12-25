@@ -111,6 +111,12 @@ struct OnboardingView: View {
         }
         .onExitCommand { if mode == .rerun { closeRerun() } }
         .task { await load() }
+        // G279: a memory opened from its file on the first screen is a memory that is here: say so, with its own name.
+        .onChange(of: store.bank) { _, _ in
+            guard mode != .rerun, page == .welcome, !busy else { return }
+            name = ""
+            Task { await load() }
+        }
         // R-OB2 — a drop starts at once once the owner is saved; before that it waits, staged.
         // ROR-126: an export with chats to choose from opens the chooser first; it is read in only after Done.
         .onChange(of: intake.welcomeDrops.map(\.id)) { old, new in
@@ -255,7 +261,8 @@ struct OnboardingView: View {
             WelcomePage(mode: mode, name: $name, editingName: $editingName, found: found, busy: busy, failure: failure,
                         waitingDrops: ownerSaved ? 0 : intake.welcomeDrops.count,
                         onChooseDrops: intake.welcomeDrops.contains { $0.preview.offersChoice } ? { choosingDrops = true } : nil,
-                        onGetStarted: { advance(.pointer) }, onTryDemo: tryDemo)
+                        onGetStarted: { advance(.pointer) }, onTryDemo: tryDemo,
+                        onOpenExported: { MemoryFileCenter.shared.choose() })
         }
     }
 

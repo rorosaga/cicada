@@ -284,7 +284,8 @@ def _free_id(name: str, taken: set[str]) -> str:
     return f"{slug}-{n}"
 
 
-def _plan_pages(a: Path, b: Path, a_pages: dict[str, _Page], b_pages: dict[str, _Page]) -> list[dict]:
+def _plan_pages(a: Path, b: Path, a_pages: dict[str, _Page], b_pages: dict[str, _Page], *,
+                received: bool = False) -> list[dict]:
     from api.services import merge_rejections, page_redirects
     from api.services.everyday_names import owner_id
 
@@ -325,6 +326,11 @@ def _plan_pages(a: Path, b: Path, a_pages: dict[str, _Page], b_pages: dict[str, 
                               "why": "same_name_person" if btype == "person" else "same_name"})
         pairs = [p for p in pairs if merge_rejections._pair(bid, p["a"]) not in apart
                  and merge_rejections._pair(own, p["a"]) not in apart]
+        if received:                                  # somebody else's page is never surely one of theirs
+            share = (bp.fm.get("received") or {}).get("share")
+            # Nor is a page an earlier file of the same pages brought offered: the newer one takes its place.
+            pairs = [{**p, "kind": MAYBE} for p in pairs if p["a"] != a_owner
+                     and (a_pages[p["a"]].fm.get("received") or {}).get("share") != share]
         # One join per B page: the first pre-ticked pair. Further candidates stay unticked for the person.
         ticked = next((p for p in pairs if p["kind"] == SAME), None)
         for p in pairs:
@@ -475,9 +481,10 @@ def _inventory(b: Path) -> dict:
 # --------------------------------------------------------------------------------------------------- the plan
 
 def plan(a: Path, source: Path, *, bank_id: str | None = None, expected_sha: str | None = None,
-         merge_id: str | None = None, folder: Path | None = None) -> dict:
+         merge_id: str | None = None, folder: Path | None = None, received: bool = False) -> dict:
     """Build and store the plan for bringing ``source`` (B: a bundle or a bank folder) into ``a``. Read-only on both
-    banks. Returns the plan; ``plan["folder"]`` holds ``plan.json`` and ``episode_map.json``."""
+    banks. ``received``: B is what somebody else sent (`from_someone`), so nothing in it is taken for the person's own:
+    no conversation is matched with one here and no pair is ticked. Returns the plan; ``plan["folder"]`` holds ``plan.json`` and ``episode_map.json``."""
     from api.services import demo_guard
 
     t0 = time.monotonic()
@@ -497,12 +504,12 @@ def plan(a: Path, source: Path, *, bank_id: str | None = None, expected_sha: str
                                           "bring in.")
     bank_id = bank_id or f"root-{(b_root or head)[:16]}"
     a_eps, b_eps = _episodes(a), _episodes(b)
-    ep_rows, a_texts = _plan_episodes(a, b_eps, a_eps)
+    ep_rows, a_texts = _plan_episodes(a, b_eps, [] if received else a_eps)
     ep_map = {r["b"]: None if r["class"] in ("deleted_here", "unreadable") else (r.get("a") or f"new:{r['day']}")
               for r in ep_rows}
     b_texts = {e.id: e.body for e in b_eps}
     a_pages, b_pages = _pages(a), _pages(b)
-    page_rows = _plan_pages(a, b, a_pages, b_pages)
+    page_rows = _plan_pages(a, b, a_pages, b_pages, received=received)
     claims = _plan_claims(bank_id, page_rows, a_pages, b_pages, ep_map, b_texts, a_texts)
     counts = {c: sum(1 for r in ep_rows if r["class"] == c) for c in (*CLASSES, "unreadable")}
     pages = {k: sum(1 for r in page_rows if r.get("class") == k) for k in (SAME, MAYBE, "new", "unreadable")}
@@ -525,7 +532,7 @@ def plan(a: Path, source: Path, *, bank_id: str | None = None, expected_sha: str
                    "spans": claims["spans"], "sourcesUnmapped": claims["sources_unmapped"],
                    "ledger": claims["ledger"]},
         "inventory": _inventory(b),
-        "modelCalls": 0,
+        "modelCalls": 0, "received": received,
         "seconds": round(time.monotonic() - t0, 2),
     }
     result["ledgerHolds"] = all(r["after"] >= r["a_before"] + r["b_imported"] for r in claims["ledger"])

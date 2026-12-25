@@ -77,6 +77,12 @@ final class ConversationDeleteModel {
         }
     }
 
+    /// Who holds a copy of something this conversation stood behind (G279).
+    var given: [ForgetPreview.Given] {
+        if case .ready(let preview) = count { return preview.given }
+        return []
+    }
+
     /// The candidates for the line under "Delete and forget what it taught", longest first; the view takes the first
     /// that fits one line. While counting, and when the count failed, one sentence says so.
     var forgetLines: [String] {

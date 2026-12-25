@@ -130,6 +130,7 @@ struct SettingsRowID: RawRepresentable, Hashable, Codable, Sendable {
     static let memoryLocation = SettingsRowID("memoryLocation")
     static let banks = SettingsRowID("banks")
     static let bankExport = SettingsRowID("bankExport")
+    static let memoryFile = SettingsRowID("memoryFile")
     static let bankDelete = SettingsRowID("bankDelete")
     /// Ruling 98: a way to Recently Deleted that does not need the sidebar.
     static let recentlyDeleted = SettingsRowID("recentlyDeleted")

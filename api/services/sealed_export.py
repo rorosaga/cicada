@@ -81,12 +81,12 @@ class _Gone(Exception):
 class _Pipe:
     """The child's standard input as a file the zip is written to: counted, and remembered by its sha256."""
 
-    def __init__(self, raw):
-        self.raw, self.size, self.hash = raw, 0, hashlib.sha256()
+    def __init__(self, raw, most: int | None):
+        self.raw, self.most, self.size, self.hash = raw, most, 0, hashlib.sha256()
 
     def write(self, data) -> int:
         self.size += len(data)
-        if self.size > MAX_BYTES:
+        if self.most is not None and self.size > self.most:
             raise SealError(TOO_BIG)
         self.hash.update(data)
         self.send(data)
@@ -104,15 +104,17 @@ class _Pipe:
         pass
 
 
-def seal(write: Callable[[_Pipe], None], out: Path, password: str) -> Path:
-    """``out``: what ``write`` writes, protected and checked. :class:`SealError` in words, and then there is no file."""
+def seal(write: Callable[[_Pipe], None], out: Path, password: str, *, program: tuple[str, ...] | None = None) -> Path:
+    """``out``: what ``write`` writes, protected and checked. :class:`SealError` in words, and then there is no file.
+    ``program``: another sealing program and its arguments (`sealed_memory`), which works as it goes, so no size is
+    refused."""
     from api.services import osproc, private_store
 
     secret = clean_password(password)
     child = None
     try:
         try:
-            child = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), str(out)],
+            child = subprocess.Popen([sys.executable, "-I", *(program or (str(Path(__file__).resolve()), str(out)))],
                                      stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                      **osproc.group())
         except OSError:
@@ -121,7 +123,7 @@ def seal(write: Callable[[_Pipe], None], out: Path, password: str) -> Path:
         late.daemon = True
         late.start()
         try:
-            pipe = _Pipe(child.stdin)
+            pipe = _Pipe(child.stdin, None if program else MAX_BYTES)
             try:
                 pipe.send(secret.encode("utf-8") + b"\n")
                 write(pipe)
