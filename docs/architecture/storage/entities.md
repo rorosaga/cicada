@@ -68,7 +68,7 @@ not know is named, never dropped in silence. Exports from before this file open 
 objects and refs from their `.git`, never its config or hooks. The two Macs do not stay in step afterwards, and the sheet
 says so. There is no command-line form.
 
-**Pages for someone else** (proposed ruling, `TODO.md`; G279; `api/services/for_someone.py`). `POST
+**Pages for someone else** (ruling 126c; G279; `api/services/for_someone.py`). `POST
 /banks/{name}/export/for-someone/look {pages}` answers every line those pages would give, a project standing for its
 pages (people, saves and proposed pages unticked): the paragraphs, the key facts and the current facts, each with its day
 and a state. `go`: the person's own to give, meaning a fact they said or wrote, or a line whose every conversation is

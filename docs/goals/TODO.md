@@ -5970,16 +5970,14 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     through the bring-in's review, undoable for 30 days; the same memory is never brought into itself. Pairing is offered
     first when both Macs are on, and the sheet says to use one of the two afterwards. *Revisit when:* people carry a file
     back and forth between two Macs they use.
-**PROPOSED, not approved and without a number (export_build, 2026-12-25; the owner has been asked; G279; would amend
-    ruling 58).** Someone else gets pages and facts the person picks, never a conversation. Why: a project can't be handed
+    **c — For someone else.** Someone else gets pages and facts the person picks, never a conversation. Why: a project can't be handed
     to a friend today except by hand, and a page mixes what the person said with what others told them. **The rule:** a
     line goes by itself only when it is the person's to give; what somebody else said or wrote, and what no conversation
     stands behind, waits for its own tick; a password, card, ID, phone number or a locked note's words never go, ticked or
     not. No quote goes, the person's own included (main, 2026-12-25): the words a fact rests on stay, and so does any line
     that has six words in a row, a whole sentence or a quoted phrase of a conversation its page comes from, because a quote
     can say more than the fact does; the sheet lists those lines with why. The fact's day may go. A page about a person starts unticked, and a page not picked is only a name. *Read It First* shows every line of
-    the file. A password can be set; whether it starts on, here and
-    for a copy to keep, is one open question for the owner (this draft: on here, off there). The sheet says that deleting it here won't delete it there, and a
+    the file. The password starts on and can be turned off. The sheet says that deleting it here won't delete it there, and a
     later Delete names who has a copy. Cicada never suggests sending one. *Revisit when:* people tick the same kind of
     left-out line every time, or facts they meant to give keep staying because they are worded as they said them.
 125. **A likely secret Sleep has not checked yet reaches no agent (owner, 2026-12-23, via main and the orchestrator; G235;
