@@ -989,20 +989,33 @@ def _page_block(page: dict) -> str:
                       *facts, "", shown.get("text") or "", f"----- end of {mark} -----"])
 
 
+_NOTHING_SHOWN = {
+    "error": {"outcome": "failed", "why": "the site showed its own error, not the page"},
+    "gone": {"outcome": "failed", "why": "the site said the page is not available"},
+    "empty": {"outcome": "failed", "why": "it showed almost no text"},
+}
+
+
 def _wall_in_words(got: dict) -> dict | None:
     """A page the browser took for a page, whose few words are a sign-in or a refusal in any language the plain reader
-    knows (`services/page_text`): the same stop, one list of words."""
+    knows (`services/page_text`): the same stop, one list of words. The site's own error, a "not available" notice or an
+    empty frame is a failed read: its words are the site's, never the page's, and nobody may record them as read."""
     from html import escape
 
     from api.services import page_text
 
+    shown = page_text.nothing_shown(got.get("title") or "", got.get("headings"), got.get("text") or "",
+                                    dated=bool(got.get("times")))
     if len(got.get("text") or "") > page_text.REFUSAL_MAX_CHARS:
-        return None
+        return _NOTHING_SHOWN.get(shown)
     lines = "".join(f"<p>{escape(line)}</p>" for line in (got.get("text") or "").split("\n"))
     html = f"<html><head><title>{escape(got.get('title') or '')}</title></head><body>{lines}</body></html>"
     if page_text.refused(html):
         return {"outcome": "blocked", "why": "it refused the visit"}
-    return {"outcome": "needs_login", "why": "it asks to sign in"} if page_text.sign_in(html) else None
+    if page_text.sign_in(html):
+        return {"outcome": "needs_login", "why": "it asks to sign in"}
+    # A picture with its description is a page, however few words stand beside it.
+    return _NOTHING_SHOWN.get(None if shown == "empty" and got.get("pictures") else shown)
 
 
 def _paced(path: Path, site: str, *, now=time.time, sleep=time.sleep) -> bool:
@@ -1026,7 +1039,7 @@ def _paced(path: Path, site: str, *, now=time.time, sleep=time.sleep) -> bool:
 def cmd_read_pages(boot, args) -> Result:
     """G166 (owner 2026-12-25): the text of the waiting pages, for the person's own agent, whose shell this runs in. One
     page of each ticked site a call, so a site is read one page at a time; the queue decides which, never an argument. A
-    sign-in, a refusal and a page that is gone are recorded here, so the site is left alone even if the agent stops; a
+    sign-in, a refusal, a page that is gone and one the site could not show are recorded here, so the site is left alone even if the agent stops; a
     page that was read stays in the queue until the agent records it, so a run that dies loses nothing."""
     import shutil
 
@@ -1088,17 +1101,17 @@ def cmd_read_pages(boot, args) -> Result:
             if got.get("final_url") and reading_hosts.site_of(got["final_url"]) != row["site"] \
                     and got["outcome"] != "needs_login":
                 got = {"outcome": "failed", "why": "it led to a site the person did not tick", "seconds": got["seconds"]}
-            elif got["outcome"] in ("read", "cut_off", "empty") and got.get("final_url") \
+            elif got["outcome"] in ("read", "cut_off") and got.get("final_url") \
                     and (seen := reading_hosts.seen_by_others(got["final_url"])):
                 got = {"outcome": "failed", "why": f"it led to another kind of page. {seen}", "seconds": got["seconds"]}
-            if got["outcome"] in ("read", "cut_off", "empty") and (said := _wall_in_words(got)):
+            if got["outcome"] in ("read", "cut_off") and (said := _wall_in_words(got)):
                 got = {**said, "seconds": got["seconds"]}
             page = {**{k: row[k] for k in ("url", "site", "siteLabel", "savedBecause")},
                     **{k: got[k] for k in ("outcome", "why", "seconds", "cut_off", "more_below") if got.get(k)}}
-            if got["outcome"] in ("read", "cut_off", "empty"):
+            if got["outcome"] in ("read", "cut_off"):
                 page["pageText"] = {k: got[k] for k in ("title", "author", "times", "description", "pictures", "text")
                                     if got.get(k)}
-            elif got["outcome"] in ("needs_login", "blocked", "not_found"):
+            elif got["outcome"] != "failed" or not got.get("browser"):   # the browser's own trouble: another time
                 reply = mcp_tools.record_read(ctx, row["url"], got["outcome"], via=READ_VIA, note=got["why"])
                 page["recorded"] = getattr(reply, "code", None) is None
             pages.append(page)
@@ -1110,7 +1123,7 @@ def cmd_read_pages(boot, args) -> Result:
                      f"excerpts=[{{quote}}], via=\"{READ_VIA}\"), in your own words with a few short quotes. A page you do "
                      "not record stays in the queue.")
     if any(p.get("recorded") for p in pages):
-        after.append("A sign-in, a refusal or a missing page is already recorded: leave it, and never sign in.")
+        after.append("A sign-in, a refusal, a missing page or a failed one is already recorded: leave it, and never sign in.")
     if more:
         after.append(f"{more} more waiting: run this again once these are recorded.")
     text = "\n\n".join([*map(_page_block, pages), " ".join(filter(None, [*notes, left_alone, *after]))])

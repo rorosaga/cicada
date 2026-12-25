@@ -207,6 +207,59 @@ def sign_in(html: str) -> bool:
         return False
 
 
+#: A site saying it could not show the page, as one line or heading. Whole notices, never single words: a post may say
+#: that something went wrong too, so :func:`nothing_shown` also asks how much else the page says.
+_ERROR_NOTICE = (
+    r"something went wrong|an error (has )?occurred|there was (a problem|an error)|we.re having (issues|trouble|problems)|"
+    r"(this|the) (page|site) (isn.t|is not) working|this site can.t be reached|"
+    r"(we )?(could ?n.t|can ?not|can.t|unable to) load|try (reloading|again later)|internal server error|"
+    r"service unavailable|javascript is (not available|disabled|required)|(please )?enable javascript|"
+    r"algo (ha salido|salió|fue) mal|se ha producido un error|ocurrió un error|algo deu errado|ocorreu um erro|"
+    r"une erreur (est survenue|s.est produite)|(ein|es ist ein) fehler (ist )?aufgetreten|etwas ist schiefgelaufen|"
+    r"si è verificato un errore|qualcosa è andato storto")
+_THING = (r"(page|post|tweet|content|account|profile|video|reel|story|photo|link|article|community|group|item|"
+          r"publication|newsletter|user|pin|board|message)")
+_GONE_NOTICE = (
+    r"(this |the |that )?" + _THING + r" (you.re looking for |you requested |you followed )?"
+    r"((is|was|has been) (currently |temporarily |permanently )?(unavailable|deleted|removed|suspended|private|gone)|"
+    r"((is|was) (not|no longer)|isn.t|wasn.t) (currently )?(available|visible|found|here)|(doesn.t|does not|no longer) exists?|"
+    r"(can ?not|can.t|could ?n.t) be (displayed|found|shown|loaded)|not found|unavailable|may (be broken|have been removed)|"
+    r"is from (a suspended account|an account that no longer exists))|"
+    r"(we )?(could ?n.t|can ?not|can.t) find (this|that|the|your) " + _THING + r"|you.re unable to view this " + _THING + r"|"
+    r"(error )?404(?=\W*$|\W+(error|(page )?not found))|(esta|la) (página|publicación|cuenta) (no (existe|está disponible)|ya no (existe|está disponible))|"
+    r"este contenido no está disponible|página no encontrada|(esta|a) página não (existe|está disponível)|"
+    r"página não encontrada|(cette )?page (introuvable|n.existe pas)|ce(tte)? (contenu|publication) n.est (pas|plus) disponible|"
+    r"(diese )?seite (nicht gefunden|existiert nicht|ist nicht verfügbar)|pagina non (trovata|disponibile)")
+_BEFORE_NOTICE = r"^\W*((oops|uh.?oh|sorry|hmm+|whoops|lo sentimos|désolé|leider|ups)\W+)?"
+_ERROR_RE = re.compile(_BEFORE_NOTICE + f"({_ERROR_NOTICE})" + r"\b", re.IGNORECASE)
+_GONE_RE = re.compile(_BEFORE_NOTICE + f"({_GONE_NOTICE})" + r"\b", re.IGNORECASE)
+#: What a site's frame says around any page: never a sign that the page itself was shown.
+_FRAME_RE = re.compile(
+    r"^\W*((skip to|go to|back to|return to|ir a|volver a) .{0,40}|\d+ notifications?( total)?|keyboard shortcuts|"
+    r"close (jump )?menu|loading|cargando|chargement|please wait|retry|try again|reload|refresh|search|home|menu|post|posts|"
+    r"conversation|reply|learn more|help( center)?|cookies?|privacy( policy)?|terms( of service)?)\W*$", re.IGNORECASE)
+NEARLY_NOTHING_CHARS = 40
+#: A page that says this much beside a notice is about something. A notice in its title or heading weighs more.
+_NOTICE_LINE_MAX_CHARS = 300
+
+
+def nothing_shown(title: str, headings, text: str, *, dated: bool = False) -> str | None:
+    """``"error"`` when what a browser showed is the site's own error, ``"gone"`` when it is a "not available" notice,
+    ``"empty"`` when only the site's frame is there; None for a page to read. ``dated``: the page carries a post's own date,
+    so a line saying that something went wrong is somebody's words, or the replies that did not load."""
+    lines = [s for s in (_squash(line) for line in (text or "").split("\n")) if s]
+    own = [line for line in lines if not _FRAME_RE.match(line)]
+    heads = [_squash(h) for h in [re.split(r" [|\u2013\u2014-] ", title or "")[0], *(headings or [])] if h and h.strip()]
+    if not dated:
+        for name, notice in (("gone", _GONE_RE), ("error", _ERROR_RE)):
+            rest = sum(len(line) for line in own if not notice.match(line))
+            # A heading is the notice, not a sentence that begins like one ("Something went wrong with the tide tables").
+            headed = any((m := notice.match(h)) and len(h) - m.end() <= 12 for h in heads)
+            if (headed and rest <= REFUSAL_MAX_CHARS) or (any(map(notice.match, own)) and rest <= _NOTICE_LINE_MAX_CHARS):
+                return name
+    return "empty" if sum(map(len, own)) < NEARLY_NOTHING_CHARS else None
+
+
 def _second(html: str) -> str:
     """trafilatura over the page already held. Its own fetcher is never called (a lint in ``test_page_text``)."""
     try:

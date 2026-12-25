@@ -89,6 +89,7 @@ TEXT_JS = r"""
     // By the words it shows: X names every post's own menu "More" for screen readers alone.
     text, more: buttons.some(b => MORE.test(words(b).replace(/\s+/g, ' ')) && !b.hasAttribute('aria-haspopup') && !clamped(b)),
     replies: buttons.some(b => /\b(more|m[aá]s)\b.*(repl|comment|respuesta|comentario)/i.test(label(b))),
+    headings: all('h1,h2', part).filter(seen).slice(0, 3).map(e => words(e).slice(0, 200)).filter(Boolean),
     description: (meta('og:description') || meta('description')).slice(0, 600),
     author: meta('author').slice(0, 80),
     times: all('time[datetime]', part).slice(0, 3).map(t => t.getAttribute('datetime').slice(0, 40)),
@@ -181,7 +182,8 @@ def take_page(h: dict, url: str, word: str = "") -> dict:
     id is said at once (after ``word``), so the guard can close that very tab if this script is stopped."""
     cdp, js = h["cdp"], h["js"]
     started, tab = time.monotonic(), None
-    out: dict = {"outcome": "failed", "why": "the browser could not open it"}
+    # ``browser``: this failure is the browser's, not the page's, so the page may be tried another time.
+    out: dict = {"outcome": "failed", "why": "the browser could not open it", "browser": True}
 
     def look() -> dict:
         return json.loads(js(LOOK_JS))
@@ -210,6 +212,7 @@ def take_page(h: dict, url: str, word: str = "") -> dict:
                 pass
         if cdp("Page.navigate", url=url).get("errorText"):
             return out
+        out.pop("browser")
         settle(SETTLE_CAP_S, 0.8, 1.6, first=True)
         seen = look()
         out.update(final_url=seen["url"], title=seen["title"][:300])
@@ -245,13 +248,14 @@ def take_page(h: dict, url: str, word: str = "") -> dict:
         page["more_below"] = bool(page.pop("replies") or page.pop("endless", False))
         out.update({k: v for k, v in page.items() if v}, text=text, cut_off=cut)
         if len(text.strip()) < 40 and not page["pictures"]:
-            out.update(outcome="empty", why="it showed almost no text")
+            out.update(outcome="failed", why="it showed almost no text")
+            out.pop("text")
         else:
             out.update(outcome="cut_off" if cut else "read")
             out.pop("why")
         return out
     except Exception as exc:  # noqa: BLE001 - one page that failed is an answer, never a second try
-        out.update(outcome="failed", why=f"the browser stopped answering ({type(exc).__name__})")
+        out.update(outcome="failed", why=f"the browser stopped answering ({type(exc).__name__})", browser=True)
         out.pop("text", None)
         return out
     finally:
@@ -351,7 +355,7 @@ def run(harness: str, url: str, *, environ=None, timeout: float = PAGE_TIMEOUT_S
         return json.loads(answer[len(word) + 6:])
     line = next((s.strip() for s in reversed(said) if s.strip()), "")
     if not line:
-        return {"outcome": "failed", "why": "the browser took too long"}
+        return {"outcome": "failed", "why": "the browser took too long", "browser": True}
     return {"outcome": "no_browser", "why": line[:300]}
 
 

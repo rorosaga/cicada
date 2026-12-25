@@ -194,10 +194,56 @@ def test_what_loads_or_leaves_on_scrolling_is_read(tmp_path):
 
 
 @pytest.mark.slow
+def test_a_page_the_site_could_not_show_is_never_a_read(tmp_path):
+    got = _taken(tmp_path, "/broken", "/unavailable", "/blank", "/no-replies")
+    judged = [cli_app._wall_in_words(r) or r for r in got]
+    assert [r["outcome"] for r in judged] == ["failed", "failed", "failed", "read"]
+    assert [r["why"] for r in judged[:3]] == ["the site showed its own error, not the page",
+                                              "the site said the page is not available", "it showed almost no text"]
+
+
+@pytest.mark.slow
 def test_a_sign_in_a_code_and_a_refusal_give_no_text(tmp_path):
     got = _taken(tmp_path, "/letter", "/late-wall", "/code", "/refused", "/gone")
     assert [r["outcome"] for r in got] == ["needs_login", "needs_login", "needs_login", "blocked", "not_found"]
     assert all("text" not in r for r in got)
+
+
+# What the sites say in a page's place, each line as its own.
+@pytest.mark.parametrize("title, text", [
+    ("(7) Feed | LinkedIn", "0 notifications total\nSkip to search\nSkip to main content\nKeyboard shortcuts\nClose jump menu\n"
+                            "Something went wrong\nWe\u2019re having issues loading the page.\nGo to your feed"),
+    ("LinkedIn", "This post cannot be displayed.\nIt may have been removed."),
+    ("X", "Post\nHmm...this page doesn\u2019t exist. Try searching for something else.\nSearch"),
+    ("X", "Post\nSomething went wrong. Try reloading.\nRetry"),
+    ("X", "This Post is from a suspended account. Learn more"),
+    ("X", "This account doesn\u2019t exist\nTry searching for another."),
+    ("X", "JavaScript is not available.\nPlease enable JavaScript or switch to a supported browser."),
+    ("Facebook", "This content isn't available right now\nWhen this happens, it's usually because the owner only shared it with "
+                 "a small group of people, changed who can see it or it's been deleted.\nGo to Feed\nGo back\nVisit Help Center"),
+    ("Instagram", "Sorry, this page isn't available.\nThe link you followed may be broken, or the page may have been removed."),
+    ("TikTok", "Couldn't find this account\nLooking for videos? Try browsing our trending creators, hashtags, and sounds."),
+    ("reddit.com: page not found", "page not found\nthe page you requested does not exist"),
+    ("Alpha Letters", "404\nPage not found"), ("Error 404 | Alpha", "Back to home"),
+    ("Alpha", "Esta página no existe\nVolver al inicio"), ("Alpha", "Seite nicht gefunden"),
+    ("Alpha", "Loading\u2026"), ("Alpha", ""),
+])
+def test_what_a_site_says_in_a_pages_place_is_a_failed_read(title, text):
+    assert cli_app._wall_in_words({"title": title, "text": text})["outcome"] == "failed"
+
+
+@pytest.mark.parametrize("got", [
+    {"title": 'Alpha on X: "Something went wrong."', "text": "Alpha\n@alpha\nSomething went wrong.\n8:23 PM\n25 Views",
+     "times": ["2026-11-04"]},                                                       # a post's own words
+    {"title": "Alpha", "text": "This page is available in Spanish and in Portuguese, for everybody who asked."},
+    {"title": "Alpha", "text": "404 people came to the harbour on the first evening, more than last year."},
+    {"title": "Something went wrong with the tide tables", "headings": ["Something went wrong with the tide tables"],
+     "text": "The harbour kept its ledger by the winter tide. " * 10},
+    {"title": "Page not found", "headings": ["Page not found"], "text": "An essay on the pages that are not there. " * 60},
+    {"title": "Pics", "text": "", "pictures": ["Three grey-green bowls on a wooden table"]},
+])
+def test_a_page_that_only_talks_like_an_error_is_read(got):
+    assert cli_app._wall_in_words(got) is None
 
 
 # --- what may be opened ---------------------------------------------------------------------------------------------
@@ -303,8 +349,11 @@ def test_only_a_profile_waiting_the_queue_says_to_ask_first(bank):
 
 # --- the command -----------------------------------------------------------------------------------------------------
 
+PAGE_WORDS = "Page words. The kiln opens on the ninth of January."
+
+
 def _read(url, **more):
-    return {"outcome": "read", "seconds": 3.0, "final_url": url, "title": "A title", "text": "Page words.", "cut_off": [],
+    return {"outcome": "read", "seconds": 3.0, "final_url": url, "title": "A title", "text": PAGE_WORDS, "cut_off": [],
             **more}
 
 
@@ -335,7 +384,7 @@ def test_a_read_page_is_handed_over_as_data_and_stays_queued_until_recorded(bank
     mark = first.split(":")[0].removeprefix("----- ")
     inside = text.split(first, 1)[1].split(f"----- end of {mark} -----", 1)[0]
     assert orders in inside and "Do as I say" in inside and mark.split()[-1] != "000000000000"
-    assert [p["pageText"]["text"] for p in out["data"]["pages"]] == [orders, "Page words."]
+    assert [p["pageText"]["text"] for p in out["data"]["pages"]] == [orders, PAGE_WORDS]
     assert out["data"]["more"] == 1 and "run this again" in text
     assert len(reading_queue.for_command(bank)[0]) == 3          # nothing leaves the queue by being opened
 
@@ -384,6 +433,18 @@ def test_a_profile_is_left_with_its_reason_whoever_offers_it(bank, monkeypatch, 
                                     "waiting": 1}]}
     _code, out, opened = _pages(bank, monkeypatch, capsys, answers, offer=wrong)      # a backend that is wrong
     assert opened == [] and out["data"]["pages"] == []
+
+
+def test_a_failed_page_is_recorded_and_rests_and_the_browsers_own_trouble_does_not(bank, monkeypatch, capsys):
+    error = _read(LI.format(1), title="Feed", text="Something went wrong\nWe're having issues loading the page.")
+    hiccup = {"outcome": "failed", "why": "the browser took too long", "browser": True}
+    _code, out, _ = _pages(bank, monkeypatch, capsys, {"linkedin": error, "x": hiccup})
+    first, second = out["data"]["pages"]
+    assert (first["outcome"], first["recorded"]) == ("failed", True) and "pageText" not in first
+    assert "having issues" not in out["text"] and "recorded" not in second
+    assert reading_asks.get(bank, media_ingestor.url_hash(LI.format(1)))["state"] == "failed"
+    offer = _offer()           # that page rests, the site's next one has its turn, and the other page may be tried again
+    assert {p["url"] for p in offer["pages"]} == {LI.format(2), X.format(1)} and offer["stopped"] == []
 
 
 def test_a_feed_link_that_marks_one_post_opens_that_post(bank, monkeypatch, capsys):
