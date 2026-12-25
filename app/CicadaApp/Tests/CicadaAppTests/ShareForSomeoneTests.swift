@@ -12,8 +12,8 @@ final class ShareForSomeoneTests: XCTestCase {
       {"id": "a2", "kind": "fact", "text": "The arm has six joints", "date": "2026-05-01", "state": "go", "why": null},
       {"id": "a3", "kind": "fact", "text": "The motor is a bad pick", "date": "2026-05-02", "state": "others", "why": null},
       {"id": "a4", "kind": "text", "text": "Buy bolts before Friday.", "date": null, "state": "unsourced", "why": null},
-      {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "said"},
-      {"id": "", "kind": "text", "text": "", "date": null, "state": "never", "why": "said"},
+      {"id": "a5", "kind": "fact", "text": "It has six joints now", "date": "2026-05-01", "state": "never", "why": "said"},
+      {"id": "a6", "kind": "text", "text": "The first arm fell off the desk and nobody saw it.", "date": "2026-05-02", "state": "never", "why": "said"},
       {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "password"},
       {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "number"},
       {"id": "", "kind": "fact", "text": "", "date": null, "state": "never", "why": "number"}]},
@@ -43,6 +43,7 @@ final class ShareForSomeoneTests: XCTestCase {
         await m.read()
         let page = Self.look.pages[0]
         m.set(page.lines[2], in: page, true)
+        XCTAssertTrue(page.lines[4].staysShown)
         m.set(page.lines[4], in: page, true)
         m.set(page.lines[0], in: page, false)
         XCTAssertEqual(m.picks["alpha-project"], ["a2", "a3"])
@@ -97,8 +98,14 @@ final class ShareForSomeoneTests: XCTestCase {
     }
 
     /// The sentence is the rule `said_words` holds, and what never goes is counted by why.
-    func testTheSheetSaysWhatOfAConversationStaysAndWhatElseTheFileHas() throws {
-        XCTAssertEqual(Copy.Share.conversations, "No conversation goes, nor six words in a row from one you have here.")
+    func testTheSheetSaysWhatOfAConversationStaysAndWhatElseTheFileHas() async throws {
+        let m = model()
+        await m.read()
+        XCTAssertEqual(m.kept, ["said": 2, "password": 1, "number": 2])
+        XCTAssertEqual(m.secret, ["password": 1, "number": 2], "the others are listed, with why")
+        XCTAssertEqual(Copy.Share.stays("said"), "Repeats a conversation")
+        XCTAssertNil(Copy.Share.stays("password"))
+        XCTAssertEqual(Copy.Share.conversations, "No conversation goes, and no line repeats six words in a row from the ones its page comes from.")
         XCTAssertEqual(Copy.Share.neverGo(["said": 1, "received": 2, "gone": 1]),
                        "1 line that repeats a conversation, 2 lines somebody sent you, 1 line from a conversation that's gone: never in this file.")
         XCTAssertEqual(Copy.Share.alsoThere("Sam"),

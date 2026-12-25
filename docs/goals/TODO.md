@@ -5972,8 +5972,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     line goes by itself only when it is the person's to give; what somebody else said or wrote, and what no conversation
     stands behind, waits for its own tick; a password, card, ID, phone number or a locked note's words never go, ticked or
     not. No quote goes, the person's own included (main, 2026-12-25): the words a fact rests on stay, and so does any line
-    that has six words in a row, a whole sentence or a quoted phrase of a conversation, because a quote can say more than
-    the fact does; the fact's day may go. A page about a person starts unticked, and a page not picked is only a name. *Read It First* shows every line of
+    that has six words in a row, a whole sentence or a quoted phrase of a conversation its page comes from, because a quote
+    can say more than the fact does; the sheet lists those lines with why. The fact's day may go. A page about a person starts unticked, and a page not picked is only a name. *Read It First* shows every line of
     the file. A password can be set; whether it starts on, here and
     for a copy to keep, is one open question for the owner (this draft: on here, off there). The sheet says that deleting it here won't delete it there, and a
     later Delete names who has a copy. Cicada never suggests sending one. *Revisit when:* people tick the same kind of

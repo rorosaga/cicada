@@ -6,7 +6,7 @@ import Observation
 struct ShareLook: Decodable, Equatable {
     struct Line: Decodable, Equatable {
         enum State: String, Decodable { case go, others, unsourced, never }
-        /// Empty for a line that never goes: it is counted, and its words stay off the screen.
+        /// Empty for a secret: it is counted, and its words stay off the screen.
         var id: String
         /// `text` (a paragraph) or `fact`.
         var kind: String
@@ -15,6 +15,8 @@ struct ShareLook: Decodable, Equatable {
         var state: State
         /// For `never`: `said` (it repeats a conversation), `received`, `gone`, `password`, `card`, `number`, `locked`…
         var why: String?
+        /// It never goes, and the person can read it: it is no secret.
+        var staysShown: Bool { state == .never && !id.isEmpty }
     }
 
     struct Page: Decodable, Equatable, Identifiable {
@@ -133,8 +135,11 @@ final class ShareModel {
     }
 
     /// How many never go, by kind.
-    var kept: [String: Int] {
-        (look?.pages ?? []).filter(isOn).flatMap(\.lines).filter { $0.state == .never }
+    var kept: [String: Int] { kept { _ in true } }
+    /// The ones that are only counted.
+    var secret: [String: Int] { kept { !$0.staysShown } }
+    private func kept(_ counted: (ShareLook.Line) -> Bool) -> [String: Int] {
+        (look?.pages ?? []).filter(isOn).flatMap(\.lines).filter { $0.state == .never && counted($0) }
             .reduce(into: [:]) { $0[$1.why ?? "", default: 0] += 1 }
     }
 

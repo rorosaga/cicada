@@ -224,8 +224,9 @@ def test_their_words_are_left_out_when_passed_on(mac):
     bank_index.invalidate()
     page = next(p.stem for p in _arrived(bank)[0] if "sorts parts" in p.read_text())
     looked = http.post("/banks/main/export/for-someone/look", json={"pages": [page]}).json()["pages"][0]
-    # Every line of it is Rob's as Rob wrote it: counted, never shown for a tick, and asked for by its id it still stays.
-    assert looked["lines"] and {(ln["state"], ln["why"], ln["text"]) for ln in looked["lines"]} == {("never", "received", "")}
+    # Every line of it is Rob's as Rob wrote it: shown with why it stays, and asked for by its id it still stays.
+    assert THEIRS in {ln["text"] for ln in looked["lines"]}
+    assert {(ln["state"], ln["why"]) for ln in looked["lines"]} == {("never", "received")}
     line = for_someone.Line(page, for_someone.FACT, THEIRS, for_someone.OTHERS)
     refused = http.post("/banks/main/export/for-someone", json={"to": "Bea", "lines": {page: [line.id]}, "password": None})
     assert refused.status_code == 409 and refused.json()["code"] == "changed"
