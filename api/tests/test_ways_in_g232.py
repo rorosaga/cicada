@@ -146,10 +146,8 @@ def test_connect_reddit_off_its_registered_address_says_so_in_words(api, monkeyp
     assert resp.status_code == 422 and "127.0.0.1:8000" in resp.json()["detail"]
 
 
-def test_the_code_is_exchanged_with_no_secret_and_replaces_the_persons_own_app():
+def test_the_code_is_exchanged_with_no_secret():
     os.environ[reddit.APP_CLIENT_ID_ENV] = CID
-    for f in reddit.FIELDS:
-        secrets.set_secret(f["name"], "placeholder-value")
     fake = FakeReddit()
     run(reddit.exchange_code("code-placeholder", state="s", http_fn=fake))
     token_call = fake.calls[0]
@@ -159,7 +157,6 @@ def test_the_code_is_exchanged_with_no_secret_and_replaces_the_persons_own_app()
     assert reddit.how() == "app" and reddit.is_connected()
     values = secrets.load_secrets()
     assert values[reddit.ACCOUNT_ENV] == "example_user" and values[reddit.REFRESH_ENV] == "refresh-placeholder"
-    assert not any(secrets.has_secret(f["name"]) for f in reddit.FIELDS), "one way connected at a time"
 
 
 def test_a_sync_reads_saves_upvotes_and_communities_and_files_the_last_two_index_only(memory):
@@ -224,20 +221,11 @@ def test_disconnect_revokes_at_reddit_then_forgets_everything(api, monkeypatch):
     assert not any(secrets.has_secret(n) for n in reddit.SECRET_NAMES)
 
 
-def test_the_persons_own_script_app_still_syncs(memory):
-    for f, v in zip(reddit.FIELDS, ("id", "secret", "example_user", "pw")):
-        secrets.set_secret(f["name"], v)
-    assert reddit.how() == "own-app"
-    fake = FakeReddit()
-    result = run(reddit.sync(memory, http_fn=fake))
-    assert result["status"] == "ok"
-    assert fake.calls[0]["data"]["grant_type"] == "password"
-
-
 def test_every_sign_in_secret_is_stripped_from_engine_children():
     from api.services.connections import base as connections_base
 
-    assert set(reddit.SECRET_NAMES) <= set(connections_base.CONNECTOR_SECRET_ENV)
+    # What the old form kept too: it may stand in the environment a backend was started from.
+    assert {*reddit.SECRET_NAMES, *secrets.RETIRED} <= set(connections_base.CONNECTOR_SECRET_ENV)
 
 
 # --- Read through your browser ---------------------------------------------------------------------------------------

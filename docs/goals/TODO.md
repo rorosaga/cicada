@@ -1940,7 +1940,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 126 | An export says who it is for and what is inside; what belongs to others and likely secrets stay unless the person says otherwise | In force; amends 55, 58, 109, 111 |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
 | 127 | A long Sleep makes room for an update between two steps and goes on by itself | In force; amends 66 and the rail *tail on every exit* |
-| 128 | Cicada never asks for, keeps or fills in a password for a site | In force; two older sign-ins are open, under the ruling |
+| 128 | Cicada never asks for, keeps or fills in a password for a site | In force; Reddit's form is gone, Telegram's two-step password at linking is the one exception |
 | 122 | The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened | In force |
 
 ### The rulings
@@ -6018,10 +6018,12 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     G135).** Shown it as a standing rule, he said yes: *"yes to all"*. A site is reached by its own sign-in page in the
     person's browser, by a scoped token they can revoke, or by a file they made; Cicada's agent stops at a sign-in and never
     types one. **Why:** a password opens everything on an account and can't be narrowed or taken back alone. A password for
-    something of Cicada's own, as an export's, is not a site's and is never kept either. **Open, from before the rule:**
-    Reddit's *Use your own app instead* asks for the Reddit password and keeps it, because Reddit's own-app sign-in takes
-    nothing else; Telegram asks an account with two-step verification for that password while linking and never keeps it.
-    Whether each goes or is a named exception is the owner's to say; no new one is added meanwhile. **Revisit** if a source
+    something of Cicada's own, as an export's, is not a site's and is never kept either. **Settled the same
+    day (17:45):** of two older sign-ins, the owner: *"2 and 3 yes go as recommended"*. **Reddit's** *Use your own app
+    instead*, which asked for the Reddit password and kept it, is gone, and a password it kept is deleted at the first
+    start, by name, never read out. **Telegram is the one named exception:** an account with two-step verification is asked
+    for that password once while linking; it is passed on and never kept. A test fails when a connector declares a password
+    field or a new route takes one (`test_no_site_passwords`). **Revisit** if a source
     people need offers no other way in.
 
 60. **A confident sensitive hit is held back from the engine; an unsure one is reported (owner 2026-11-04, G235).** Asked

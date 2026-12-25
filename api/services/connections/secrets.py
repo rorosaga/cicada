@@ -24,6 +24,7 @@ import re
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from api.services import oslock, wincred
@@ -37,6 +38,9 @@ SECRETS_FILE_NAME = "secrets.env"
 #: ``file`` keeps ``secrets.env`` as the store on Windows too.
 STORE_ENV = "CICADA_SECRETS_STORE"
 _NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+#: Ruling 128: what the old "your own Reddit app" form kept, a site's password among it. No reader is handed one, no
+#: writer keeps one again, and :func:`retire` takes them out of the store at the start.
+RETIRED = ("REDDIT_PASSWORD", "REDDIT_USERNAME", "REDDIT_CLIENT_SECRET", "REDDIT_CLIENT_ID")
 
 
 def secrets_path() -> Path:
@@ -171,7 +175,7 @@ def _write_file(values: dict[str, str]) -> None:
 
 
 def load_secrets(*, override: bool = False) -> dict[str, str]:
-    values = _read()
+    values = {name: value for name, value in _read().items() if name not in RETIRED}
     for name, value in values.items():
         if override or not os.environ.get(name):
             os.environ[name] = value
@@ -190,6 +194,8 @@ def validate_secret_value(value: str) -> None:
 def set_secret(name: str, value: str) -> None:
     if not _NAME_RE.match(name):
         raise ValueError(f"invalid secret name: {name!r}")
+    if name in RETIRED:
+        raise ValueError(f"Cicada no longer keeps {name}")
     validate_secret_value(value)
     with _one_change():
         if locked():
@@ -221,6 +227,49 @@ def remove_secret(name: str) -> None:
     mark_verified(name, None)
 
 
+def retire(leave: Callable[[frozenset[str]], dict[str, str]] = lambda gone: {}) -> frozenset[str]:
+    """Take every :data:`RETIRED` name out of the store, by name alone: no value is compared, returned or logged.
+    Answers the names that were there. ``leave(names)`` is what the same write puts in their place (a note that they
+    went), so a crash can't lose it. Sealed keys that can't be opened now are left for the next call, once they open;
+    nothing reads a retired name meanwhile. Raises when the store refuses the write, with every key where it was."""
+    for name in RETIRED:
+        os.environ.pop(name, None)
+    with _one_change():
+        _retire_unfinished()
+        if locked():
+            plain = _read_file()
+            gone = frozenset(plain).intersection(RETIRED)
+            if gone:
+                _write_file({n: v for n, v in plain.items() if n not in gone})
+            return gone
+        values = _read()
+        gone = frozenset(values).intersection(RETIRED)
+        if gone:
+            kept = {n: v for n, v in values.items() if n not in gone}
+            _write({**leave(gone), **kept})
+        if _credentials() is None:
+            for name in sealed_keys.names().intersection(RETIRED):      # a pair set aside: never brought back from it
+                sealed_keys.forget(name)
+            _kept_names(sealed_keys.names())
+    for name in gone:
+        mark_verified(name, None)
+    return gone
+
+
+def _retire_unfinished() -> None:
+    """A write that was killed leaves its temporary copy of the file behind. Under the lock no write is under way, so
+    any copy found is such a one."""
+    for path in cicada_home().glob(".secrets-*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        try:
+            held = sealed_keys.parse(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError):      # a sealed one is not text
+            continue
+        if set(held).intersection(RETIRED):
+            sealed_keys.put(path, sealed_keys.render({n: v for n, v in held.items() if n not in RETIRED}).encode("utf-8"))
+
+
 # --- G281: sealed on this computer --------------------------------------------------------------------------------
 
 RETRY_S = 30
@@ -237,14 +286,16 @@ def locked() -> bool:
     return False
 
 
-def keep_trying(every: float = RETRY_S, slower: float = 300) -> threading.Thread:
+def keep_trying(every: float = RETRY_S, slower: float = 300, *,
+                then: Callable[[], None] = lambda: None) -> threading.Thread:
     """Until the sealed keys open: every 30 s for ten minutes, then every five. Opened, they reach the environment as
-    at any start, so a read due at night finds them."""
+    at any start, so a read due at night finds them; ``then`` is what a start does between the two."""
     def run() -> None:
         started = time.monotonic()
         while locked():
             time.sleep(every if time.monotonic() - started < 600 else slower)
         settle()
+        then()
         logger.info(f"secrets: {len(load_secrets())} sealed key(s) opened")
 
     thread = threading.Thread(target=run, name="sealed-keys", daemon=True)

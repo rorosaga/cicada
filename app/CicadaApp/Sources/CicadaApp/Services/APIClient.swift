@@ -2750,12 +2750,6 @@ actor APIClient {
         return response.connectors
     }
 
-    func saveConnectorCredentials(
-        _ id: String, fields: [String: String]
-    ) async throws -> ConnectorStatus {
-        try await put("/sources/connectors/\(id)/credentials", body: ["fields": fields])
-    }
-
     /// `delete(_:)` returns raw `Data` (mirrors `removeKey`'s DELETE-then-decode
     /// pattern) — there is no generic `delete<T: Decodable>` helper on this actor.
     func forgetConnector(_ id: String) async throws -> ConnectorStatus {

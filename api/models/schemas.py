@@ -7393,7 +7393,7 @@ class ConnectorStatus(CamelModel):
     last_error: Optional[str] = None
     detail: Optional[str] = None
     # "oauth" (Pinterest: save app id/secret, then authorize in a browser) or
-    # "credentials" (a script-app-style connector needs no redirect round trip).
+    # "credentials" (everything else; ``app_sign_in`` says whether a browser sign-in is offered).
     login_mode: str = "credentials"
     # Ruling 47 tier 2: what the connector reads, in the person's words (the connect step says it before Save), and
     # where the person gets their own token. ``None`` on the saved-content connectors.
@@ -7401,7 +7401,7 @@ class ConnectorStatus(CamelModel):
     token_help: Optional[str] = None
     tier: int = 1
     # G232: this build can connect with Cicada's own app (Reddit's installed app: no fields, a browser sign-in), how
-    # the connector is connected now (``app``, ``own-app``) and whether its sign-in lapsed (Connect again).
+    # the connector is connected now (``app``) and whether its sign-in lapsed (Connect again).
     app_sign_in: bool = False
     how: Optional[str] = None
     reconnect: bool = False

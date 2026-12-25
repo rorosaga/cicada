@@ -11,7 +11,7 @@ never included in an error message.
 
 ``ADAPTERS`` (the shared registry, ``api/services/connectors/__init__.py``) is
 keyed by ``CHANNEL_ID``, so Pinterest (``oauth``), Reddit (``credentials`` — a
-script app needs no redirect round trip), and X (``oauth`` again, but PKCE —
+browser sign-in this build may not offer yet), and X (``oauth`` again, but PKCE —
 a public client, no client secret) sit side by side as peer connectors.
 ``LOGIN_MODE`` is a per-adapter module constant, not a second parallel dict.
 
@@ -100,6 +100,7 @@ def _status(connector_id: str, memory_path) -> ConnectorStatus:
     adapter = _adapter(connector_id)
     entry = sync_state.read_sync_state(memory_path).get(connector_id) or {}
     chooses = _chooses(adapter)
+    can = base.can_connect(adapter)
     scope_now = scope_store.summary(connector_id) if chooses else None
     connected = adapter.is_connected()
     # G281: its sign-in is kept here, sealed, and can't be opened: never shown as one that was not made.
@@ -110,7 +111,10 @@ def _status(connector_id: str, memory_path) -> ConnectorStatus:
         connected=connected,
         fields=[ConnectorField(**f) for f in adapter.credential_fields()],
         last_sync=entry.get("last_sync") or None,
-        last_error=SIGN_IN_AGAIN if out_of_reach else entry.get("last_error") or None,
+        # A connection this build can't make has no failure to fix: only why it ended, when Cicada ended it.
+        last_error=(SIGN_IN_AGAIN if out_of_reach and can
+                    else (base.ended_words(adapter) if not connected else None)
+                    or (entry.get("last_error") if connected or can else None) or None),
         detail=None,
         login_mode=adapter.LOGIN_MODE,
         reads=getattr(adapter, "READS", None),
@@ -161,6 +165,11 @@ async def set_credentials(
     tell a credential had partially changed underneath a failed response.
     """
     adapter = _adapter(connector_id)
+    # Ruling 128: an old client may still send the Reddit form. Said in words; nothing of it is read, kept or logged.
+    if set(body.fields).intersection(secret_store.RETIRED):
+        from api.services.connectors import reddit
+
+        raise HTTPException(status_code=422, detail=reddit.REFUSED_WORDS)
     allowed = {f["name"] for f in adapter.FIELDS}
     unknown = sorted(set(body.fields) - allowed)
     if unknown:

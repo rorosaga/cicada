@@ -341,6 +341,16 @@ def forget(secret_names: tuple[str, ...]) -> None:
         secrets.remove_secret(name)
 
 
+def can_connect(adapter) -> bool:
+    """Whether this build has a way to connect the account at all: a sign-in, or a field the person fills in."""
+    return signs_in(adapter) or bool(adapter.FIELDS)
+
+
+def ended_words(adapter) -> str | None:
+    """The adapter's one sentence for a connection Cicada itself ended (Reddit's, ruling 128), else None."""
+    return getattr(adapter, "ended_words", lambda: None)()
+
+
 def signs_in(adapter) -> bool:
     """Whether a connector finishes an OAuth sign-in through the one callback route: an ``oauth`` adapter always, and
     an adapter whose own app sign-in this build offers (Reddit's installed app, G232: ``app_available()``) — never a
