@@ -31,7 +31,7 @@ FILE = "run.json"
 
 #: Why a run is paused (a closed set; the wire carries it).
 REASONS = ("user", "plan_window", "plan_weekly", "reserve", "overage", "key_limit", "spend", "engine", "restart",
-           "bank_switched", "busy")
+           "bank_switched", "busy", "update")
 
 #: A scheduled run's pause that no person chose — the process went away (``restart``), the
 #: scheduled engine failed (``engine``) or a write held the bank (``busy``, G183) — is the schedule's own to replace
@@ -65,6 +65,8 @@ def reason_for(stop) -> str | None:
         return "spend" if getattr(stop, "limit", None) == "spend" else "reserve"
     if r == "engine":
         return "engine"
+    if r == "update":
+        return "update"   # stopped for an update between two steps; goes on by itself (`sleep_update`)
     if r == "busy":
         return "busy"   # a write held the bank when a batch would have read it (G183): nothing of it was read
     if r == "plan_limit":
@@ -119,6 +121,10 @@ def schedule_may_replace(record: dict | None, now: float | None = None, *, netwo
         return False
     reason = record.get("reason")
     now = time.time() if now is None else now
+    if reason == "update":
+        from api.services import sleep_update
+
+        return sleep_update.replaceable(record, now)
     if network_back and offline_pause(record):
         return True
     if reason in SCHEDULE_REPLACEABLE_AFTER_RESET:
@@ -159,6 +165,8 @@ def sync_token(memory_path: Path) -> str:
     ac = rec.get("auto_continue") or {}
     diagnosis = hashlib.sha256(json.dumps([rec.get("engine_kind"), rec.get("sentence")],
                                          ensure_ascii=True).encode()).hexdigest()[:16]
+    if rec.get("reason") == "update":
+        diagnosis += f":{(rec.get('update') or {}).get('blocked') or ''}"
     return f"paused:{rec.get('run_id')}:{int(bool(ac.get('armed')))}:{ac.get('left', '')}:{diagnosis}"
 
 
@@ -196,6 +204,7 @@ def build(ds, *, phase: str, stop=None, engine_label: str | None = None,
         # Ruling 15's "at most twice" outlives a restart and a manual Continue: the count rides
         # every write, running phase included, not only the auto-continue block.
         "auto_used": int(getattr(ds, "auto_used", 0) or 0),
+        **({"updates": ds.updates} if getattr(ds, "updates", None) else {}),
     }
     if phase == "paused":
         reason = reason_for(stop) if stop is not None else "restart"
@@ -212,6 +221,10 @@ def build(ds, *, phase: str, stop=None, engine_label: str | None = None,
             "paused_at": datetime.fromtimestamp(paused_at or now, tz=timezone.utc).isoformat(timespec="seconds"),
             "paused_at_ts": int(paused_at or now),
         })
+        if reason == "update":
+            from api.services import sleep_update
+
+            rec["update"] = sleep_update.block(ds)
     return rec
 
 
@@ -270,11 +283,18 @@ def to_wire(record: dict | None, memory_path: Path | None = None) -> dict | None
         # 2026-11-30: for an offline pause, whether the network is back now (this answer is served, so the machine is
         # awake), and whether a scheduled run goes on by itself (Caffeinate on; `sleep_catch_up.resume_owed`).
         **(_offline_now(record, memory_path) if offline_pause(record) else {}),
+        **({"update": _update_wire(record)} if record.get("reason") == "update" else {}),
         "auto_continue": ({
             "armed": bool(ac.get("armed")), "at": ac.get("at"), "left": ac.get("left"),
             "blocked": ac.get("blocked"),
         } if isinstance(ac, dict) else None),
     }
+
+
+def _update_wire(record: dict) -> dict:
+    from api.services import sleep_update
+
+    return sleep_update.to_wire(record)
 
 
 def recover_after_restart(memory_path: Path) -> str | None:

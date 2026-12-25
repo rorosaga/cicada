@@ -373,6 +373,8 @@ def test_only_the_continue_route_and_this_module_may_pass_continue_from():
             continue
         if re.search(r"continue_from\s*=", path.read_text(encoding="utf-8")):
             hits.add(rel.as_posix())
-    assert hits == {"routers/sleep.py", "services/sleep_autocontinue.py", "services/sleep_cycle.py"}, hits
+    # `sleep_update`: a run that made room for an update goes on by itself. It is the same run, on the same engine.
+    assert hits == {"routers/sleep.py", "services/sleep_autocontinue.py", "services/sleep_update.py",
+                    "services/sleep_cycle.py"}, hits
     sched = (root / "services" / "sleep_scheduler.py").read_text()
     assert "continue_from" not in sched, "the scheduler never continues a run"
