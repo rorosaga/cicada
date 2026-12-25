@@ -241,6 +241,7 @@ async def _replica_lifespan(app: FastAPI, settings):
     finally:
         await asyncio.to_thread(tailnet_node.stop)
         await asyncio.to_thread(local_spool.stop)
+        await asyncio.to_thread(backup.stop)
         await asyncio.to_thread(replica.stop)
         await sync_net.on_stop()
         from api.services import bank_watch
