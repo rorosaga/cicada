@@ -126,6 +126,25 @@ extension Copy {
         public static func continueWhenFixed(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "Continue when it is fixed. \(filedOf(filed, frozen, locale))."
         }
+        // A run that makes room for an update between two steps, then goes on by itself (G294).
+        public static let updateWaitingTail = "An update goes in after this step, then Sleep goes on."
+        public static let updateLead = "Letting an update in."
+        public static func updateTail(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
+            "Sleep goes on by itself. \(filedOf(filed, frozen, locale))."
+        }
+        public static let updateStoppedLead = "Stopped for an update."
+        public static let keepPaused = "Keep this run paused after the update"
+        /// Why a run that stopped for an update did not go on by itself; nil while it will.
+        public static func updateBlocked(_ why: String?) -> String? {
+            switch why {
+            case nil: nil
+            case "engine_changed": "What it reads with changed in between."
+            case "too_late": "It waited too long to go on by itself."
+            case "moved": "Sleep runs on another computer now."
+            case "kept_failing": "It tried to go on three times."
+            default: "It couldn't go on by itself."
+            }
+        }
         public static let restartLead = "Cicada restarted while reading."
         public static func restartTail(filed: Int, frozen: Int, _ locale: Locale = .autoupdatingCurrent) -> String {
             "\(filedOf(filed, frozen, locale)). Continue when you like."
@@ -384,6 +403,7 @@ extension Copy {
             case "offline": "Paused: this Mac was offline"
             case "connection": "Paused: the connection kept dropping"
             case "restart": "Paused: Cicada restarted"
+            case "update": "Paused to let an update in"
             case "bank_switched": bankSwitchedLead
             default: "Paused"
             }
@@ -483,6 +503,7 @@ extension Copy {
             case "offline": "this Mac was offline"
             case "connection": "the connection kept dropping"
             case "restart": "Cicada restarted"
+            case "update": "to let an update in"
             default: "paused"
             }
         }
@@ -550,6 +571,7 @@ extension Copy {
         SleepV5.pausedLead, SleepV5.pausedTitle("reserve"), SleepV5.pausedTitle("user"), SleepV5.spendLimit,
         SleepV5.pausedTitle("key_limit"), SleepV5.pausedTitle("spend"),
         SleepV5.pausedTitle("plan_window"), SleepV5.pausedTitle("plan_back"), SleepV5.pausedTitle("engine"), SleepV5.pausedTitle("restart"),
+        SleepV5.pausedTitle("update"), SleepV5.keepPaused,
         SleepV5.pausedTitle("offline"), SleepV5.pausedTitle("connection"), SleepV5.consolidateAll(287), SleepV5.pausedMenuTitle(filed: 98, frozen: 287), SleepV5.pausedMenuPlain,
         SleepV5.scheduledRunTitle, SleepV5.retryAfterRun,
     ]
@@ -572,6 +594,9 @@ extension Copy {
         SleepV5.waitingForNetworkTail("no_network"), SleepV5.waitingForNetworkTail("connection"),
         SleepV5.readingStoppedLead, SleepV5.readingStoppedTail,
         SleepV5.restartLead, SleepV5.restartTail(filed: 98, frozen: 287), SleepV5.bankSwitchedLead,
+        SleepV5.updateWaitingTail, SleepV5.updateLead, SleepV5.updateTail(filed: 98, frozen: 287), SleepV5.updateStoppedLead,
+        SleepV5.updateBlocked("engine_changed") ?? "", SleepV5.updateBlocked("too_late") ?? "", SleepV5.updateBlocked("moved") ?? "",
+        SleepV5.updateBlocked("kept_failing") ?? "", SleepV5.updateBlocked("format") ?? "",
         SleepV5.bankSwitchedTail, SleepV5.filedLead(286), SleepV5.parkedLine(1),
         SleepV5.pauseHelp, SleepV5.endRunHelp, SleepV5.optionsIntro(waiting: 287),
         SleepV5.continueAfterResetCaption, SleepV5.chargedPerUse, SleepV5.scheduledOn(engine: "your key", charged: true),

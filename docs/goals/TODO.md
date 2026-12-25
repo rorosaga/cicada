@@ -1874,7 +1874,7 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 63 | A Claude key is served by Anthropic's own SDK, and the next provider's SDK slots in the same way | In force |
 | 64 | What the person marked in a book is their own record: kept word for word, read for what it shares, and it lights the page | In force; amended by 71 |
 | 65 | A question rests on the model's stated stake; any skill takes 2+ conversations | In force; amended by 83 |
-| 66 | A slow answer is busy; a hung backend still updates | In force |
+| 66 | A slow answer is busy; a hung backend still updates | In force; amended by 127 |
 | 67 | One book is one page whichever door it came in by; the Mac adds books by number or camera | In force |
 | 68 | An item the person added is a page; its words stay outside every bank | In force |
 | 69 | A rename at the source renames the thing in Cicada, for every source | In force |
@@ -1939,6 +1939,8 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
 | 119 | A project's page shows the work as it comes in, its days, his calendars and its memories, on one page | In force; built in five parts, the state is under the ruling |
 | 126 | An export says who it is for and what is inside; what belongs to others and likely secrets stay unless the person says otherwise | In force; amends 55, 58, 109, 111 |
 | 125 | A likely secret Sleep has not checked yet reaches no agent; once checked, an agent reads the record as stored | In force; amends 60 |
+| 127 | A long Sleep makes room for an update between two steps and goes on by itself | In force; amends 66 and the rail *tail on every exit* |
+| 128 | Cicada never asks for, keeps or fills in a password for a site | In force; two older sign-ins are open, under the ruling |
 | 122 | The Sleep page holds a year: what came in each day and from where, whether Sleep ran, and a day opened | In force |
 
 ### The rulings
@@ -5980,6 +5982,26 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     it, an agent reads the record as stored until the person chooses Remove; an unsure hit is read, checked or not; the
     person's own app, phone and terminal show their words; the stored body is never touched. A new door goes through
     `for_agent` or `test_agent_hold` fails. **Revisit** if an agent is often refused a value the person wanted it to have.
+127. **A long Sleep makes room for an update between two steps and goes on by itself (owner, 2026-12-25, via main and the
+    orchestrator; G294; amends ruling 66 and the rail *an engine-independent tail on every exit*).** Asked whether Sleep may
+    pause between two steps to let an update in, at most three times a night, the owner said yes: *"yes to all"*. A restart
+    loses the batch in progress, so an update waited for the whole run, 5.5 hours on one night. **Decided:** an updater asks;
+    the run stops where everything it did is committed, the update goes in, and the same run goes on by itself on the new
+    version. **Limits:** at most 3 stops a run, an hour apart, never twice for one version; a stopped run waits 15 minutes in
+    all, then goes on without the update; after 12 hours it waits for the person, or for the next scheduled time. **What it
+    amends:** ruling 66's "an update waits for Sleep" now means for its next step (a hung backend is handled as before), and
+    such a stop is not the run's end, so the tail runs once, at the real end. The person's Pause and a plan limit outrank it.
+    A file, `sleep-update-off` in `~/.cicada`, turns it off without a restart. **Revisit** if a run that made room ever reads
+    a conversation twice, loses one, or does not go on; or if updates still wait for hours.
+128. **Cicada never asks for, keeps or fills in a password for a site (owner, 2026-12-25, via main and the orchestrator;
+    G135).** Shown it as a standing rule, he said yes: *"yes to all"*. A site is reached by its own sign-in page in the
+    person's browser, by a scoped token they can revoke, or by a file they made; Cicada's agent stops at a sign-in and never
+    types one. **Why:** a password opens everything on an account and can't be narrowed or taken back alone. A password for
+    something of Cicada's own, as an export's, is not a site's and is never kept either. **Open, from before the rule:**
+    Reddit's *Use your own app instead* asks for the Reddit password and keeps it, because Reddit's own-app sign-in takes
+    nothing else; Telegram asks an account with two-step verification for that password while linking and never keeps it.
+    Whether each goes or is a named exception is the owner's to say; no new one is added meanwhile. **Revisit** if a source
+    people need offers no other way in.
 
 60. **A confident sensitive hit is held back from the engine; an unsure one is reported (owner 2026-11-04, G235).** Asked
     "hold back confident hits and only report unsure ones", the owner: "Yes hold them back." Before any engine read,

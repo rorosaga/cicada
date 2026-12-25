@@ -29,7 +29,7 @@ struct BeliefRow: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .help(BeliefWords.help(claim))
                 let chips = EvidenceChipModel.chips(evidence: claim.evidence, sourceEpisodes: claim.sourceEpisodes,
-                                                    subjectId: claim.subject)
+                                                    subjectId: claim.subject, days: claim.episodeDays)
                 ClaimFooterFlow(spacing: 6) {
                     EvidenceChipRun(
                         chips: chips,

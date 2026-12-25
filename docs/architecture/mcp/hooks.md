@@ -189,6 +189,20 @@ same way.
   too), and the row of a note the budget cut off is written when its thread ends (or after 10 s): `late_step`, the part
   running at the cut; `would`, the reason the whole note came to (`no_match`: nothing to say), `would_show`, how many
   pages and conversations it held; `done_ms` and `done_cpu_ms`. Names of steps, enums and numbers, never words.
+- **A note's turn on a busy Mac (G149, 2026-12-25).** On 24 December 60 of 498 messages lost a note they would have had,
+  and up to 83 more notes were built and then thrown away, in rows that read as sent. What they waited for: (1) *a turn.*
+  Its threads ran at the same priority as 40 compilers, so ~100 ms of work took ~900. The recall process now runs every
+  thread as work a person waits on (`osproc.for_the_person`, macOS; `hook_server.every_thread_for_the_person`), the
+  background ones too, since one of them set aside while it holds the interpreter holds every note. (2) *Each other.*
+  40 of the 60 came in groups: 4 to 10 agent sessions written to within a second. The first answer's catch-up of the
+  index ran beside the rest; now it waits until no answer is being built for `QUIET_S` (at most `CATCH_UP_WITHIN_S`,
+  `hook_server.CatchUp`). (3) *The secret check* (`sensitive_hold.for_agent`, since 23 December): each note listed all
+  16,000 conversations by itself. Notes finished together share one look (`_LOOKS`), and only a look that began after a
+  note was built may answer for it, so it is as complete as before. **A note is never sent unchecked: no answer in time
+  is no note.** (4) *The vector's lookup*, ~45 MB of an index the Mac had dropped from memory: it stops with the wait for
+  the vector (`RANKS_RESERVE_S`) and the word order stands. The pages already built are kept before the open question is
+  looked for. No limit was raised. A note thrown away says `dropped` in its row, and its pages, question and rule do not
+  count as shown.
 - **The primer goes out whatever the rest of a session start costs (G274, 2026-12-11).** On one machine 708 of 1,178
   session starts since the hook shipped were answered `timeout` (179 of 191 from 9 December): the note first walked
   the captured conversations for where the last session in that folder stopped, and a late walk lost the primer too.

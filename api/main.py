@@ -496,6 +496,12 @@ async def lifespan(app: FastAPI):
 
     sleep_autocontinue.bind(scheduler)
     sleep_autocontinue.rearm_after_restart(settings.memory_path)
+    # A run that stopped to let an update in goes on by itself, on the version that is running now.
+    from api.services import sleep_update
+
+    sleep_update.bind(scheduler)
+    if sleep_update.at_start(settings):
+        asyncio.get_running_loop().run_in_executor(None, sleep_update.hold_awake, settings, settings.memory_path)
 
     # G135 — the remote connector's own listener (127.0.0.1:8765), started only
     # when the person turned "From anywhere" on. Never raises into boot (R-R21).

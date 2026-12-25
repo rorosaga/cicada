@@ -602,9 +602,9 @@ async def _held_note(note: str, memory_root, bank: str | None, *, spent_s: float
         return None
 
 
-async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_catch_up: bool = False) -> dict:
+async def hook_context_answer(req: HookContextRequest, memory_root, *, catch_up_later=None) -> dict:
     """The body of ``POST /capture/hook-context``, shared by the backend's route and the recall process
-    (``api.hook_server``). ``defer_catch_up``: a stale index is caught up only after the answer is built, never beside
+    (``api.hook_server``). ``catch_up_later``: takes the banks whose index the note found stale, once the answer is built, never beside
     it (the recall process, whose one job is this answer)."""
     started = time.perf_counter()
     arrived = episode_ids.utc_now_iso()   # G110: the event's own time, before any work
@@ -623,7 +623,7 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     ready = hook_recall.Ready()
     sent, late = False, False
     try:
-        with (search_index.deferring_catch_up() if defer_catch_up else contextlib.nullcontext([])) as deferred:
+        with (search_index.deferring_catch_up() if catch_up_later is not None else contextlib.nullcontext([])) as deferred:
             result, bank = await asyncio.wait_for(asyncio.to_thread(
                 hook_recall.respond, memory_root, event=req.event, harness=req.harness,
                 session_id=req.session_id, prompt=req.prompt or "", deadline=deadline, cwd=req.cwd, source=source,
@@ -640,21 +640,7 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
     except Exception as exc:  # noqa: BLE001 — K9: the class, never the message or a traceback
         logger.warning(f"hook-context: failed ({type(exc).__name__})")
         result = hook_recall.Injection.none("error")
-    if sent and req.event == "user_prompt_submit":
-        hook_recall.RECENT.remember(req.session_id, result.injected)
-        # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
-        hook_recall.ASKED.remember(req.session_id, result.inbox_id)
-        if result.rule:
-            hook_recall.RULES_TOLD.remember(req.session_id, result.rule)
     latency_ms = int((time.perf_counter() - started) * 1000)
-    (hook_recall.record_late if late else hook_recall.record)(
-        req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank, ready=ready)
-    if bank and result.injected:
-        # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
-        from api.services import lazy_articles
-
-        await asyncio.to_thread(lazy_articles.note_hook, bank_registry.bank_dir(memory_root, bank),
-                                list(result.injected))
     note = result.text
     if req.event == "user_prompt_submit" and reminder_hook.maybe_ask(req.prompt or ""):
         # G272: the person's "remind me" in the message they typed, filed by the rule with no model; the note says it
@@ -673,11 +659,26 @@ async def hook_context_answer(req: HookContextRequest, memory_root, *, defer_cat
             note = f"{note}\n\n{due}" if note else due
     if note:
         note = await _held_note(note, memory_root, bank, spent_s=time.perf_counter() - started)
+    # A note nobody could check in time never reaches the session: nothing in it counts as shown, and its row says so.
+    dropped = bool(result.text) and not note
+    if sent and not dropped and req.event == "user_prompt_submit":
+        hook_recall.RECENT.remember(req.session_id, result.injected)
+        # Ruling 86 (f): a question counts as carried only once the note reached the session, within the budget.
+        hook_recall.ASKED.remember(req.session_id, result.inbox_id)
+        if result.rule:
+            hook_recall.RULES_TOLD.remember(req.session_id, result.rule)
+    (hook_recall.record_late if late else hook_recall.record)(
+        req.event, req.harness, result, latency_ms=latency_ms, model=req.model, bank=bank, ready=ready, dropped=dropped)
+    if bank and result.injected and not dropped:
+        # The Writer shadow (`lazy_articles`): a page the hook put in a prompt, its own column (ids only).
+        from api.services import lazy_articles
+
+        await asyncio.to_thread(lazy_articles.note_hook, bank_registry.bank_dir(memory_root, bank),
+                                list(result.injected))
     if deferred:
-        # After the answer is built: a walk that late can only slow the next message if it comes within ~0.2 s.
-        asyncio.get_running_loop().call_soon(search_index.catch_up, list(deferred))
-    return {"additionalContext": note, "injected": list(result.injected),
-            "reason": result.reason, "latencyMs": latency_ms, "shown": hook_recall.shown_line(result)}
+        catch_up_later(list(deferred))
+    return {"additionalContext": note, "injected": [] if dropped else list(result.injected),
+            "reason": result.reason, "latencyMs": latency_ms, "shown": None if dropped else hook_recall.shown_line(result)}
 
 
 class HookEmbedRequest(BaseModel):

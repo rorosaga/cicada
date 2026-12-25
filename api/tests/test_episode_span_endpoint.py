@@ -158,3 +158,36 @@ def test_a_quotes_day_is_the_one_ask_gives_the_same_words(memory, monkeypatch, z
         monkeypatch.undo()
         time.tzset()
     assert page["day"] is None and undated["day"] == "2026-09-01"
+
+
+def test_a_quote_on_a_page_carries_the_day_its_turn_was_said(memory, monkeypatch):
+    """2026-12-25: a page's quote labels read the day in the id. A claim's spans carry the turn's day, as `/span` does; a
+    claim with no evidence carries its conversations' days for its "Mentioned here" chips."""
+    from api.services import transclusion_resolver, turn_authorship
+    from api.services.claims import Claim, Evidence
+
+    ep = "ep_2026-12-23_001"
+    text = "user: It works now.\nuser: It broke again."
+    second = text.index("user: It broke")
+    markdown_parser.write(memory / "episodes" / f"{ep}.md", {
+        "id": ep, "timestamp": "2026-12-23T01:00:00+00:00",     # 21:00 the day before in Caracas
+        "turns": [{"offset": 0, "ts": "2026-12-23T01:00:00+00:00", "speaker": "user"},
+                  {"offset": second, "ts": "2026-12-27T15:00:00+00:00", "speaker": "user"}]}, text)
+    spans = [Evidence(episode=ep, start=text.index(w), end=text.index(w) + len(w), kind="user")
+             for w in ("works", "broke")]
+    monkeypatch.setenv("TZ", "America/Caracas")
+    time.tzset()
+    try:
+        turns = turn_authorship.TurnAuthorship(memory)
+        quoted = transclusion_resolver.claim_to_model(
+            Claim(id="clm_a", text="t", subject="s", evidence=spans, source_episodes=[ep]), turns=turns)
+        mention = transclusion_resolver.claim_to_model(
+            Claim(id="clm_b", text="t", subject="s", source_episodes=[ep, "media-ros-guide"]), turns=turns)
+        with TestClient(main.app) as client:
+            same = [client.get(f"/episodes/{ep}/span", params={"start": s.start, "end": s.end}).json()["day"]
+                    for s in spans]
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert [e.day for e in quoted.evidence] == ["2026-12-22", "2026-12-27"] == same
+    assert quoted.episode_days == {} and mention.episode_days == {ep: "2026-12-22"}

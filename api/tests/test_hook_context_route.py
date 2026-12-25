@@ -163,6 +163,8 @@ def test_session_starts_that_got_nothing_are_counted_where_a_person_looks(bank, 
     assert hook_recall.session_start_lines()[0] == (
         "Session starts, last 7 days, Claude Code: 4, 1 with the whole note, 1 without where the last one stopped, "
         "1 with a line but no primer, 1 with nothing")
+    hook_recall.record("session_start", "codex", whole, latency_ms=10, model=None, bank="b", dropped=True)
+    assert hook_recall.session_starts()["codex"] == {"starts": 2, "empty": 2, "bare": 0, "late": 0}, "built, never sent"
 
 
 def test_a_failure_is_an_empty_answer_never_a_500(client, monkeypatch):

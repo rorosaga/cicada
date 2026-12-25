@@ -453,6 +453,8 @@ ROUTES: dict[str, tuple[str, str | None]] = {
     "POST /sleep/run/end": (SLEEP, None),
     "POST /sleep/parked/retry": (SLEEP, None),
     "POST /sleep/cancel": (SLEEP, None),
+    "POST /sleep/update/ask": (SLEEP, None),       # G294: an updater asks a reading run to stop between two steps
+    "POST /sleep/update/done": (SLEEP, None),
     "PUT /sleep/run-options": (OUTSIDE, None),
     "DELETE /caffeinate/manual": (OUTSIDE, None),   # G243: $CICADA_HOME/keep_awake_manual.json, never a bank
     "POST /caffeinate/manual": (OUTSIDE, None),

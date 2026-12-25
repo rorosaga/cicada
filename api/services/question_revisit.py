@@ -957,11 +957,14 @@ def _judge_from(llm_fn):
 
 
 async def tend(memory_path: Path, settings, llm_fn, *, today: date | None = None, max_reads: int = MAX_READS,
-               max_looks: int = MAX_LOOKS, dry_run: bool = False, trace=None, model: str = "") -> Report:
+               max_looks: int = MAX_LOOKS, dry_run: bool = False, trace=None, model: str = "",
+               reader: str = "") -> Report:
     """Look at the open questions in order and settle the ones the record answers. The model runs outside any write; each
     settle is one `inbox_tend.apply` (Sleep's window is held by the caller). Never raises but for an engine failure,
     which stops the step (the questions are read again next drain). ``dry_run``: reads and counts, writes nothing, and
-    remembers nothing. ``trace(row)`` is handed one row per question looked at: ids and enums only."""
+    remembers nothing. ``trace(row)`` is handed one row per question looked at: ids and enums only. ``reader``
+    (`inbox_tend.reader_of`): the engine and model ``llm_fn`` asks, so a question Sleep has just read these lines for with
+    the same one is not sent again."""
     memory_path = Path(memory_path)
     today = today or date.today()
     report = Report()
@@ -1082,6 +1085,13 @@ async def tend(memory_path: Path, settings, llm_fn, *, today: date | None = None
                 report.skip("read_already")
                 note(item_id, kind, "left:read_already")
                 continue
+            if reader and inbox_tend._all_read(memory_path, path, lines, reader):
+                # Sleep read these lines for it a moment ago with this model and found no answer (`run_pass`): counted
+                # as read, so it is not sent on a later run either.
+                report.skip("read_already")
+                remember(item_id, mark, "not_answered")
+                note(item_id, kind, "left:read_already")
+                continue
             if llm_fn is None:
                 note(item_id, kind, "would_read", "said_on_record")
                 continue
@@ -1139,6 +1149,7 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn=
             return report
         if not await asyncio.to_thread(candidates, memory_path, today=today):
             return report
+        reader = ""
         if llm_fn is None:
             strong, why = await same_name_tend.main_engine(settings, user_triggered=user_triggered)
             if strong is None:
@@ -1146,7 +1157,8 @@ async def run_tail(memory_path: Path, settings, *, user_triggered: bool, llm_fn=
                 return report
             llm_fn = inbox_tend.default_llm_fn(strong)
             model = model or engine_select.shown_model(strong)
-        return await tend(memory_path, settings, llm_fn, today=today, model=model)
+            reader = inbox_tend.reader_of(strong)
+        return await tend(memory_path, settings, llm_fn, today=today, model=model, reader=reader)
     except (engine_errors.EngineThrottled, engine_errors.EngineExhausted, engine_errors.EngineOverage):
         report.skip("plan_limit")
     except Exception as exc:  # noqa: BLE001 - the revisit never fails a Sleep

@@ -52,6 +52,14 @@ extension Copy {
         static func readyButSleeping(_ version: String) -> String {
             "Version \(version) is ready. Sleep may be reading: restarting now loses at most the batch in progress, which is read again."
         }
+        /// Sleep is reading and nobody asked yet: what the button does (G294).
+        static func readyWhileReading(_ version: String) -> String {
+            "Version \(version) is ready. Sleep is reading, so Cicada restarts after its next step and Sleep goes on by itself."
+        }
+        /// Asked: the run stops at its next step, then this installs.
+        static func makingRoom(_ version: String) -> String {
+            "Version \(version) goes in after the step Sleep is on. Cicada restarts by itself, and Sleep goes on."
+        }
         static func installing(_ version: String) -> String {
             "Installing version \(version)… Cicada opens again in a moment."
         }
@@ -145,6 +153,7 @@ extension Copy {
         /// `deferredVersion` is the version the helper left waiting because Sleep was writing; `sleepRefused` is a
         /// "Restart to update" the backend's fresh answer turned down.
         static func statusLine(_ state: UpdateState, now: Date, deferredVersion: String? = nil, sleepRefused: Bool = false,
+                               makingRoom room: Bool = false, sleepReading: Bool = false,
                                locale: Locale = .autoupdatingCurrent) -> String? {
             switch state {
             case .idle: return nil
@@ -165,7 +174,9 @@ extension Copy {
             case .waiting(let m, let progress, let problem):
                 return waiting(m.version, percent: percent(progress), problem)
             case .ready(let m):
+                if room { return makingRoom(m.version) }
                 if sleepRefused { return readyButSleeping(m.version) }
+                if sleepReading { return readyWhileReading(m.version) }
                 if deferredVersion == m.version { return readyAfterDeferral(m.version) }
                 return ready(m.version)
             case .installing(let m): return installing(m.version)
