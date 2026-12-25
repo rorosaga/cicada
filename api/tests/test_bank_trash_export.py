@@ -71,7 +71,7 @@ def test_export_zips_pages_and_history_but_not_derived_files_or_other_banks(tmp_
     root = _root(tmp_path)
     (root / "vector_index.db").write_bytes(b"derived")
     (root / "entities" / "bob-example.md").write_text("---\ntype: person\n---\n", encoding="utf-8")
-    path = bank_registry.export_zip(root, "default", tmp_path / "exports", now=NOW)
+    path = bank_registry.export_zip(root, "default", tmp_path / "exports", history=True, now=NOW)
     names = zipfile.ZipFile(path).namelist()
     assert "default/entities/bob-example.md" in names
     assert any(n.startswith("default/.git/") for n in names), "history travels with the pages"
@@ -194,7 +194,7 @@ def test_an_export_is_still_a_git_repository_after_its_refs_were_packed(tmp_path
     subprocess.run([*git, "add", "-A"], cwd=there, check=True)
     subprocess.run([*git, "commit", "-qm", "synthetic", "--allow-empty"], cwd=there, check=True)
     subprocess.run([*git, "gc", "-q"], cwd=there, check=True)
-    out = bank_registry.export_zip(root, "scratch", tmp_path / "exports")
+    out = bank_registry.export_zip(root, "scratch", tmp_path / "exports", history=True)
     with zipfile.ZipFile(out) as zf:
         zf.extractall(tmp_path / "elsewhere")
     log = subprocess.run(["git", "log", "--oneline"], cwd=tmp_path / "elsewhere" / "scratch", capture_output=True, text=True)

@@ -21,6 +21,15 @@ struct BankTrashResult: Decodable {
     }
 }
 
+/// `GET /banks/{name}/export/contents`: what an export without history holds, and how many values of each kind are masked
+/// in it. Counts and kinds alone. Nothing here has a default: a backend that can't say what it masks doesn't mask it.
+struct BankExportContents: Decodable, Equatable {
+    let pages: Int
+    let conversations: Int
+    let masked: [String: Int]
+    let lockedNotes: Int
+}
+
 /// The You page's edits. `PUT /settings/owner` rewrites and commits the owner's
 /// page, so only a real change is ever sent, and never a blank name (the
 /// backend 400s on it).

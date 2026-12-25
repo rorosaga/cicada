@@ -43,7 +43,7 @@ def test_the_export_opens_with_the_password_and_holds_every_file(tmp_path, monke
     for i in range(40):
         (root / "banks" / "scratch" / "entities" / f"page-{i}.md").write_text(f"---\ntype: topic\n---\npage {i}\n" * 50)
     before = _files(root / "banks" / "scratch")
-    resp = client.post("/banks/scratch/export", json={"password": PASSWORD})
+    resp = client.post("/banks/scratch/export", json={"password": PASSWORD, "history": True})
     assert resp.status_code == 200, resp.text
     assert resp.headers["content-disposition"].endswith('.zip.age"')
     assert resp.content.startswith(b"age-encryption.org/v1\n-> scrypt ")
@@ -143,7 +143,7 @@ def test_the_plain_zip_is_never_on_disk(tmp_path, monkeypatch):
     def zips() -> list[Path]:
         return [p for p in tmp_path.rglob("*") if p.is_file() and p.read_bytes()[:2] == b"PK"]
 
-    def watched(root_, name, out):
+    def watched(root_, name, out, **choice):
         class Out:
             def write(self, data):
                 done = out.write(data)
@@ -153,15 +153,15 @@ def test_the_plain_zip_is_never_on_disk(tmp_path, monkeypatch):
 
             def flush(self):
                 out.flush()
-        real(root_, name, Out())
+        real(root_, name, Out(), **choice)
         seen.append(zips())
 
     monkeypatch.setattr(bank_registry, "write_zip", watched)
     assert client.post("/banks/scratch/export", json={"password": PASSWORD}).status_code == 200
     assert len(seen) > 2 and not any(seen) and not zips()
 
-    def stops(root_, name, out):
-        real(root_, name, out)                      # a whole zip went, and then a page could not be read
+    def stops(root_, name, out, **choice):
+        real(root_, name, out, **choice)                      # a whole zip went, and then a page could not be read
         raise PermissionError("held open")
 
     monkeypatch.setattr(bank_registry, "write_zip", stops)
@@ -233,8 +233,8 @@ def test_the_protected_file_holds_what_the_plain_one_holds_deleted_words_and_num
     bank_index.invalidate()
 
     def both(at: str) -> tuple[dict, bytes]:
-        plain = client.get("/banks/scratch/export")
-        sealed = client.post("/banks/scratch/export", json={"password": PASSWORD})
+        plain = client.get("/banks/scratch/export?history=true")
+        sealed = client.post("/banks/scratch/export", json={"password": PASSWORD, "history": True})
         assert (plain.status_code, sealed.status_code) == (200, 200), (plain.text[:200], sealed.text[:200])
         found = []
         for name, raw in (("plain", plain.content), ("sealed", pyrage.passphrase.decrypt(sealed.content, PASSWORD))):

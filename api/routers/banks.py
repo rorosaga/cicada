@@ -27,6 +27,7 @@ from api.models.schemas import (
     BankListResponse,
     BankOrderRequest,
     BankRenameRequest,
+    BankExportContents,
     BankTrashResponse,
 )
 from api.routers import intake
@@ -267,11 +268,12 @@ async def delete_bank(name: str, settings: Settings = Depends(get_settings)) -> 
 
 
 @router.get("/banks/{name}/export")
-async def export_bank(name: str, settings: Settings = Depends(get_settings)):
-    """Zip a bank for the person to keep (G139, R-O20). 409 while a Sleep cycle
-    runs: a copy taken mid-cycle could hold a half-written page. The archive
-    lives in `$CICADA_HOME/exports/` only for the length of the response."""
-    path = await _export_zip(name, settings)
+async def export_bank(name: str, history: bool = False, settings: Settings = Depends(get_settings)):
+    """Zip a bank for the person to keep (G139, R-O20): its files as they are now, passwords, cards and IDs masked
+    (`export_copy`); with `?history=true` the whole folder and every earlier version, nothing masked. 409 while a Sleep
+    cycle runs: a copy taken mid-cycle could hold a half-written page. The archive lives in `$CICADA_HOME/exports/` only
+    for the length of the response."""
+    path = await _export_zip(name, settings, history=history)
     return FileResponse(
         path,
         media_type="application/zip",
@@ -280,29 +282,54 @@ async def export_bank(name: str, settings: Settings = Depends(get_settings)):
     )
 
 
-async def _export_zip(name: str, settings: Settings, password: str | None = None):
+@router.get("/banks/{name}/export/contents", response_model=BankExportContents)
+async def export_contents(name: str, settings: Settings = Depends(get_settings)) -> BankExportContents:
+    """What an export without history holds and what it masks, counted before anything is made: the export's own look at
+    the files, so the two can't differ. Counts and kinds, never a value or a title."""
+    from api.services import export_copy, sleep_cycle
+
+    if sleep_cycle.get_sleep_state().status == "running":
+        raise HTTPException(409, EXPORT_WAITS)
+    try:
+        seen = await run_in_threadpool(
+            lambda: export_copy.plan(bank_registry.export_files(settings.memory_root, name)[0]))
+    except bank_registry.UnknownBank as exc:
+        raise HTTPException(404, str(exc))
+    except (export_copy.CopyError, OSError):
+        raise HTTPException(500, export_copy.FAILED) from None
+    return BankExportContents(pages=seen.pages, conversations=seen.conversations, masked=seen.masked,
+                              locked_notes=seen.locked_notes)
+
+
+#: Said wherever an export has to wait for Sleep.
+EXPORT_WAITS = "A Sleep cycle is running. Export when it finishes."
+
+
+async def _export_zip(name: str, settings: Settings, password: str | None = None, *, history: bool = False):
     """The export's file, for the length of the response: the zip, or with a password only ever the protected one."""
-    from api.services import sealed_export, sleep_cycle
+    from api.services import export_copy, sealed_export, sleep_cycle
 
     def make():
         root, folder = settings.memory_root, private_store.home("exports")
         if password is None:
-            return bank_registry.export_zip(root, name, folder)
+            return bank_registry.export_zip(root, name, folder, history=history)
         out = bank_registry.export_path(root, name, folder, suffix=sealed_export.SUFFIX)
-        return sealed_export.seal(lambda pipe: bank_registry.write_zip(root, name, pipe), out, password)
+        return sealed_export.seal(lambda pipe: bank_registry.write_zip(root, name, pipe, history=history), out, password)
 
     if sleep_cycle.get_sleep_state().status == "running":
-        raise HTTPException(409, "A Sleep cycle is running. Export when it finishes.")
+        raise HTTPException(409, EXPORT_WAITS)
     try:
         return await run_in_threadpool(make)
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
+    except export_copy.CopyError as exc:
+        raise HTTPException(500, str(exc)) from None
 
 
 @router.post("/banks/{name}/export")
 async def export_bank_sealed(name: str, request: Request, settings: Settings = Depends(get_settings)):
     """The same zip as a password-protected ``age`` file (ruling 111d, ``sealed_export``): ``{"password": "…"}`` in,
-    the ``.zip.age`` out. The password is asked for on this computer only: a request from another device is 403, so it
+    the ``.zip.age`` out, with the same ``history`` choice beside the password (off unless it is ``true``). The password is asked for on this computer only: a request from another device is 403, so it
     never crosses a network. The body is read by hand, because a model's 422 answer repeats what it was sent."""
     from api.services import agent_seen, sealed_export
     from api.services.auth import request_device
@@ -319,7 +346,7 @@ async def export_bank_sealed(name: str, request: Request, settings: Settings = D
     except ValueError:
         raise HTTPException(400, sealed_export.TOO_SHORT) from None
     try:
-        path = await _export_zip(name, settings, password)
+        path = await _export_zip(name, settings, password, history=body.get("history") is True)
     except sealed_export.SealError as exc:
         raise HTTPException(500 if str(exc) == sealed_export.FAILED else 409, str(exc)) from None
     return FileResponse(

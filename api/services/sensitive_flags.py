@@ -357,7 +357,7 @@ def _mapper(hits: list[Hit], mark: str):
 _SAID_FIELDS = frozenset({"title", "description", "summary"})
 
 
-def _strip_fm_strings(value, marks: dict[str, str], *, key=None):
+def _strip_fm_strings(value, marks: dict[str, str], *, key=None, mark: str = REMOVED_MARK):
     """A value out of the strings a writer keeps beside the body (a title, a description). Keys and ids stay. A word that
     was called a secret once stays in a title that does not speak of one."""
     if isinstance(value, str):
@@ -366,13 +366,24 @@ def _strip_fm_strings(value, marks: dict[str, str], *, key=None):
         value, _n = sensitive_text.take_out(value, marks, speaks=sensitive_text.key_names_a_secret(key))
         if str(key or "") in _SAID_FIELDS:
             # A title is cut to a length, so it can hold a value cut in two that no exact match finds.
-            value = sensitive_text.replace_hits(value, sensitive_text.find(value), REMOVED_MARK)
+            value = sensitive_text.replace_hits(value, sensitive_text.find(value), mark)
         return value
     if isinstance(value, dict):
-        return {k: _strip_fm_strings(v, marks, key=k) for k, v in value.items()}
+        return {k: _strip_fm_strings(v, marks, key=k, mark=mark) for k, v in value.items()}
     if isinstance(value, list):
-        return [_strip_fm_strings(v, marks, key=key) for v in value]
+        return [_strip_fm_strings(v, marks, key=key, mark=mark) for v in value]
     return value
+
+
+def masked_copy(fm: dict, body: str, hits: list[Hit], marks: dict[str, str]) -> tuple[dict, str]:
+    """A conversation as a copy that leaves the memory holds it (`export_copy`): ``hits`` and their echoes masked, the
+    offsets moved with them, ``marks``' values out of the strings beside the body. Never a revision: nothing is written
+    back, and the memory keeps its words."""
+    hits = sensitive_text.with_echoes(body, hits)
+    marks = {**marks, **{body[h.start:h.end]: HELD_MARK.format(kind=h.kind) for h in hits}}
+    shift = _mapper(hits, HELD_MARK)
+    return ({k: (v if k == KEY else _strip_fm_strings(_shift_offsets(v, shift), marks, key=k, mark=HELD_MARK))
+             for k, v in fm.items()}, sensitive_text.replace_hits(body, hits, HELD_MARK))
 
 
 def _take_out(fm: dict, body: str, hits: list[Hit], kinds, *, at: str, pending: bool) -> tuple[dict, str, dict]:

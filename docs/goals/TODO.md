@@ -5949,6 +5949,14 @@ A new ruling adds its row here (`api/tests/test_rulings_index.py`).
     `why != "plan"`); each is a one-line change, costed in G237. Changed-source reads need no engine at all (`source_refresh`).
     **Not yet proved:** no call has reached the real API; G237 names the one small run that does. **Revisit** if that run
     differs from the plan's own spread on pages, claims or spans, or if the first real 429 does not read as designed.
+**PROPOSED, not approved and without a number (export_build, 2026-12-25; the owner has been asked; G279, G235; would amend
+    what ruling 111d's export holds).** A copy to keep leaves out the history and masks passwords unless the person ticks
+    otherwise. Why: today's export holds every earlier version, so a password taken out with Remove is still in it, and a
+    flagged one stands in clear in its conversation; both were seen on a made-up memory, and the sheet said neither. **The
+    rule:** an export holds the files as they are now; what is likely a password, key, card, bank account, ID or recovery
+    phrase is masked in them and counted on the sheet, *Keep it* included; one switch, *Include history*, off, gives the
+    whole folder with nothing masked, and says so. The memory itself is never changed. *Revisit when:* people turn the
+    history on only to get one masked word back.
 125. **A likely secret Sleep has not checked yet reaches no agent (owner, 2026-12-23, via main and the orchestrator; G235;
     amends ruling 60's "An agent the person talks to reads the record as stored until they remove it").** Shown this change
     with the recommendation to take it, among the work waiting on him, the owner said yes to all of it: *"make sure to merge
