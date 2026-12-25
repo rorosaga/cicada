@@ -116,9 +116,9 @@ final class MemoryFileTests: XCTestCase {
      "pages": 2, "conversations": 0, "numbers": 0, "recentlyDeleted": 0,
      "people": [{"id": "bea-example", "name": "Bea Example"}, {"id": "rob-example", "name": "Rob Example"}], "likely": ["rob-example"],
      "sent": [{"name": "Alpha Project", "type": "project", "lines": [
-        {"kind": "text", "text": "Alpha is an arm that sorts parts by weight.", "date": "2026-05-02", "quote": null},
-        {"kind": "fact", "text": "The arm ships on Monday", "date": "2026-05-02", "quote": "it ships on monday"}]},
-       {"name": "Gripper", "type": "concept", "lines": [{"kind": "fact", "text": "The gripper holds two kilos", "date": null, "quote": null}]}]}
+        {"kind": "text", "text": "Alpha is an arm that sorts parts by weight.", "date": "2026-05-02"},
+        {"kind": "fact", "text": "The arm ships on Monday", "date": "2026-05-02"}]},
+       {"name": "Gripper", "type": "concept", "lines": [{"kind": "fact", "text": "The gripper holds two kilos", "date": null}]}]}
     """#.utf8))
 
     func testSomebodysPagesSayWhatTheyHoldAndWhoIsThePersonsToSay() throws {

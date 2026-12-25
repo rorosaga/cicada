@@ -46,7 +46,6 @@ struct MemoryFileOpened: Decodable, Equatable {
         var kind: String
         var text: String
         var date: String?
-        var quote: String?
     }
 }
 

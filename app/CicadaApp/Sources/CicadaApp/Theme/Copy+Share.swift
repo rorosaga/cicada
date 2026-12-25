@@ -15,7 +15,8 @@ extension Copy {
         static let to = "For"
         static let namePrompt = "Their name"
         static let reading = "Reading these pages…"
-        static let conversations = "Conversations never go."
+        /// Said word for word as `said_words` holds it: change one and the other is no longer true.
+        static let conversations = "No conversation goes, nor six words in a row from one you have here."
         private static func they(_ name: String) -> String { name.isEmpty ? "They" : name }
 
         /// What a page gives, on its row.
@@ -30,11 +31,13 @@ extension Copy {
             return person ? "A person. \(sees)" : sees
         }
         static let nothingToGive = "Nothing of yours to give"
+        /// A page named after a password, or in a conversation's words.
+        static let nameStays = "Its name can't go, so nothing on it does"
 
         static let leftOut = "Left out"
         static let nothingLeftOut = "Nothing"
         static let show = "Show"
-        /// "6 lines others told you, 1 password, 2 phone numbers".
+        /// "6 lines others told you, 2 lines that repeat a conversation, 1 password".
         static func left(others: Int, unsourced: Int, kept: [String: Int]) -> String {
             var parts: [String] = []
             if others > 0 { parts.append("\(count(others, "line", "lines")) others told you") }
@@ -45,6 +48,9 @@ extension Copy {
         /// In one fixed order, so the sentence reads the same each time.
         static func never(_ kept: [String: Int]) -> [String] {
             let known: [(String, String, String)] = [
+                ("said", "line that repeats a conversation", "lines that repeat a conversation"),
+                ("received", "line somebody sent you", "lines somebody sent you"),
+                ("gone", "line from a conversation that's gone", "lines from conversations that are gone"),
                 ("password", "password", "passwords"), ("number", "phone number", "phone numbers"), ("card", "card", "cards"),
                 ("bank", "bank account", "bank accounts"), ("id", "ID number", "ID numbers"),
                 ("locked", "line from a locked note", "lines from locked notes")]
@@ -73,7 +79,8 @@ extension Copy {
         static func readTitle(_ name: String) -> String { name.isEmpty ? "What they get" : "What \(name) gets" }
         static let readDetail = "Every line in the file. Untick one to keep it."
         static func alsoThere(_ name: String) -> String {
-            name.isEmpty ? "The file also has your name and the day." : "The file also has your name and the day. \(name)'s name isn't in it."
+            let also = "The file also has your name, the day, what kind each page is and which facts link two of them."
+            return name.isEmpty ? also : "\(also) \(name)'s name isn't in it."
         }
         static let done = "Done"
 

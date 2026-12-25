@@ -15,7 +15,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from api import config, main
-from api.services import (bank_index, bank_registry, bring_in_apply, evidence, from_someone,
+from api.services import (bank_index, bank_registry, bring_in_apply, evidence, for_someone, from_someone,
                           home_move, inbox_tend, markdown_parser, merge_rejections, page_redirects,
                           private_store)
 from api.services.claim_reads import page_claims
@@ -24,6 +24,7 @@ from api.services.claims import Claim, Evidence, is_mark, is_persons_words, writ
 
 OWNER, MINE = "sam-example", "alpha-project"
 SAID = "The arm ships on Friday."
+TOLD = "ok so it goes out on friday then"      # what they said; SAID is the fact, in other words
 THEIRS = "The arm ships on Monday."
 PASSWORD = "maple-orbit-tin-river-lamp"
 
@@ -50,16 +51,16 @@ def mac(tmp_path, monkeypatch):
     bank_registry.activate_bank(tmp_path / "m", "main")
     bank_registry.ensure_bank_ids(tmp_path / "m")
     bank = tmp_path / "m" / "banks" / "main"
-    body = f"user: {SAID}\nassistant: Noted.\n"
+    body = f"user: {TOLD}\nassistant: Noted.\n"
     markdown_parser.write(bank / "episodes" / "ep_2026-05-01_001.md",
                           {"id": "ep_2026-05-01_001", "timestamp": "2026-05-01T10:00:00+00:00", "source": "claude-code",
                            "processed": True}, body)
     markdown_parser.write(bank / "_state.md", {"type": "state", "owner_id": OWNER}, "# State\n")
     text = body.strip()
-    at = text.index(SAID)
+    at = text.index(TOLD)
     claim = Claim(id="clm_2026-05-01_0000000001", text=SAID, subject=MINE, predicate="ships-on", object="Friday",
                   object_kind="literal", valid_from="2026-05-01", source_episodes=["ep_2026-05-01_001"],
-                  evidence=[Evidence("ep_2026-05-01_001", at, at + len(SAID), "user", evidence.body_hash(text))])
+                  evidence=[Evidence("ep_2026-05-01_001", at, at + len(TOLD), "user", evidence.body_hash(text))])
     for pid, name, kind, claims, more in ((OWNER, "Sam Example", "person", [], {"owner": True}),
                                           ("rob-example", "Rob Example", "person", [], {}),
                                           (MINE, "Alpha Project", "project", [claim], {})):
@@ -80,7 +81,7 @@ def _line(text, kind="fact", **more) -> dict:
 
 
 PAGES = [{"id": "a", "name": "Alpha Project", "type": "project", "lines": [
-             _line(THEIRS, quote="it ships on monday"), _line("Alpha is an arm that sorts parts.", "text"),
+             _line(THEIRS), _line("Alpha is an arm that sorts parts.", "text"),
              _line("The arm uses the gripper", link={"predicate": "uses", "page": "g"})]},
          {"id": "g", "name": "Gripper", "type": "concept", "lines": [_line("The gripper holds two kilos")]},
          {"id": "r", "name": "Rob Example", "type": "person", "lines": [_line("Rob built the first arm")]},
@@ -166,7 +167,7 @@ def test_what_they_sent_is_read_first_and_stays_theirs(mac):
     opened = _opened(http, _file()).json()
     assert (opened["can"], opened["from"], opened["name"], opened["made"]) == ("receive", "Rob Example", "Alpha Project", "2026-05-03")
     assert opened["likely"] == ["rob-example"] and OWNER not in {p["id"] for p in opened["people"]}
-    assert opened["sent"][0]["lines"][0] == {"kind": "fact", "text": THEIRS, "date": "2026-05-02", "quote": "it ships on monday"}
+    assert opened["sent"][0]["lines"][0] == {"kind": "fact", "text": THEIRS, "date": "2026-05-02"}
     review = _planned(http)
     assert _tree(bank) == before                                              # looking writes nothing
     assert review["received"]["from"] == "Rob Example" and review["received"]["earlier"] is None
@@ -223,8 +224,33 @@ def test_their_words_are_left_out_when_passed_on(mac):
     bank_index.invalidate()
     page = next(p.stem for p in _arrived(bank)[0] if "sorts parts" in p.read_text())
     looked = http.post("/banks/main/export/for-someone/look", json={"pages": [page]}).json()["pages"][0]
-    states = {ln["text"]: ln["state"] for ln in looked["lines"]}
-    assert states[THEIRS] == states["Rob Example wrote: Alpha is an arm that sorts parts."] == "others"
+    # Every line of it is Rob's as Rob wrote it: counted, never shown for a tick, and asked for by its id it still stays.
+    assert looked["lines"] and {(ln["state"], ln["why"], ln["text"]) for ln in looked["lines"]} == {("never", "received", "")}
+    line = for_someone.Line(page, for_someone.FACT, THEIRS, for_someone.OTHERS)
+    refused = http.post("/banks/main/export/for-someone", json={"to": "Bea", "lines": {page: [line.id]}, "password": None})
+    assert refused.status_code == 409 and refused.json()["code"] == "changed"
+
+
+def test_a_line_of_theirs_on_the_persons_own_page_is_left_out_too(mac):
+    """Joined into one page, theirs still stays while the person's own fact beside it goes."""
+    bank, http = mac
+    review = _planned(http)
+    _apply(http, review, ticks={next(p["b"] for p in review["pairs"] if p["a"] == MINE): MINE})
+    bank_index.invalidate()
+    looked = http.post("/banks/main/export/for-someone/look", json={"pages": [MINE]}).json()
+    lines = {p["id"]: [ln["id"] for ln in p["lines"] if ln["state"] != "never"] for p in looked["pages"]}
+    raw = http.post("/banks/main/export/for-someone", json={"to": "Bea", "lines": lines, "password": None}).content
+    inside = zipfile.ZipFile(io.BytesIO(zipfile.ZipFile(io.BytesIO(raw)).read("memory.zip"))).read("pages.json").decode()
+    assert SAID in inside
+    for words in (THEIRS, "sorts parts", "holds two kilos", TOLD):
+        assert words not in inside, words
+
+
+def test_words_said_beside_a_line_never_come_in(mac):
+    """An earlier draft's file carried a quote beside a fact. Read by name, it is not read at all."""
+    bank, http = mac
+    opened = _opened(http, _file([{**PAGES[1], "lines": [_line("The gripper holds two kilos", quote="it holds like two kilos")]}])).json()
+    assert "quote" not in opened["sent"][0]["lines"][0] and "like two kilos" not in json.dumps(opened)
 
 
 def test_a_newer_file_takes_the_place_of_the_earlier_one(mac):
@@ -287,7 +313,7 @@ EVIL = [
 def test_a_file_made_to_do_harm_is_only_ever_words(mac):
     bank, http = mac
     before = _tree(bank)
-    lines = [_line(t, k, quote=t) for t in EVIL for k in ("fact", "text")]
+    lines = [_line(t, k) for t in EVIL for k in ("fact", "text")]
     pages = [{"id": "../../x", "name": "../../_state\nowner: true", "type": "media", "owner": True, "lines": lines},
              {"id": OWNER, "name": "user", "type": "person", "owner": True, "observer": "agent", "lines": [
                  _line("Sam likes tea", link={"predicate": "same-as", "page": OWNER}, source_trust="user_stated"),

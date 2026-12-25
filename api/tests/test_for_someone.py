@@ -1,6 +1,6 @@
 """G279 stage 3: pages for someone else. Everything is made up. What must never happen: a word somebody else said or a
 password leaves without the person reading it, a page they didn't pick goes as more than its name, a conversation goes
-at all, or the file holds a line they were not shown."""
+at all, a line repeats one, or the file holds a line they were not shown."""
 from __future__ import annotations
 
 import io
@@ -19,22 +19,24 @@ from api.services.claims import Claim, Evidence, write_claims
 pyrage = pytest.importorskip("pyrage")
 OWNER, PROJECT, PART, PERSON, LOOSE = "owner-example", "alpha-project", "gripper-part", "bob-example", "attic-lamp"
 PASSWORD = "maple-orbit-tin-river"
-MINE = "The arm lifts two kilos."
-THEIRS = "Bob thinks the motor is too weak."
-MIXED = "The arm lifts two kilos and Bob finds that weak."
+MINE = "The arm can lift about two kilos."
+THEIRS = "Bob has doubts about the motor."
+MIXED = "Two kilos is what it lifts, which Bob finds weak."
+TOLD = "honestly the arm lifts two kilos and that is plenty"
+BOB = "that motor is way too weak for what you want"
 TYPED = "A line with no conversation behind it."
 SECRET = "Tr0ub4dor&3xyz"
 OPENS = f"The bench login password is {SECRET}."
 PHONE = "Bob's phone number is +1 (202) 555-0143."
 OWN = "- Buy bolts\n- Ask about the [lab](https://lab.example/door)"
-SAVED = "An article says grippers wear out in a year."
+SAVED = "Most rubber grippers are worn out within twelve months."
 LOCKED = "The safe is behind the bookcase."
 
 EPISODES = {
-    "ep_2026-05-01_001": ({"source": "claude-code"}, f"user: {MINE}\nassistant: Noted.\n"),
+    "ep_2026-05-01_001": ({"source": "claude-code"}, f"user: {TOLD}\nassistant: Noted.\n"),
     "ep_2026-05-02_001": ({"source": "whatsapp", "correspondent": {"name": "Bob Example", "kind": "person"}},
-                          f"user: {MINE} Again.\nspeaker:Bob: {THEIRS}\n"),
-    "ep_2026-05-03_001": ({"source": "claude-code"}, f"user: {OPENS}\nassistant: Kept.\n"),
+                          f"user: {TOLD} Again.\nspeaker:Bob: {BOB}\n"),
+    "ep_2026-05-03_001": ({"source": "claude-code"}, f"user: the bench opens with {SECRET}\nassistant: Kept.\n"),
     "ep_2026-05-04_001": ({"source": "saved", "evidence_kind": "assistant"}, f"{SAVED}\n"),
     "ep_2026-05-05_001": ({"source": "calendar", "origin": "calendar"}, "Arm review with the lab.\n"),
     "ep_2026-05-06_001": ({"source": "claude-code"},
@@ -83,17 +85,17 @@ def mac(tmp_path, monkeypatch):
     _page(bank, OWNER, "Owner Example", "person", "The person.", {}, [], owner=True)
     _page(bank, PERSON, "Bob Example", "person", "Bob works in the lab.", {}, [])
     _page(bank, LOOSE, "Attic Lamp", "concept", "A lamp only the owner knows.", {}, [])
-    mine, theirs = _ev("ep_2026-05-01_001", MINE), _ev("ep_2026-05-02_001", THEIRS, "speaker")
+    mine, theirs = _ev("ep_2026-05-01_001", TOLD), _ev("ep_2026-05-02_001", BOB, "speaker")
     _page(bank, PROJECT, "Alpha Project", "project", "\n\n".join([
         MINE, THEIRS, MIXED, TYPED, OPENS, "It uses [[attic-lamp]] and [[gripper-part|the gripper]].",
         "## My own heading", OWN]),
-        {MINE: [mine], THEIRS: [theirs], MIXED: [mine, theirs], OPENS: [_ev("ep_2026-05-03_001", OPENS)],
+        {MINE: [mine], THEIRS: [theirs], MIXED: [mine, theirs], OPENS: [_ev("ep_2026-05-03_001", SECRET)],
          "It uses [[attic-lamp]] and [[gripper-part|the gripper]].": [mine]},
         [_claim("c1", "The arm has six joints", [mine]),
          _claim("c2", "The motor is a bad pick", [theirs]),
-         _claim("c3", "The bench login is known", [_ev("ep_2026-05-03_001", OPENS)], object=SECRET),
+         _claim("c3", "The bench login is known", [_ev("ep_2026-05-03_001", SECRET)], object=SECRET),
          _claim("c4", "Grippers wear out in a year", [_ev("ep_2026-05-04_001", SAVED, "page")]),
-         _claim("c5", "The lab reviews the arm", [_ev("ep_2026-05-05_001", "Arm review with the lab.")]),
+         _claim("c5", "The lab looks at the arm in May", [_ev("ep_2026-05-05_001", "Arm review with the lab.")]),
          _claim("c6", "The motor draws forty watts", [_ev("ep_2026-05-06_001", "The datasheet says forty watts.")]),
          _claim("c7", "The arm had four joints", [mine], valid_to="2026-05-02"),
          _claim("c8", PHONE, [mine]),
@@ -143,19 +145,19 @@ def test_each_line_says_whose_it_is(mac):
     page = _look(mac[1], pages=[PROJECT])["pages"][0]
     kept = [ln for ln in page["lines"] if ln["state"] == "never"]
     assert sorted(ln["why"] for ln in kept) == ["number", "password", "password"]
-    assert not any(ln["text"] or ln["quote"] or ln["id"] for ln in kept)      # counted, never put on the screen
+    assert not any(ln["text"] or ln["id"] for ln in kept)      # counted, never put on the screen
     states = _states(page)
     assert {t: states[t] for t in (MINE, THEIRS, MIXED, TYPED)} == {
         MINE: "go", THEIRS: "others", MIXED: "others", TYPED: "unsourced"}
     assert states["- Buy bolts\n- Ask about the lab"] == "unsourced"      # under a heading of the person's own
     said = {ln["text"].rstrip("."): ln for ln in page["lines"] if ln["kind"] == "fact"}
     state = {t: ln["state"] for t, ln in said.items()}
-    assert state["The arm has six joints"] == "go" and said["The arm has six joints"]["quote"] == MINE
+    assert state["The arm has six joints"] == "go"
     assert state["The motor is a bad pick"] == state["Grippers wear out in a year"] == "others"
-    assert state["The lab reviews the arm"] == "others"          # an invite, whoever its label says
+    assert state["The lab looks at the arm in May"] == "others"          # an invite, whoever its label says
     assert state["The motor draws forty watts"] == "others"      # the person pasted it
     assert not any("four joints" in t for t in state)            # it stopped being true
-    assert not any(ln["quote"] for ln in page["lines"] if ln["state"] != "go")
+    assert not any("quote" in ln for ln in page["lines"])
 
 
 def test_a_project_ticks_its_pages_and_never_a_person(mac):
@@ -178,12 +180,12 @@ def test_the_file_holds_the_lines_that_were_read_and_nothing_else(mac, password)
     assert {ln["text"] for p in inside["pages"] for ln in p["lines"]} == read
     assert contents["for"] == "someone" and contents["from"] == {"name": "Owner Example"}
     whole = json.dumps([contents, inside])
-    for word in (SECRET, THEIRS, "555", "only the owner knows", "works in the lab", "Noted.", "ep_2026", LOOSE, PERSON):
+    for word in (SECRET, THEIRS, "555", "only the owner knows", "works in the lab", "Noted.", TOLD, BOB, "ep_2026", LOOSE, PERSON, PROJECT, PART):
         assert word not in whole, word
     assert "It uses Attic Lamp and the gripper." in whole        # a page that isn't given is a name
     links = {p["id"]: [ln["link"] for ln in p["lines"] if "link" in ln] for p in inside["pages"]}
-    assert links == {PROJECT: [{"predicate": "uses", "page": PART}], PART: [{"predicate": "part of", "page": PROJECT}]}
-    assert set().union(*(ln.keys() for p in inside["pages"] for ln in p["lines"])) <= {"kind", "text", "date", "quote", "link"}
+    assert links == {"p0": [{"predicate": "uses", "page": "p1"}], "p1": [{"predicate": "part-of", "page": "p0"}]}
+    assert set().union(*(ln.keys() for p in inside["pages"] for ln in p["lines"])) <= {"kind", "text", "date", "link"}
     assert before == {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and ".db" not in p.name}
     assert not list((Path(config.get_settings().memory_root).parent / "home" / "exports").glob("*.cicada"))
 
@@ -199,9 +201,9 @@ def test_the_file_is_named_after_what_was_asked_for_in_whatever_order_the_picks_
         got = http.post("/banks/work/export/for-someone", json={"to": "Sam", "lines": {n: picks[n] for n in names}, "password": None,
                                                                  **({"of": of} if of else {})})
         contents, inside = _inside(got.content)
-        return contents["title"], [p["id"] for p in inside["pages"]], contents["share"]
+        return contents["title"], [p["name"] for p in inside["pages"]], contents["share"]
     one, two = made([PROJECT], [PART, PROJECT]), made([PROJECT], [PROJECT, PART])
-    assert one == two and one[:2] == ("Alpha Project", [PROJECT, PART])
+    assert one == two and one[:2] == ("Alpha Project", ["Alpha Project", "Gripper"])
     assert made(None, [PART, PROJECT])[:2] == one[:2]                         # nothing said: the project comes first
     part = made([PROJECT], [PART])
     assert part[0] == "Gripper" and part[2] == one[2]                         # the project's lines unticked: still its file
@@ -270,3 +272,122 @@ def test_a_later_delete_says_who_has_a_copy(mac):
     assert ask("ep_2026-05-02_001") == []                        # nothing it stood behind was given
     note = private_store.read_text(private_store.paths(private_store.home("given"), "*.json")[0])
     assert MINE not in note and "Alpha" not in note              # ids, never words
+
+
+# ---- no line repeats a conversation ---------------------------------------------------------------------------------
+
+#: What was said, and lines a page could hold of it. Each line repeats it, by a road of its own.
+ROADS = {
+    "a fact that is their sentence": ("fact", "It has six joints now", "it has six joints now", "user"),
+    "a fact with a run of it inside": ("fact", "In May the arm got a brand new shoulder made of steel", "we gave it a brand new shoulder made of steel today", "user"),
+    "a paragraph that quotes": ("text", "Two weeks in, he called it \u201ca lost cause\u201d and moved on.", "honestly it is a lost cause", "user"),
+    "a paragraph that repeats, unmarked": ("text", "The plan: we should drop the old motor before June, he said.", "I think we should drop the old motor before June", "user"),
+    "one short sentence of a paragraph": ("text", "Alpha is small. Cables always win. It sits on a desk.", "Cables always win!", "user"),
+    "bold, a link, capitals and an accent": ("text", "Sorting **CAF\u00c9 beans** by [weight](https://x.example/a) is the whole point.", "sorting cafe beans by weight is the whole point", "user"),
+    "a line broken in two": ("text", "It must never\nrun without somebody in the room.", "it must never run without\nsomebody in the room", "user"),
+    "what the app answered": ("text", "Harmonic drives give you near zero backlash at a price.", "Harmonic drives give you near zero backlash at a price.", "assistant"),
+    "no spaces between words": ("text", "\u673a\u68b0\u81c2\u73b0\u5728\u6709\u516d\u4e2a\u5173\u8282\u4e86\u3002", "\u6211\u89c9\u5f97\u673a\u68b0\u81c2\u73b0\u5728\u6709\u516d\u4e2a\u5173\u8282\u4e86", "user"),
+}
+
+
+def _said(bank: Path, n: int, body: str, **fm) -> str:
+    eid = f"ep_2026-06-{n:02d}_001"
+    markdown_parser.write(bank / "episodes" / f"{eid}.md", {
+        "id": eid, "timestamp": f"{eid[3:13]}T10:00:00+00:00", "source": "claude-code", "processed": True, **fm}, body + "\n")
+    return eid
+
+
+def _words(text: str) -> list[str]:
+    """The test's own way to read words, so the file is not checked by what made it."""
+    import unicodedata
+    flat = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c)).lower()
+    return "".join(c if c.isalnum() else " " for c in flat).split()
+
+
+def _repeats(raw: bytes, bank: Path, password: str | None = None) -> set[str]:
+    """Every run of six words of the bytes of the file, all of it, that some conversation has."""
+    contents, inside = _inside(raw, password)
+    runs = lambda ws: {" ".join(ws[i:i + 6]) for i in range(len(ws) - 5)}      # noqa: E731
+    given = set().union(*(runs(_words(v)) for v in _strings([contents, inside])))
+    return given & set().union(*(runs(_words(p.read_text().split("\n---\n", 1)[1])) for p in (bank / "episodes").glob("*.md")))
+
+
+def _strings(value) -> list[str]:
+    if isinstance(value, dict):
+        return [s for v in value.values() for s in _strings(v)]
+    return [s for v in value for s in _strings(v)] if isinstance(value, list) else [str(value)]
+
+
+@pytest.mark.parametrize("cited", [True, False])
+@pytest.mark.parametrize("password", [None, PASSWORD])
+def test_no_line_of_the_file_repeats_a_conversation_by_any_road(mac, password, cited):
+    """On the bytes of the file, with every line ticked that can be. ``cited``: the page says which conversation it comes
+    from, or doesn't: a line is compared with all of them."""
+    bank, http = mac
+    texts, rows, claims = ["Alpha sorts parts for the lab."], {}, []
+    for n, (kind, line, said, who) in enumerate(ROADS.values(), 1):
+        eid = _said(bank, n, f"{who}: {said}")
+        body = markdown_parser.parse(bank / "episodes" / f"{eid}.md").body
+        at = body.index(said)
+        ev = [Evidence(episode=eid, start=at, end=at + len(said), kind=who, hash=evidence.body_hash(body))] if cited else []
+        if kind == "fact":
+            claims.append(_claim(f"r{n}", line, ev))
+        else:
+            texts.append(line)
+            rows[line] = ev
+    claims.append(_claim("ok", "Alpha is on its second motor", []))
+    _page(bank, PROJECT, "Alpha Project", "project", "\n\n".join(texts), rows, claims)
+    bank_index.invalidate()
+    looked = _look(http, pages=[PROJECT])
+    page = looked["pages"][0]
+    shown = " ".join(_words(json.dumps(looked, ensure_ascii=False)))
+    for road, (_kind, _line, said, _who) in ROADS.items():
+        assert " ".join(_words(said)) not in shown, road
+    assert [ln["why"] for ln in page["lines"] if ln["state"] == "never"] == ["said"] * len(ROADS)
+    assert not page["nameStays"]
+    got = _export(http, looked, picks=_picks(looked, ("go", "others", "unsourced")), password=password)
+    assert got.status_code == 200
+    assert not _repeats(got.content, bank, password)
+    inside = _inside(got.content, password)[1]
+    assert {ln["text"] for ln in inside["pages"][0]["lines"]} == {texts[0], "Alpha is on its second motor"}
+    # Asked for by its id all the same, one of them stops the file.
+    line = for_someone.Line(PROJECT, for_someone.FACT, "It has six joints now", for_someone.GO)
+    assert _export(http, looked, picks={PROJECT: [line.id]}).json()["code"] == "changed"
+
+
+def test_what_the_person_typed_on_the_page_still_goes_and_a_conversation_about_it_later_stops_it(mac):
+    bank, http = mac
+    looked = _look(http, pages=[PROJECT])
+    assert "go" in {ln["state"] for ln in looked["pages"][0]["lines"] if ln["text"] == MINE}
+    _said(bank, 1, f"user: {MINE}")
+    bank_index.invalidate()
+    assert _export(http, looked).json()["code"] == "changed"
+    assert MINE not in _states(_look(http, pages=[PROJECT])["pages"][0])
+
+
+def test_a_line_that_rests_on_a_conversation_that_is_gone_stays(mac):
+    bank, http = mac
+    private_store.path(bank, "ep_2026-05-01_001").unlink()
+    bank_index.invalidate()
+    page = _look(http, pages=[PROJECT])["pages"][0]
+    assert MINE not in _states(page) and "gone" in {ln["why"] for ln in page["lines"]}
+
+
+def test_a_page_named_in_a_conversations_words_gives_nothing_and_says_so(mac):
+    bank, http = mac
+    name = "The day Bob finally gave up on the motor"
+    _said(bank, 1, f"user: {name.lower()} was a sad one")
+    _page(bank, LOOSE, name, "concept", "A lamp only the owner knows.", {}, [])
+    bank_index.invalidate()
+    page_redirects.invalidate()
+    page = _look(http, pages=[LOOSE])["pages"][0]
+    assert page["nameStays"] and {ln["state"] for ln in page["lines"]} == {"never"}
+
+
+def test_ordinary_words_in_common_are_not_a_quote():
+    from api.services.said_words import Repeats
+
+    lines = ["Alpha Project uses the gripper from the lab", "It weighs 5:10 on 2026-05-02.", "Bob's arm"]
+    asked = Repeats(lines, ["Alpha Project"])
+    asked.read("user: the gripper from the lab broke, so alpha project uses tape. Bobs arms. On 2026-05-02 at 5:10 it fell")
+    assert not any(asked.line(line) for line in lines) and not asked.name("Alpha Project")

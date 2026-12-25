@@ -318,9 +318,8 @@ struct MemoryFileSheet: View {
                     case .line(let row):
                         VStack(alignment: .leading, spacing: CicadaTheme.scaled(2)) {
                             Text(verbatim: row.text).font(CicadaTheme.bodyFont).foregroundStyle(CicadaTheme.textPrimary)
-                            let under = [DayWords.day(iso: row.date, .long), row.quote.map { "\u{201C}\($0)\u{201D}" }].compactMap { $0 }
-                            if !under.isEmpty {
-                                Text(verbatim: under.joined(separator: " · ")).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
+                            if let day = DayWords.day(iso: row.date, .long) {
+                                Text(verbatim: day).font(CicadaTheme.metaFont).foregroundStyle(CicadaTheme.textSecondary)
                             }
                         }
                         .fixedSize(horizontal: false, vertical: true)

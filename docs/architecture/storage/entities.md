@@ -74,13 +74,19 @@ pages (people, saves and proposed pages unticked): the paragraphs, the key facts
 and a state. `go`: the person's own to give, meaning a fact they said or wrote, or a line whose every conversation is
 between them and their AI apps. `others`: somebody else said or wrote it (a message, a meeting, an invite, a saved page,
 a paste). `unsourced`: no conversation is on record. `never`: a password, card, ID, phone number or a locked note's
-words; only its kind is answered, never the words, and no request moves it. `POST …/export/for-someone {to, lines,
+words, a line that repeats a conversation (`said`), one somebody sent (`received`), or one that rests on a conversation
+that is gone (`gone`: it can't be compared); only its kind is answered, never the words, and no request moves it. A page
+whose own name is one of these gives nothing (`nameStays`). `POST …/export/for-someone {to, lines,
 password, of}` takes the ids of the lines the person left ticked, works them out again from the memory and refuses all of it
 (409 `changed`) when one is no longer there, so what was read is what goes. `of` is what the look was
 asked about: it names the file, and every later file of the same pages carries the same `share`. The file is a `.cicada` for `someone`:
 `pages.json` and `contents.json`, sealed like the one above, or as `memory.zip` when `password` is null. Never a
-conversation or its id, an earlier version, or a page nobody picked beyond its name. A fact carries the person's quote
-when it is their own and short, and a tie to another page of the same file. `$CICADA_HOME/given/<memory id>.json`
+conversation or its id, an earlier version, or a page nobody picked beyond its name; pages go by their place in the file,
+not their id, which may be an older name. A line is its words, its day and, for a fact, a tie to another page of the same
+file, named by a canonical predicate. **Never the words a fact rests on, nor a line that repeats any conversation**
+(`said_words.py`): six words in a row, a whole sentence however short, or what the line puts in quotation marks, compared as
+words against every conversation in the memory, whoever spoke, whether or not the line cites it. Such a line stays whole;
+nothing is reworded, and a fact that is the person's own sentence is one of them. `$CICADA_HOME/given/<memory id>.json`
 (`given_away.py`) keeps to whom, when and which page and conversation ids, no words, so a later Delete can say whose copy
 stays; it goes with its memory.
 

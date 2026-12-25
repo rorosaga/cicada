@@ -668,7 +668,7 @@ def _received(file_id: str, opened: dict, active: Path) -> dict:
             "unknown": opened["unknown"], "why": None, "pages": len(opened["pages"]), "conversations": 0, "numbers": 0,
             "recentlyDeleted": 0,
             "sent": [{"name": p["name"], "type": p["type"], "lines": [
-                {k: line[k] for k in ("kind", "text", "date", "quote")} for line in p["lines"]]} for p in opened["pages"]]}
+                {k: line[k] for k in ("kind", "text", "date")} for line in p["lines"]]} for p in opened["pages"]]}
 
 
 def sender(active: Path, raw) -> dict:

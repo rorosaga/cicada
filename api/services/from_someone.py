@@ -24,7 +24,6 @@ import re
 import unicodedata
 import zipfile
 from datetime import date
-from functools import lru_cache
 from pathlib import Path
 
 from api.services import private_store
@@ -129,12 +128,11 @@ def read(inner: Path, *, today: date | None = None) -> dict:
             text = plain(line["text"])
             if not text:
                 continue
-            quote = plain(line["quote"]) if line.get("quote") else None
-            total, count = total + len(text) + len(quote or ""), count + 1
+            total, count = total + len(text), count + 1
             if line.get("kind") not in _KINDS or total > MOST_TOTAL or count > MOST_LINES:
                 raise NotReadable("lines")
             link = line.get("link") if isinstance(line.get("link"), dict) else {}
-            lines.append({"kind": line["kind"], "text": text, "quote": quote, "date": _day(line.get("date"), today),
+            lines.append({"kind": line["kind"], "text": text, "date": _day(line.get("date"), today),
                           "link": {"predicate": str(link.get("predicate"))[:60], "page": str(link.get("page"))}
                           if link else None})
         pages.append({"id": ids[row["id"]], "name": name, "lines": lines,
@@ -155,23 +153,11 @@ def read(inner: Path, *, today: date | None = None) -> dict:
             "pages": pages, "unknown": unknown[:20]}
 
 
-@lru_cache(maxsize=1)
-def _ties() -> frozenset[str]:
-    from api.services import predicates
-
-    return frozenset(str(p) for p in predicates._load_seed_map().get("canonical") or [])   # noqa: SLF001
-
-
-def _tie(raw: str) -> str:
-    slug = re.sub(r"[\s_]+", "-", raw.strip().casefold())
-    return slug if slug in _ties() else "relates-to"
-
-
 @private_store.raw("writes somebody's file as a small memory of its own, for the bring-in to carry")
 def as_memory(got: dict, target: Path, *, name: str, page: str | None = None, today: date | None = None) -> str:
     """``got`` (:func:`read`) as a memory at ``target``, all of it said by ``name`` (``page``: their page here, when
     the person picked one). Returns the id its bring-in goes by."""
-    from api.services import evidence, markdown_parser, memory_file, section_provenance
+    from api.services import evidence, for_someone, markdown_parser, memory_file, section_provenance
     from api.services.claims import Claim, Evidence, write_claims
     from api.services.id_utils import sanitize_id
 
@@ -191,12 +177,9 @@ def as_memory(got: dict, target: Path, *, name: str, page: str | None = None, to
     at, places = 0, {}
     for p in got["pages"]:
         for i, line in enumerate(p["lines"]):
-            rows = []
-            for words in filter(None, (line["text"], line["quote"])):
-                turns.append(f"{marker}{words}")
-                rows.append((at + len(marker), at + len(marker) + len(words)))
-                at += len(turns[-1]) + 1
-            places[(p["id"], i)] = rows
+            turns.append(f"{marker}{line['text']}")
+            places[(p["id"], i)] = (at + len(marker), at + len(turns[-1]))
+            at += len(turns[-1]) + 1
     source = private_store.path(target, eid)
     received = {"from": name, "page": page, "share": got["share"], "made": got["made"]}
     markdown_parser.write(source, {
@@ -216,8 +199,9 @@ def as_memory(got: dict, target: Path, *, name: str, page: str | None = None, to
     for p in got["pages"]:
         pid, claims, paragraphs, days = ids[p["id"]], [], [], []
         for i, line in enumerate(p["lines"]):
-            rows = [Evidence(episode=eid, start=s, end=e, kind="speaker", hash=code) for s, e in places[(p["id"], i)]]
-            if any(text[r.start:r.end] not in (line["text"], line["quote"]) for r in rows):
+            start, end = places[(p["id"], i)]
+            rows = [Evidence(episode=eid, start=start, end=end, kind="speaker", hash=code)]
+            if text[start:end] != line["text"]:
                 raise NotReadable("places")
             days.append(line["date"] or got["made"])
             if line["kind"] == "text":
@@ -227,7 +211,7 @@ def as_memory(got: dict, target: Path, *, name: str, page: str | None = None, to
             key = hashlib.blake2b(f"{got['share']}/{pid}/{i}/{line['text']}".encode(), digest_size=5).hexdigest()
             claims.append(Claim(
                 id=f"clm_{today.isoformat()}_{key}", text=line["text"], subject=pid,
-                predicate=_tie(link["predicate"]) if link else PREDICATE, object=ids[link["page"]] if link else line["text"],
+                predicate=for_someone.tie(link["predicate"]) if link else PREDICATE, object=ids[link["page"]] if link else line["text"],
                 object_kind="node" if link else "literal", observer=observer, source_trust="external", origin=SOURCE,
                 valid_from=line["date"] or got["made"], recorded_at=today.isoformat(), source_episodes=[eid],
                 evidence=rows))

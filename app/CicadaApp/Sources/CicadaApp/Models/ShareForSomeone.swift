@@ -13,10 +13,8 @@ struct ShareLook: Decodable, Equatable {
         var text: String
         var date: String?
         var state: State
-        /// For `never`: `password`, `card`, `number`, `locked`…
+        /// For `never`: `said` (it repeats a conversation), `received`, `gone`, `password`, `card`, `number`, `locked`…
         var why: String?
-        /// The person's own words behind a fact, when they go with it.
-        var quote: String?
     }
 
     struct Page: Decodable, Equatable, Identifiable {
@@ -24,6 +22,8 @@ struct ShareLook: Decodable, Equatable {
         var name: String
         var type: String
         var ticked: Bool
+        /// The page's name can't go, so nothing on it does.
+        var nameStays: Bool?
         /// Lines past what anyone could read through: they stay.
         var more: Int
         var lines: [Line]
