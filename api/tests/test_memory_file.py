@@ -41,8 +41,9 @@ def _everything(path: Path) -> bytes:
 
 
 def _tree(folder: Path) -> dict[str, bytes]:
+    """Every file but the indexes, which are made again: Windows lets nobody read one while it is open."""
     return {p.relative_to(folder).as_posix(): p.read_bytes() for p in sorted(folder.rglob("*"))
-            if p.is_file() and ".git/" not in p.relative_to(folder).as_posix()}
+            if p.is_file() and ".git/" not in p.relative_to(folder).as_posix() and ".db" not in p.name}
 
 
 class Macs:

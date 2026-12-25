@@ -385,6 +385,11 @@ def set_apart(memory_path: Path, stem: str) -> str:
     return kept_path(memory_path, stem).relative_to(memory_path).as_posix()
 
 
+def was_locked(memory_path: Path, stem: str) -> bool:
+    """Whether an episode is a note since locked, with its earlier text kept apart. The answer only: nothing is read."""
+    return kept_path(memory_path, stem).is_file()
+
+
 def kept_copy(memory_path: Path, stem: str) -> Path | None:
     """An episode's kept file, if it has one. `sensitive_flags` alone asks, for the person's own review and Remove, which
     find a value in it with no model; no engine or agent door reads it. The test beside `kept_path` holds that."""

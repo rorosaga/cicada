@@ -104,7 +104,7 @@ class _Sources:
 
         if not evidence.is_episode_id(eid):
             return _Episode()
-        if private_store.exists(self.bank / notes_sync.set_apart(self.bank, eid)):
+        if notes_sync.was_locked(self.bank, eid):
             return _Episode(locked=True)
         held = bank_index.file(self.bank, "episodes", f"{eid}.md")
         body = held.body() if held is not None else None

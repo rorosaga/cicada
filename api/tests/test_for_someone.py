@@ -169,7 +169,7 @@ def test_a_project_ticks_its_pages_and_never_a_person(mac):
 @pytest.mark.parametrize("password", [None, PASSWORD])
 def test_the_file_holds_the_lines_that_were_read_and_nothing_else(mac, password):
     bank, http = mac
-    before = {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and p.suffix != ".db"}
+    before = {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and ".db" not in p.name}
     looked = _look(http, pages=[PROJECT])
     got = _export(http, looked, password=password)
     assert got.status_code == 200 and ".cicada" in got.headers["content-disposition"]
@@ -184,7 +184,7 @@ def test_the_file_holds_the_lines_that_were_read_and_nothing_else(mac, password)
     links = {p["id"]: [ln["link"] for ln in p["lines"] if "link" in ln] for p in inside["pages"]}
     assert links == {PROJECT: [{"predicate": "uses", "page": PART}], PART: [{"predicate": "part of", "page": PROJECT}]}
     assert set().union(*(ln.keys() for p in inside["pages"] for ln in p["lines"])) <= {"kind", "text", "date", "quote", "link"}
-    assert before == {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and p.suffix != ".db"}
+    assert before == {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and ".db" not in p.name}
     assert not list((Path(config.get_settings().memory_root).parent / "home" / "exports").glob("*.cicada"))
 
 
