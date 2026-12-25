@@ -237,6 +237,9 @@ def test_a_newer_file_takes_the_place_of_the_earlier_one(mac):
     assert _apply(http, review, replace=first["mergeId"])["state"] != "failed"
     said = {c.text for p in _arrived(bank)[0] for c in page_claims(p)}
     assert said == {"The arm ships on Tuesday"}
+    stranger = _planned(http, _file(newer), {"name": "Bea Example"})          # the same mark, from somebody else
+    assert stranger["received"]["earlier"] is None
+    assert _apply(http, stranger, replace=review["mergeId"])["state"] == "failed"
     other = _planned(http, _file(newer, share="b" * 32))
     assert other["received"]["earlier"] is None
     assert _apply(http, other, replace=review["mergeId"])["state"] == "failed"      # another set of pages replaces nothing
@@ -310,6 +313,37 @@ def test_a_file_made_to_do_harm_is_only_ever_words(mac):
     http.post(f"/sync/bring-in/{review['mergeId']}/undo")
     assert _job(http)["state"] != "failed"
     assert _tree(bank) == before
+
+
+def _nest(a: str, b: str, times: int) -> str:
+    text = a + b
+    for _ in range(times):
+        text = a + text + b
+    return text
+
+
+def test_one_thing_hidden_inside_another_does_not_get_through():
+    """Cleaning a line once can put together what it was meant to take out."""
+    for a, b, bad in (("[", "](x)", "]("), ("java", "script:", "javascript:"), ("htt", "p://", "://"), ("[num", "ber:a]", "[number")):
+        for times in range(1, 12):
+            try:
+                assert bad not in from_someone.plain(_nest(a, b, times))
+            except from_someone.NotReadable:
+                pass
+    for honest in ("The data: 5 of 7, see file: b", "It is [sic] (so far) a < b", "At 10:30, 3:1", "profile:x"):
+        assert from_someone.plain(honest) == honest
+    assert from_someone.plain('<img src="//evil.example/p.png"> a < b, <3') == '< img src="//evil.example/p.png"> a < b, <3'
+
+
+@pytest.mark.parametrize("text", ["[" * 20_000, "[[a" * 6_600, "[](" * 6_600, "[number:" * 2_500, "[" + " " * 19_000, "a" * 20_000])
+def test_a_line_of_nothing_but_brackets_costs_no_more_than_any_other(text):
+    """It took 13 seconds for one line, so over an hour for a file. The limit is far above what it takes now."""
+    began = time.process_time()
+    try:
+        from_someone.plain(text)
+    except from_someone.NotReadable:
+        pass
+    assert time.process_time() - began < 2
 
 
 @pytest.mark.parametrize("raw", [

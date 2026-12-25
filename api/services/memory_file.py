@@ -771,7 +771,7 @@ def to_bring_in(file_id: str, folder: Path, sender: dict | None = None) -> dict:
         if sender is not None:
             bank_id = from_someone.as_memory(opened, folder / _MEMORY, name=sender["name"], page=sender.get("page"))
             drop(file_id)
-            who = {"from": sender["name"], "title": opened["title"], "made": opened["made"], "share": opened["share"]}
+            who = {"from": sender["name"], "page": sender.get("page"), "title": opened["title"], "made": opened["made"], "share": opened["share"]}
             return {"name": f"{opened['title']}, from {sender['name']}", "bankId": bank_id, "received": who,
                     "stores": {"tombstones": None, "vault": {}, "recentlyDeleted": []}}
         shutil.move(str(source / _MEMORY), str(folder / _MEMORY))

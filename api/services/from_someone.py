@@ -41,10 +41,15 @@ _KINDS = ("text", "fact")
 #: The page types a page can come as; any other is a concept. A saved link or a deadline is made only by its own writer.
 _TYPES = ("person", "project", "company", "concept", "tool", "skill", "location")
 _SHARE = re.compile(r"[0-9a-f]{32}")
-_WIKILINK = re.compile(r"\[\[([^\]|]*)(?:\|([^\]]*))?\]\]")
-_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
-_SCHEME = re.compile(r"(?i)\b[a-z][a-z0-9+.-]{1,20}://|\b(?:javascript|data|mailto|tel|file):")
-_TOKEN = re.compile(r"(?i)\[\s*number\s*:[^\]]*\]?")
+# Each looks only so far and never past another bracket: a line of nothing but brackets must cost no more than any other.
+_WIKILINK = re.compile(r"\[\[([^\[\]|]{0,500})(?:\|([^\[\]]{0,500}))?\]\]")
+_LINK = re.compile(r"!?\[([^\[\]]{0,2000})\]\([^()]{0,2000}\)")
+_TAG = re.compile(r"<(?=[A-Za-z/!?])")
+_SCHEME = re.compile(r"(?i)[a-z][a-z0-9+.-]{0,20}://|javascript:|\b(?:data|mailto|tel|file):(?=\S)|://")
+_TOKEN = re.compile(r"(?i)\[ ?number ?:[^\[\]]{0,200}\]?")
+#: How many times a line is cleaned before it is taken for one made to hide something: one inside another, each round
+#: takes the innermost.
+_ROUNDS = 8
 
 
 class NotReadable(ValueError):
@@ -59,13 +64,18 @@ def plain(raw, most: int = MOST_TEXT) -> str:
     # Control, format and unassigned characters: line breaks of every kind, and what turns text around on screen.
     text = "".join(c if unicodedata.category(c)[0] != "C" and unicodedata.category(c) not in ("Zl", "Zp") else " "
                    for c in text)
-    for _ in range(3):                                    # one inside another
+    text = " ".join(text.split())
+    for _ in range(_ROUNDS):
+        was = text
         text = _TOKEN.sub("a number", text)
         text = _WIKILINK.sub(lambda m: m.group(2) or m.group(1), text)
-        text = _LINK.sub(r"\1", text)
+        text = _LINK.sub(r"\1", text).replace("](", "] (")          # what is left of a link that isn't a plain one
         text = _SCHEME.sub("", text)
         text = text.replace("<!--", " ").replace("-->", " ").replace("```", "'").replace("~~~", "-")
-    return " ".join(text.replace("[[", "(").replace("]]", ")").split())
+        text = " ".join(_TAG.sub("< ", text.replace("[[", "(").replace("]]", ")")).split())
+        if text == was:
+            return text
+    raise NotReadable("text")
 
 
 def _name(raw) -> str:

@@ -277,8 +277,8 @@ def _received(a: Path, b: Path, merge_id: str, src: dict, pairs: list[dict]) -> 
         return None
     for p in pairs:
         p["aSays"], p["bSays"] = _says(a, p["a"]), _says(b, p["b"])
-    earlier = next((row for row in history_rows(1000) if row["state"] == "done" and row["share"] == r["share"]
-                    and row["mergeId"] != merge_id and (row["undoUntil"] or 0) > time.time()), None)
+    earlier = next((row for row in history_rows(1000) if row["state"] == "done" and row["mergeId"] != merge_id
+                    and _same_pages(r, (_source(row["mergeId"]) or {}).get("received")) and (row["undoUntil"] or 0) > time.time()), None)
     return {"from": r["from"], "title": r["title"], "made": r["made"],
             "earlier": {"mergeId": earlier["mergeId"], "at": earlier["at"]} if earlier else None}
 
@@ -353,10 +353,19 @@ def apply_remote(a: Path, merge_id: str, ticks: dict[str, str | None] | None = N
     return {"state": j.get("state"), "followed": followed}
 
 
+def _same_pages(r: dict, was: dict | None) -> bool:
+    """The same pages from the same person. The file's own word for "the same pages" is not enough: a stranger's file can
+    copy it, and would then offer to take out what somebody else sent."""
+    def who(x: dict) -> tuple:
+        return x.get("share"), x.get("page") or x.get("from")
+
+    return bool(was and r.get("share")) and who(r) == who(was)
+
+
 def _replaces(merge_id: str, src: dict, earlier: str) -> None:
     """A newer file takes the place only of an earlier one of the same pages."""
     r, was = src.get("received") or {}, (_source(earlier) or {}).get("received") or {}
-    if earlier == merge_id or not r.get("share") or r.get("share") != was.get("share"):
+    if earlier == merge_id or not _same_pages(r, was):
         raise RemoteRefused("not_the_same", "That isn't an earlier copy of these pages.")
 
 
@@ -527,7 +536,6 @@ def history_rows(limit: int = 20) -> list[dict]:
         rows.append({"mergeId": f.name, "name": j.get("name") or "the other computer", "state": j["state"],
                      "at": j.get("finishedAt"), "undoUntil": view.get("undoUntil") if j["state"] == "done" else None,
                      "sourceRestored": j.get("sourceRestored"), "file": bool((_source(f.name) or {}).get("file")),
-                     "share": ((_source(f.name) or {}).get("received") or {}).get("share"),
                      "received": bool((_source(f.name) or {}).get("received"))})
     rows.sort(key=lambda x: x.get("at") or 0, reverse=True)
     return rows[:limit]
