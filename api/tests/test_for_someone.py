@@ -181,10 +181,9 @@ def test_the_file_holds_the_lines_that_were_read_and_nothing_else(mac, password)
     for word in (SECRET, THEIRS, "555", "only the owner knows", "works in the lab", "Noted.", "ep_2026", LOOSE, PERSON):
         assert word not in whole, word
     assert "It uses Attic Lamp and the gripper." in whole        # a page that isn't given is a name
-    uses = next(ln for p in inside["pages"] for ln in p["lines"] if ln.get("fact", {}).get("predicate") == "uses")
-    assert uses["fact"] == {"predicate": "uses", "object": "Gripper", "page": PART}
-    part = next(p for p in inside["pages"] if p["id"] == PART)
-    assert not any("fact" in ln for ln in part["lines"])         # its value isn't in the words that were read
+    links = {p["id"]: [ln["link"] for ln in p["lines"] if "link" in ln] for p in inside["pages"]}
+    assert links == {PROJECT: [{"predicate": "uses", "page": PART}], PART: [{"predicate": "part of", "page": PROJECT}]}
+    assert set().union(*(ln.keys() for p in inside["pages"] for ln in p["lines"])) <= {"kind", "text", "date", "quote", "link"}
     assert before == {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and p.suffix != ".db"}
     assert not list((Path(config.get_settings().memory_root).parent / "home" / "exports").glob("*.cicada"))
 

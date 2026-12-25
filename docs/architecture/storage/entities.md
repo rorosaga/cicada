@@ -79,7 +79,7 @@ password}` takes the ids of the lines the person left ticked, works them out aga
 (409 `changed`) when one is no longer there, so what was read is what goes. The file is a `.cicada` for `someone`:
 `pages.json` and `contents.json`, sealed like the one above, or as `memory.zip` when `password` is null. Never a
 conversation or its id, an earlier version, or a page nobody picked beyond its name. A fact carries the person's quote
-when it is their own and short, and its value only when the line says it. `$CICADA_HOME/given/<memory id>.json`
+when it is their own and short, and a tie to another page of the same file. `$CICADA_HOME/given/<memory id>.json`
 (`given_away.py`) keeps to whom, when and which page and conversation ids, no words, so a later Delete can say whose copy
 stays; it goes with its memory. Until receiving is built, opening one answers that a newer Cicada is needed.
 

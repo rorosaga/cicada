@@ -373,15 +373,12 @@ def password() -> str:
 
 
 def _given(line: Line, picked: dict[str, str], names: dict[str, str]) -> dict:
-    """One line as the file says it. A page that isn't given is only a name."""
+    """One line as the file says it: what was read, and the page of this file it ties to. Never another value."""
     out = {"kind": line.kind, "text": line.text, "date": line.date, "quote": line.quote}
     claim = line.claim
     if claim is not None and claim.predicate:
-        node = claim.object_kind == "node"
-        value = str(names.get(claim.object, claim.object) if node else claim.object)
-        if value.casefold() in line.text.casefold():      # only what the person read: never a value the words leave out
-            out["fact"] = {"predicate": claim.predicate, "object": value,
-                           "page": claim.object if node and claim.object in picked else None}
+        if claim.object_kind == "node" and claim.object in picked and claim.object != line.page:
+            out["link"] = {"predicate": claim.predicate, "page": claim.object}      # two pages of the file, tied
     return {k: v for k, v in out.items() if v is not None}
 
 
@@ -416,6 +413,8 @@ def make(root: Path, name: str, to: str, picks: dict[str, list[str]], secret: st
     body = json.dumps({"pages": pages}, ensure_ascii=False).encode("utf-8")
     contents = {"format": sealed_memory.FORMAT, "for": FOR_SOMEONE, "cicada": __version__,
                 "made": now.isoformat(timespec="seconds"), "title": pages[0]["name"],
+                # The same for every file of these pages, so a newer one can be told from another; it says nothing else.
+                "share": hashlib.sha256(f"{bank_registry.bank_id(root, name)}/{pages[0]['id']}".encode()).hexdigest()[:32],
                 "from": {"name": owner_identity.owner_name(bank) or ""},
                 "pages": len(pages), "lines": sum(len(p["lines"]) for p in pages),
                 "parts": {PAGES: {"size": len(body), "sha256": hashlib.sha256(body).hexdigest()}}}
