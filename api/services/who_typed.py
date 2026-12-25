@@ -334,7 +334,7 @@ def find(memory_path: Path, *, skip: frozenset[str] = frozenset(), already_read:
     """``(file, bank path, {offset: rule})`` of every captured session whose stored marks are missing a turn: the turns
     already stored (``stored``), one another session had sent (``sent``), one that introduces an agent (``introduced``),
     or one a script typed (:func:`_typed_by_scripts`). Reads only. ``already_read``: what a repair would mark, in the
-    sessions Sleep read too; Sleep itself never asks for that."""
+    sessions Sleep read too (`scripts/agent_typed_repair.py`); Sleep itself never asks for that."""
     from api.services import bank_index, chat_marks, chat_shelf, owner_identity
 
     memory_path = Path(memory_path)
@@ -418,16 +418,15 @@ def sent_from(memory_path: Path, episode: str) -> dict[int, str]:
     return out
 
 
-def mark(memory_path: Path, *, skip: frozenset[str] = frozenset(), already_read: bool = False) -> list[str]:
+def mark(memory_path: Path, *, skip: frozenset[str] = frozenset()) -> list[str]:
     """Write :func:`find`'s answer into each episode's metadata; the bank paths changed, for the caller to commit.
-    ``skip``: paths dirty in git before this ran (an uncommitted capture keeps its own author). ``already_read``: a repair
-    the person asked for, never Sleep (:func:`find`). Each file is re-read under
+    ``skip``: paths dirty in git before this ran (an uncommitted capture keeps its own author). Each file is re-read under
     the episode lock, and one whose body moved since is left for the next run."""
     from api.services import episode_ids, markdown_parser, transcript_capture
 
     changed: list[str] = []
     folder = private_store.folder(Path(memory_path))
-    for path, rel, offsets in find(memory_path, skip=skip, already_read=already_read):
+    for path, rel, offsets in find(memory_path, skip=skip):
         with episode_ids.episode_lock(folder):
             try:
                 parsed = markdown_parser.parse(path)

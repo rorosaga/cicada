@@ -42,6 +42,7 @@ PRIVATE: dict[str, str] = {
     "harness_seen": "what Cicada's agent has already asked",
     "reminder-due-said.json": "reminders already said",
     "idempotency": "the first answer to a capture, kept for its resend",
+    "repairs": "the conversations a one-time repair changed, as they were, for 7 days (`scripts/agent_typed_repair.py`)",
     # caches of what was read
     "cache": "page heads read again at start",
     "previews": "link previews: titles, descriptions, pictures",
