@@ -405,6 +405,7 @@ def test_the_recall_process_hands_the_interpreter_over_quickly(tmp_path, monkeyp
     monkeypatch.setattr(hook_server, "create_app", lambda parent: None)
     monkeypatch.setattr(hook_server, "logger", type("L", (), {"remove": staticmethod(lambda: None),
                                                               "add": staticmethod(lambda *a, **k: None)}))
+    monkeypatch.setattr(hook_server, "every_thread_for_the_person", lambda: None)   # never in the suite's process
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: seen.append(sys.getswitchinterval()))
     try:
         assert hook_server.main(["--uds", str(tmp_path / "s.sock")]) == 0

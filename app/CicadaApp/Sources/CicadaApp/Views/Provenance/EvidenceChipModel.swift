@@ -71,6 +71,16 @@ struct EvidenceChipModel: Hashable, Identifiable {
     }
 
     let source: Source
+    /// A found mention has no span to carry its day: the claim's `episodeDays`.
+    var mentionDay: String? = nil
+
+    /// The day the words were said, when the server sent it.
+    var day: String? {
+        switch source {
+        case let .stored(ev): ev.day
+        case .mention: mentionDay
+        }
+    }
 
     var id: String {
         switch source {
@@ -131,7 +141,8 @@ struct EvidenceChipModel: Hashable, Identifiable {
     /// for a legacy claim with none, one derived chip per `ep_*` episode it
     /// lists, capped (§4.2). Before this, only the first episode showed, as an
     /// inert monospaced id (`EpisodePill`, A9).
-    static func chips(evidence: [Evidence], sourceEpisodes: [String], subjectId: String) -> [EvidenceChipModel] {
+    static func chips(evidence: [Evidence], sourceEpisodes: [String], subjectId: String,
+                      days: [String: String] = [:]) -> [EvidenceChipModel] {
         if !evidence.isEmpty {
             var seen = Set<String>()
             return evidence.compactMap { ev in
@@ -144,7 +155,7 @@ struct EvidenceChipModel: Hashable, Identifiable {
         return sourceEpisodes
             .filter { $0.hasPrefix("ep_") && seen.insert($0).inserted }
             .prefix(legacyCap)
-            .map { EvidenceChipModel(source: .mention(episode: $0, subjectId: subjectId)) }
+            .map { EvidenceChipModel(source: .mention(episode: $0, subjectId: subjectId), mentionDay: days[$0]) }
     }
 }
 
@@ -199,7 +210,7 @@ enum EvidenceLabel {
                          locale: Locale = .autoupdatingCurrent,
                          timeZone: TimeZone = .autoupdatingCurrent) -> String {
         let label = said ?? Self.label(chip, meta: meta)
-        guard let day = ReaderTime.day(timestamp: meta?.day, episode: chip.episode, locale: locale,
+        guard let day = ReaderTime.day(timestamp: chip.day ?? meta?.day, episode: chip.episode, locale: locale,
                                        timeZone: timeZone) else { return label }
         return "\(label) · \(day)"
     }
@@ -210,7 +221,7 @@ enum EvidenceLabel {
                               locale: Locale = .autoupdatingCurrent,
                               timeZone: TimeZone = .autoupdatingCurrent) -> String {
         var parts = [said ?? label(chip, meta: meta)]
-        if let date = (day ?? meta?.day).flatMap({ ReaderTime.instant($0, timeZone: timeZone) })
+        if let date = (chip.day ?? day ?? meta?.day).flatMap({ ReaderTime.instant($0, timeZone: timeZone) })
             ?? ReaderTime.episodeDate(chip.episode, timeZone: timeZone) {
             parts.append(DayWords.day(date, .long, locale: locale, timeZone: timeZone))
         }

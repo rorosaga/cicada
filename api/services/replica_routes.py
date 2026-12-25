@@ -327,6 +327,8 @@ ROUTES: dict[str, str] = {
     "POST /sleep/parked/retry": FORWARD,
     "POST /sleep/run/end": FORWARD,
     "POST /sleep/trigger": FORWARD,
+    "POST /sleep/update/ask": LOCAL,          # this computer's own updater, about the Sleep this computer runs (none on a copy)
+    "POST /sleep/update/done": LOCAL,
     "PUT /sleep/engine": FORWARD,
     "PUT /sleep/run-options": FORWARD,
     "PUT /sleep/schedule": FORWARD,

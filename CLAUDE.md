@@ -44,7 +44,7 @@ between them is this rule.**
 - Only ticked or followed chats, a project's ticked calendars; an agent's words are never the person's.
 
 ### Sleep
-- Five stages, plus an engine-independent tail on every exit.
+- Five stages; an engine-free tail at run end.
 - Read everything; a plan limit pauses; never a metered key nobody chose.
 - Refuse writes during Sleep only through `write_admission`.
 - Settle on the person's own words or silence (105), undoably.
@@ -104,6 +104,6 @@ between them is this rule.**
 - Search model: only on their click.
 - Weather: its own gate, public only.
 - ToS: 4 s, 512 KB, no cookies, never behind auth; never retry a block.
-- Credentials only in `~/.cicada/secrets.*` or the keychain.
+- Credentials only in `~/.cicada/secrets.*` or the keychain; no site passwords.
 - Headless: home binds 127.0.0.1; never a public port.
 - Video: only a provider's own player.

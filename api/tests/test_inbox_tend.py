@@ -23,6 +23,7 @@ from api.services import (
     inbox_tend,
     markdown_parser,
     predicates,
+    run_finish,
     sleep_cycle,
     web_settle,
 )
@@ -368,6 +369,11 @@ def test_actor_unset_leaves_the_persons_answer_unchanged():
 # --------------------------------------------------------------------------- move 1: answered in conversation
 
 
+#: The second look's replies for a line that does answer: who or what something is, and a picked option or a name.
+IS_IT = {"says": "what_it_is", "same": True, "new": True}
+STATES = {"of": "the subject", "same": True, "states": True}
+
+
 def _fake(reply: dict, calls: list | None = None, model: str = "fake-model"):
     def fn(messages, **_kw):
         if calls is not None:
@@ -400,7 +406,7 @@ def test_the_persons_own_words_answer_a_question(memory):
                   "assistant: Noted.")
     _commit(memory)
     calls: list = []
-    fn = _fake({"answered": True, "option": "a", "quote": "Tool A is an agent harness, not an agent itself"}, calls)
+    fn = _fake({"answered": True, "option": "a", "quote": "Tool A is an agent harness, not an agent itself", **STATES}, calls)
     report = run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=False, llm_fn=fn))
     assert report.settled == 1 and report.read == 1
     assert "Noted." not in calls[0]          # only the person's turns reach the prompt
@@ -448,7 +454,7 @@ def test_a_merge_of_two_people_needs_the_persons_words(memory):
     ep = _episode(memory, "ep_2026-10-02_001", "user: Robert Example is Bob, same guy, we call him Bob Example.")
     _commit(memory)
     assert _decide(memory, "inbox-001") == (None, "person")
-    fn = _fake({"answered": True, "option": "merge", "quote": "Robert Example is Bob, same guy"})
+    fn = _fake({"answered": True, "option": "merge", "quote": "Robert Example is Bob, same guy", **STATES})
     report = run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=True, llm_fn=fn))
     assert report.settled == 1
     assert "Resolved ambiguous mention" in (memory / "entities" / "bob-example.md").read_text()
@@ -662,26 +668,26 @@ def test_the_inbox_routes_list_and_undo_sleeps_settles(memory):
     assert markdown_parser.parse(memory / "entities" / "example-gadget.md").frontmatter["status"] == "decaying"
 
 
-def test_every_batch_tends_and_the_policy_runs_once_per_drain(tmp_path, monkeypatch):
+def test_the_questions_and_the_policy_run_once_per_drain(tmp_path, monkeypatch):
     import drain_harness
 
     drain_harness.install(monkeypatch)
     root = tmp_path / "drain"
     root.mkdir()
     bank = drain_harness.seed_bank(root, drain_harness.episode_ids(5))
-    seen: list[tuple[list[str], bool]] = []
+    seen: list[tuple[list[int], bool]] = []
 
-    async def recorder(memory_path, settings, *, episodes, run_policy, llm_fn=None, engine=None):
-        seen.append(([e["id"] for e in episodes], run_policy))
-        return inbox_tend.Report()
+    async def recorder(memory_path, settings, *, episodes, run_policy, llm_fn=None, engine=None, batches=()):
+        seen.append(([len(ids) for ids in batches], run_policy))
+        return inbox_tend.Report(run_read=True)
 
     monkeypatch.setattr(inbox_tend, "tend", recorder)
     state = sleep_cycle.get_sleep_state()
     state.status, state.drain, state.drain_run, state.cancel_requested = "idle", None, False, False
     run(sleep_cycle.run(drain_harness.settings(bank, sleep_max_episodes_per_cycle=2), "sleep_tend_0",
                         user_triggered=True, drain=True))
-    assert [len(ids) for ids, _ in seen] == [2, 2, 1]          # each batch's own conversations
-    assert [policy for _, policy in seen] == [False, False, True]   # the small stuff once, with decay
+    assert seen == [([2, 2, 1], True)]   # the open questions once, over every batch, and the small stuff with them
+    assert not run_finish.reads(bank, run_finish.QUESTIONS)
     state.status, state.drain, state.drain_run = "idle", None, False
 
 
@@ -693,7 +699,7 @@ def test_a_clarification_answered_in_conversation_is_sleeps_reading_not_the_pers
           title="Who or what is Example Gadget?", source_episode="ep_2026-09-01_001")
     ep = _episode(memory, "ep_2026-10-03_001", "user: Example Gadget is the soldering station on my desk.")
     _commit(memory)
-    fn = _fake({"answered": True, "answer": "a soldering station", "states": True,   # states: the second read
+    fn = _fake({"answered": True, "answer": "a soldering station", **IS_IT,
                 "quote": "Example Gadget is the soldering station on my desk"})
     report = run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=False, llm_fn=fn))
     assert report.settled == 1
@@ -714,7 +720,7 @@ def test_a_question_asked_on_purpose_is_still_settled_by_the_persons_own_words(m
           why_asked="the repair depends on it")
     ep = _episode(memory, "ep_2026-10-03_001", "user: Example Gadget is the soldering station on my desk.")
     _commit(memory)
-    fn = _fake({"answered": True, "answer": "a soldering station", "states": True,   # states: the second read
+    fn = _fake({"answered": True, "answer": "a soldering station", **IS_IT,
                 "quote": "Example Gadget is the soldering station on my desk"})
     report = run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=False, llm_fn=fn))
     assert report.settled == 1
@@ -1166,7 +1172,7 @@ def test_a_clarification_answered_by_an_old_conversation_settles_from_the_whole_
     _episode(memory, "ep_2026-04-02_001", "user: Nothing about it here, only a different topic.")
     _commit(memory)
     calls: list = []
-    fn = _fake({"answered": True, "answer": "a soldering station", "conversation": "C1", "states": True,
+    fn = _fake({"answered": True, "answer": "a soldering station", "conversation": "C1", **IS_IT,
                 "quote": "Example Gadget is the soldering station on my desk"}, calls)
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
     assert out["by_kind"]["clarification"] == {"said_on_record": 1} and out["read"] == 1
@@ -1203,7 +1209,7 @@ def test_an_answer_in_the_persons_language_settles_when_a_second_read_agrees(mem
     _commit(memory)
     seen: list[str] = []
     fn = _judge_fn({"answered": True, "answer": "Mi hermana Lucia Example", "conversation": "C1",
-                    "quote": "Mi hermana Lucia Example se muda a Valencia."}, {"states": True}, before=seen.append)
+                    "quote": "Mi hermana Lucia Example se muda a Valencia."}, IS_IT, before=seen.append)
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
     assert out["by_kind"]["clarification"] == {"said_on_record": 1}
     assert "copied character for character, in the person's own language" in seen[0]
@@ -1217,21 +1223,99 @@ def test_a_line_that_only_names_the_subject_never_settles_who_it_is(memory):
     _episode(memory, "ep_2026-03-02_001", "user: Lucia Example found a flat today and sent me a photo.")
     _commit(memory)
     fn = _judge_fn({"answered": True, "answer": "Lucia Example found a flat today", "conversation": "C1",
-                    "quote": "Lucia Example found a flat today"}, {"states": False})
+                    "quote": "Lucia Example found a flat today"}, {**IS_IT, "says": "what_happened"})
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
     assert out["by_kind"]["clarification"] == {"ask:needs_person+record:answer_not_stated": 1}
     assert (memory / "inbox" / "inbox-001.md").exists()
 
 
-def test_only_a_free_text_answer_is_read_a_second_time(memory):
+@pytest.mark.parametrize("second", [{**IS_IT, "says": "what_happened"}, {**IS_IT, "says": "its_name"}, {**IS_IT, "says": "mention"},
+                                    {**IS_IT, "same": False}, {**IS_IT, "new": False}, {"states": True}, {}])
+def test_who_somebody_is_is_closed_only_by_words_that_say_it_of_them_and_add_to_what_was_held(memory, second):
+    """2026-12-25: "had a call with him, he sent me the exercise" was taken for who somebody is, and "let us call it X" for
+    what X is: a yes to "does the line state the answer?" passed both."""
+    _sister_clarification(memory)
+    _episode(memory, "ep_2026-03-02_001", "user: I had a call with Lucia Example, she sent me the exercise.")
+    _commit(memory)
+    fn = _judge_fn({"answered": True, "answer": "she sent me the exercise", "conversation": "C1",
+                    "quote": "I had a call with Lucia Example, she sent me the exercise"}, second)
+    run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
+    assert (memory / "inbox" / "inbox-001.md").exists()
+
+
+def test_words_that_do_not_say_the_name_never_say_who_it_is(memory):
+    _sister_clarification(memory)
+    _episode(memory, "ep_2026-03-02_001", "user: Lucia Example called. I met my sister later.")
+    _commit(memory)
+    calls: list = []
+    fn = _fake({"answered": True, "answer": "my sister", "conversation": "C1", "quote": "I met my sister later", **IS_IT}, calls)
+    out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
+    assert out["by_kind"]["clarification"] == {"ask:needs_person+record:subject_not_named": 1} and len(calls) == 1
+
+
+def test_both_reads_are_told_what_was_held_when_it_was_asked_not_what_the_page_says_now(memory):
+    """The run that hears the answer writes it on the page before it reads the question: held against that page, the line
+    that answers would add nothing."""
+    _sister_clarification(memory)
+    item = memory / "inbox" / "inbox-001.md"
+    markdown_parser.write(item, markdown_parser.parse(item).frontmatter, "A person who looked for a flat.")
+    _entity(memory, "lucia-example", type="person", name="Lucia Example", status="active",
+            source_episodes=["ep_2026-09-01_001"], body="## Summary\nLucia Example is the owner's sister.\n")
+    _episode(memory, "ep_2026-03-02_001", "user: Lucia Example is my sister.")
+    _commit(memory)
+    seen: list[str] = []
+    fn = _judge_fn({"answered": True, "answer": "my sister", "conversation": "C1", "quote": "Lucia Example is my sister"},
+                   IS_IT, before=seen.append)
+    out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
+    assert out["by_kind"]["clarification"] == {"said_on_record": 1}
+    assert len(seen) == 2 and all("already holds about it: A person who looked for a flat." in p for p in seen)
+    assert not any("the owner's sister" in p for p in seen)
+
+
+@pytest.mark.parametrize("second, settled", [({"of": "Tool A", "same": True, "states": True}, True),
+                                             ({"of": "another tool", "same": False, "states": True}, False),
+                                             ({"of": "Tool A", "same": True, "states": False}, False), ({}, False)])
+def test_a_picked_option_is_read_a_second_time_too(memory, second, settled):
+    """2026-12-25: "theirs is off" closed what the state of another switch is. The words of an option were in the line, and
+    that was all the code could check."""
     _tool_conflict(memory)
     _episode(memory, "ep_2026-10-01_001", "user: For the record, Tool A is an agent harness, not an agent itself.")
     _commit(memory)
-    calls: list = []
-    fn = _fake({"answered": True, "option": "a", "conversation": "C1",
-                "quote": "Tool A is an agent harness, not an agent itself"}, calls)
-    run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
-    assert not any("Proposed answer" in c for c in calls)        # a picked option is never read a second time
+    seen: list[str] = []
+    fn = _judge_fn({"answered": True, "option": "a", "conversation": "C1",
+                    "quote": "Tool A is an agent harness, not an agent itself"}, second, before=seen.append)
+    d, why = run(inbox_tend.read_record_answer(memory, memory / "inbox" / "inbox-001.md", markdown_parser.parse(
+        memory / "inbox" / "inbox-001.md").frontmatter, fn, memory=None))
+    assert (d is not None) is settled and why == ("" if settled else "answer_not_stated")
+    assert "Proposed answer: agent harness" in seen[1] and "- Tool A is an AI agent" in seen[1], "both facts are shown whole"
+
+
+@pytest.mark.parametrize("predicate, label, quote, says", [
+    ("value-of-switch-state", "off", "Heater says the van is yours (theirs is off till five)", False),
+    ("value-of-switch-state", "off", "The timer switch of the heater is off now", True),
+    ("value-of-shed-shelves", "7", "the heater has 7 fins", False),
+    ("value-of-shed-shelves", "7", "I counted 7 shelves in the shed", True),
+    ("value-of-status", "live", "the heater is live", True),                                # no matter to name
+    ("value-of-plan", "one version with everything open", "we do one version with everything open", True),
+    ("lives-in", "Porto", "Osric vive en Porto", True),                                       # a relation, not a value
+])
+def test_a_bare_option_counts_only_in_words_that_name_the_matter(predicate, label, quote, says):
+    fm = {"kind": "conflict", "entity_id": "heater", "entity_name": "Heater", "predicate": predicate}
+    assert inbox_tend._says_the_matter(fm, label, quote) is says
+
+
+def test_two_of_one_name_are_never_joined_or_parted_by_words_of_that_name(memory):
+    """"Alex is Alex" is true of any two."""
+    _entity(memory, "alex-example", type="person", name="Alex", status="active")
+    _item(memory, "inbox-001", kind="merge_suggestion", entity_id="alex", entity_name="Alex",
+          merge_target_hint="alex-example", suggested_classification="person")
+    _episode(memory, "ep_2026-10-02_001", "user: Alex is my neighbour, the one with the boat.")
+    _commit(memory)
+    path = memory / "inbox" / "inbox-001.md"
+    fn = _judge_fn({"answered": True, "option": "merge", "conversation": "C1", "quote": "Alex is my neighbour"})
+    d, why = run(inbox_tend.read_record_answer(memory, path, markdown_parser.parse(path).frontmatter, fn, memory=None,
+                                               lines=[("C1", "ep_2026-10-02_001", "Alex is my neighbour, the one with the boat.")]))
+    assert (d, why) == (None, "same_name")
 
 
 def test_the_record_never_settles_on_an_agents_words_and_calls_no_engine_with_nothing_to_read(memory):
@@ -1261,7 +1345,7 @@ def test_a_conflict_is_answered_on_the_record_only_by_words_newer_than_both_side
     calls: list = []
     replies = iter([{"verdict": "unsure", "confidence": 0.3},
                     {"answered": True, "option": "a", "conversation": "C1",
-                     "quote": "Tool A is an agent harness, not an agent"}])
+                     "quote": "Tool A is an agent harness, not an agent"}, STATES])
 
     def fn(messages, **_kw):
         import json
@@ -1294,7 +1378,7 @@ def test_a_followup_is_answered_from_the_record_dated_the_day_the_person_said_it
     _episode(memory, "ep_2026-09-05_001", "user: Alpha Project news: the example camera calibration is finished.")
     _commit(memory)
     fn = _fake({"answered": True, "option": "done", "conversation": "C1",
-                "quote": "the example camera calibration is finished"})
+                "quote": "the example camera calibration is finished", **STATES})
     out = run(inbox_tend.tidy(memory, _Settings(memory), dry_run=False, judge=True, llm_fn=fn))
     assert out["by_kind"]["followup"] == {"said_on_record": 1}
     claims = parse_claims((memory / "entities" / "alpha-project.md").read_text())

@@ -139,7 +139,8 @@
       "resumesByItself": null,
       "runId": "sleep_2026-09-29_101500",
       "sentence": null,
-      "startedBy": "user"
+      "startedBy": "user",
+      "update": null
     },
     "progress": "Cancelled: 3 of 7 filed; the rest stay queued for the next Consolidate",
     "progressPct": null,
@@ -156,6 +157,7 @@
     "startedAt": "2026-09-29T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   },
   "finished": {
@@ -300,6 +302,7 @@
     "startedAt": "2026-09-29T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   },
   "plan_limit": {
@@ -442,7 +445,8 @@
       "resumesByItself": null,
       "runId": "sleep_2026-09-29_101500",
       "sentence": "Your Claude plan hit its 5-hour limit \u2014 Sleep paused. Try again after 14:00.",
-      "startedBy": "user"
+      "startedBy": "user",
+      "update": null
     },
     "progress": "Stopped after batch 2 of 3. Your Claude plan hit its 5-hour limit \u2014 Sleep paused. Try again after 14:00.",
     "progressPct": null,
@@ -459,6 +463,7 @@
     "startedAt": "2026-09-29T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   },
   "running": {
@@ -594,6 +599,7 @@
     "startedAt": "2026-09-29T10:15:00",
     "status": "running",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   }
 }
