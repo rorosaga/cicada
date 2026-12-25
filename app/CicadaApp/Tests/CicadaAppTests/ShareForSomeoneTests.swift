@@ -97,7 +97,7 @@ final class ShareForSomeoneTests: XCTestCase {
         XCTAssertEqual(changed.problem, "Something in these pages changed since you looked. Look again, then export.")
     }
 
-    /// The sentence is the rule `said_words` holds, and what never goes is counted by why.
+    /// The sentence is one a person would say; the exact rule is `said_words`'. What never goes is counted by why.
     func testTheSheetSaysWhatOfAConversationStaysAndWhatElseTheFileHas() async throws {
         let m = model()
         await m.read()
@@ -105,7 +105,7 @@ final class ShareForSomeoneTests: XCTestCase {
         XCTAssertEqual(m.secret, ["password": 1, "number": 2], "the others are listed, with why")
         XCTAssertEqual(Copy.Share.stays("said"), "Repeats a conversation")
         XCTAssertNil(Copy.Share.stays("password"))
-        XCTAssertEqual(Copy.Share.conversations, "No conversation goes, and no line repeats six words in a row from the ones its page comes from.")
+        XCTAssertEqual(Copy.Share.conversations, "Your conversations aren't in the file, and lines that repeat one stay out.")
         XCTAssertEqual(Copy.Share.neverGo(["said": 1, "received": 2, "gone": 1]),
                        "1 line that repeats a conversation, 2 lines somebody sent you, 1 line from a conversation that's gone: never in this file.")
         XCTAssertEqual(Copy.Share.alsoThere("Sam"),
