@@ -130,6 +130,7 @@ HOME: dict[str, tuple[str, str]] = {
     "agent_requests": (SWEPT, "what agents asked, with their reasons"),
     "refresh_queue": (SWEPT, "sources to check again, by page"),
     "export_requests": (SWEPT, "exports asked for"),
+    "repairs": (SWEPT, "copies a repair made, each named by its conversation, so the copy goes whole"),
     "inbox_catchup": (SWEPT, "question ids"),
     "question_revisits": (SWEPT, "question ids"),
     "fading-offers": (SWEPT, "page ids"),

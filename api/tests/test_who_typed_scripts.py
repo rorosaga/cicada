@@ -115,9 +115,4 @@ def test_what_sleep_read_is_only_counted_for_a_repair(memory):
     bank_index.invalidate()
     held = memory / "episodes" / "ep_2026-10-02_006.md"
     who_typed.mark(memory)
-    before = markdown_parser.parse(held)
-    assert before.frontmatter[who_typed.KEY] == []
-    bank_index.invalidate()
-    assert who_typed.mark(memory, already_read=True) == ["episodes/ep_2026-10-02_006.md"]
-    after = markdown_parser.parse(held)
-    assert after.frontmatter == {**before.frontmatter, who_typed.KEY: [{"offset": 0}]} and after.body == before.body
+    assert markdown_parser.parse(held).frontmatter[who_typed.KEY] == []

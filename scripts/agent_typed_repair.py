@@ -4,22 +4,27 @@ how a script types. It writes `typed_by_agent` in the metadata of those conversa
   P=api/.venv/bin/python; S=scripts/agent_typed_repair.py
   $P $S --memory <bank> --plan plan.jsonl
       the DRY RUN: reads only, writes the plan (ids, offsets, the rule, a salted hash of each turn; never a word).
-  $P $S --memory <bank> --apply plan.jsonl --backup <new folder>
-      copies every file it will change into the folder and reads each copy back, then marks the plan's turns in ONE commit
-      by `cicada`. Without --backup it only says what it would mark.
+  $P $S --memory <bank> --apply plan.jsonl [--write]
+      says what it would mark. With --write: copies every file it will change into a new folder of
+      `~/.cicada/repairs/<memory>/` that only this user can read, reads each copy back, then marks the plan's turns in ONE
+      commit by `cicada`.
   $P $S --memory <bank> --undo <that folder>
       takes back exactly the marks that run made, in a commit of its own, also when the conversations went on since.
+  $P $S --memory <bank> --remove-backup <that folder>
+      deletes the copies: 7 days after the run, or when the person says so.
 
 It refuses while Sleep runs. A turn whose words are no longer those of the plan, a chat the person said is theirs and a
-file with uncommitted changes are left alone and counted. The backup holds conversations outside the memory, where a hard
-delete does not reach: remove it once the person is happy with the result.
+file with uncommitted changes are left alone and counted. A copy is named by its conversation, so emptying Recently
+Deleted takes the copy of a deleted one too (`forget_reach.HOME`). Nothing else removes the folder by itself.
 """
 import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 from collections import Counter, defaultdict
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -31,6 +36,7 @@ from stale_spans_repair import sleep_is_running  # noqa: E402
 
 TRIGGER = "cicada/agent-typed-repair"
 DONE = "done.json"
+KEEP_DAYS = 7
 
 
 class Refused(Exception):
@@ -41,6 +47,20 @@ def _write_private(path: Path, data: bytes) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as fh:
         fh.write(data)
+
+
+def _store(memory: Path) -> Path:
+    from api.services import private_store
+
+    return private_store.home("repairs") / memory.name
+
+
+def _backup_folder(memory: Path, given: Path) -> Path:
+    """``given`` when it is one of this memory's backup folders, and nothing else."""
+    folder = given.expanduser().resolve()
+    if folder.parent != _store(memory).resolve() or not folder.name.startswith("agent-typed-") or not folder.is_dir():
+        raise Refused(f"{folder} is not a backup this repair made of this memory")
+    return folder
 
 
 def _turn_hash(text: str) -> str:
@@ -103,7 +123,7 @@ def _held(memory: Path, sleep_running):
     return write_admission.admitted(memory, refuse=lambda: Refused("Sleep holds the memory; try again when it ends"))
 
 
-def apply(memory: Path, rows: list[dict], backup: Path | None, sleep_running) -> dict:
+def apply(memory: Path, rows: list[dict], write: bool, sleep_running) -> dict:
     from api.services import chat_shelf, episode_ids, git_service, markdown_parser, private_store, who_typed
 
     wanted, out, todo = defaultdict(list), Counter(), {}
@@ -132,21 +152,25 @@ def apply(memory: Path, rows: list[dict], backup: Path | None, sleep_running) ->
             if add:
                 todo[rel] = {"offsets": add, "had_key": who_typed.KEY in fm}
         out["files"] = len(todo)
-        if backup is None or not todo:
+        if not write or not todo:
             return {**out, "written": False}
-        backup.mkdir(mode=0o700, parents=True)     # a folder that exists is never added to
-        for n, (rel, row) in enumerate(todo.items()):
+        backup = _store(memory) / f"agent-typed-{datetime.now():%Y%m%d-%H%M%S}"
+        for folder in (backup.parent.parent, backup.parent):
+            folder.mkdir(mode=0o700, exist_ok=True)
+        backup.mkdir(mode=0o700)     # a folder that exists is never added to
+        for rel, row in todo.items():
             data = files[rel].read_bytes()
-            row.update(copy=f"{n:04d}.bak", sha256=hashlib.sha256(data).hexdigest())
-            _write_private(backup / row["copy"], data)
-            if hashlib.sha256((backup / row["copy"]).read_bytes()).hexdigest() != row["sha256"]:
-                raise Refused(f"copy {row['copy']} does not read back; nothing was changed")
+            row["sha256"] = hashlib.sha256(data).hexdigest()
+            copy = backup / f"{files[rel].stem}.md"
+            _write_private(copy, data)
+            if hashlib.sha256(copy.read_bytes()).hexdigest() != row["sha256"]:
+                raise Refused(f"{copy} does not read back; the memory was not changed")
         # Written before the first change: a run cut short is undone the same way.
         _write_private(backup / DONE, json.dumps({"memory": str(memory), "files": todo}, indent=1).encode())
         for rel, row in todo.items():
             _rewrite(files[rel], lambda have, new=row["offsets"]: have | set(new))
         _commit(memory, "Turns another agent typed are marked as the agent's: repair of what Sleep had read", list(todo))
-    return {**out, "written": True}
+    return {**out, "written": True, "backup": str(backup)}
 
 
 def undo(memory: Path, backup: Path, sleep_running) -> dict:
@@ -181,7 +205,8 @@ def main(argv=None) -> int:
     what.add_argument("--plan", type=Path)
     what.add_argument("--apply", type=Path)
     what.add_argument("--undo", type=Path)
-    ap.add_argument("--backup", type=Path)
+    what.add_argument("--remove-backup", type=Path)
+    ap.add_argument("--write", action="store_true", help="with --apply: make the backup, then the change")
     ap.add_argument("--backend", default="http://127.0.0.1:8000")
     ap.add_argument("--no-sleep-check", action="store_true", help="a copy: there is no Sleep to ask")
     args = ap.parse_args(argv)
@@ -194,16 +219,27 @@ def main(argv=None) -> int:
             out = {"turns": len(rows), "files": len({r["file"] for r in rows}), **Counter(r["rule"] for r in rows)}
         elif args.apply:
             rows = [json.loads(line) for line in args.apply.read_text().splitlines() if line.strip()]
-            backup = args.backup.expanduser().resolve() if args.backup else None
-            if backup is not None and backup.is_relative_to(memory):
-                raise Refused("the backup folder must be outside the memory")
-            out = apply(memory, rows, backup, running)
+            out = apply(memory, rows, args.write, running)
+        elif args.undo:
+            out = undo(memory, _backup_folder(memory, args.undo), running)
         else:
-            out = undo(memory, args.undo.expanduser().resolve(), running)
+            folder = _backup_folder(memory, args.remove_backup)
+            out = {"removed": str(folder), "copies": len(list(folder.glob("*.md")))}
+            shutil.rmtree(folder)
     except (Refused, OSError) as exc:
         print(f"stopped: {exc}")
         return 2
     print(json.dumps(out))
+    if out.get("backup"):
+        print(f"""
+Backup: {out['backup']}
+It holds the conversations as they were, outside the memory; only this user can read it.
+Remove it on {date.today() + timedelta(days=KEEP_DAYS)} ({KEEP_DAYS} days after this run), or as soon as the person says so. Nothing does that by itself:
+  api/.venv/bin/python scripts/agent_typed_repair.py --memory "{memory}" --remove-backup "{out['backup']}"
+If the person deletes one of these conversations for good before then, its copy goes with it when Recently Deleted is emptied.
+To take the marks back (only while the backup is there):
+  api/.venv/bin/python scripts/agent_typed_repair.py --memory "{memory}" --undo "{out['backup']}"
+""")
     return 0
 
 

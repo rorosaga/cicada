@@ -452,7 +452,10 @@ the final reply sits, and Cursor's may be null, while the posted strings already
   and a stored mark that nothing proves again teaches nothing, so one wrong mark never leads to the next. Words around a
   paste, a turn with no time and a chat the person said is theirs stay the person's; a message in a form seen only once or
   twice does too. Measured read-only on a private copy: 737 more turns, none of them the person's when read one by one.
-  `find` and `mark` take `already_read` for a repair the person asks for; Sleep never passes it.
+  What Sleep had read before is repaired only when the person asks, by `scripts/agent_typed_repair.py`: a plan, a dry run,
+  one commit that writes the mark and nothing else, and an undo. It keeps the changed conversations as they were in
+  `~/.cicada/repairs/<memory>/`, each named by its conversation so a hard delete takes the copy too, to be removed after
+  7 days.
   The chats list and the reminder rule ask the same record (`chat_list.role_by_record`): a chat is an agent's when half of
   all its turns are marked so, beside the older test on hashes (`chat_marks.role`).
   The Reader is told which turns those are and who sent them: `GET /episodes/{id}/text` turns carry `typedByAgent` and
