@@ -141,6 +141,10 @@ work, update both.
   **What was read is never lost (G286):** a batch's extraction is saved before Stage 5's first write and leaves that file only
   when every step landed; a failed step is written by the next run, with no model, and said on the Sleep page. An error that
   would lose memory is never only a log line (`facts_owed`, `capture-and-sleep.md`).
+  **A stop to let an update in is not an exit (ruling 127, G294; amends this rail):** the run is not over, so its tail runs once, at its real end.
+  **An update goes in between two steps (ruling 127, G294; amends ruling 66):** an updater asks (`sleep_update.ask`, the server's own
+  token, on this computer), the run stops at its next commit and goes on by itself on the version then running: the same run, engine, options and
+  spending line. At most 3 times a run, an hour apart, once per version; it waits 15 minutes at most for the update and goes on by itself for 12 hours. A Pause, a plan limit or an error keeps its own reason and never goes on through this.
 - **Consolidate reads everything** (rulings 13, 16; 80's older-saves allowance awaits the owner): every run — the person's and a
   scheduled one — is a drain over the ids frozen at its start, in committed batches (ruling 62), so a stop loses at most the batch in progress. Decay and the
   page reads run once per drain. A plan limit is a pause, not a failure (only saves left: finished). **Ruling 4: a scheduled run uses a Claude or ChatGPT plan only
@@ -515,7 +519,8 @@ work, update both.
   default since ruling 36 D5 (2026-10-22)**, shipped with sources on people (G61); `off` still closes it.
   **Ruling 47 tier 2 (2026-10-28):** an official API or sanctioned connector the person connected, for ingestion, is not
   scraping; an unofficial client that breaks a service's terms or risks a ban never is (WhatsApp stays local, `network.md`).
-- **Credentials** live in `~/.cicada/secrets.env` (0600), its sealed form, or the keychain where the app holds them (a
+- **Credentials** — **no site passwords (ruling 128, 2026-12-25): Cicada never asks for, keeps or fills in a password for a site**; a site is
+  reached by its own sign-in page in the person's browser, a scoped token or a file they made (two older sign-ins are open, under the ruling). The rest live in `~/.cicada/secrets.env` (0600), its sealed form, or the keychain where the app holds them (a
   connection's session too, ruling 47) — never in a bank, a log or the repo. **Sealed (G281, ruling 111d):** where the
   person turned it on in Settings → Privacy, the same lines are in `secrets.age` for a key this Mac's Secure Enclave
   holds, and `connections/secrets.py` stays the only door to them; it is never on by itself. Keys that can't be opened

@@ -56,11 +56,14 @@ extension LastCycleRow {
                     ?? Copy.SleepV5.pausedText(filed: paused.filed, frozen: paused.frozen, locale)
             case "plan_window", "plan_weekly", "overage", "key_limit", "spend":
                 text = paused.sentence ?? Copy.SleepV5.pausedText(filed: paused.filed, frozen: paused.frozen, locale)
+            case "update" where paused.goesOnAfterUpdate:
+                text = Copy.SleepV5.updateTail(filed: paused.filed, frozen: paused.frozen, locale)
             default:
                 text = Copy.SleepV5.pausedText(filed: paused.filed, frozen: paused.frozen, locale)
             }
             // A switch that was on but did not fire says why (`autoContinue.blocked`), never silence.
             let why = paused.autoContinue.flatMap { $0.armed ? nil : Copy.SleepV5.autoContinueBlocked($0.blocked) }
+                ?? (paused.reason == "update" ? Copy.SleepV5.updateBlocked(paused.update?.blocked) : nil)
             let titled = planIsBack ? "plan_back" : paused.reason == "engine" && paused.engineKind == "offline"
                 ? (paused.offlineCause == "connection" ? "connection" : "offline") : paused.reason
             rows.append(LastCycleRow(kind: .paused, title: Copy.SleepV5.pausedTitle(titled),

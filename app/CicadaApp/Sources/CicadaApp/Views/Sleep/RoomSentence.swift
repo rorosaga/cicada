@@ -186,6 +186,8 @@ struct RoomContext: Equatable {
     var autoContinueWhen: String? = nil
     /// Pause was asked for and the run has not stopped yet.
     var pausing: Bool = false
+    /// An update waits and goes in at the run's next step.
+    var updateWaiting: Bool = false
 }
 
 /// The status sentence (design §5): the first matching lead row, then the
@@ -283,6 +285,7 @@ private func sentenceTail(_ ctx: RoomContext) -> SentenceTail? {
         if let waiting = ctx.drain?.waiting {                                                    // V8 (2026-11-03)
             return SentenceTail(text: Copy.SleepV5.waitingForNetworkTail(waiting))
         }
+        if ctx.updateWaiting { return SentenceTail(text: Copy.SleepV5.updateWaitingTail) }       // V9 (G294)
         if let drain = ctx.drain, drain.active, drain.firstRun == true, drain.committedBatches == 1,
            let owner = drain.ownerPage {                                                          // V6 (first save)
             let firstBatch = min(drain.batchSize > 0 ? drain.batchSize : ctx.batchSize, drain.filed)
@@ -389,6 +392,7 @@ private func pausedLead(_ paused: SleepPausedRun, planIsBack: Bool) -> SentenceL
     case "engine": SentenceLine(lead: paused.engineKind == "transient"
                                ? Copy.SleepV5.pausedEngineLead : Copy.SleepV5.pausedEngineFixLead, tone: .warning)
     case "restart": SentenceLine(lead: Copy.SleepV5.restartLead)
+    case "update": SentenceLine(lead: paused.goesOnAfterUpdate ? Copy.SleepV5.updateLead : Copy.SleepV5.updateStoppedLead)
     case "bank_switched": SentenceLine(lead: Copy.SleepV5.bankSwitchedLead)
     default: SentenceLine(lead: Copy.SleepV5.pausedLead)
     }
@@ -455,6 +459,8 @@ private func pausedTail(_ paused: SleepPausedRun, _ ctx: RoomContext) -> Sentenc
                             tone: .warning, action: .openDetails(.lastCycle))
     case "restart":
         return SentenceTail(text: Copy.SleepV5.restartTail(filed: filed, frozen: frozen, locale))
+    case "update" where paused.goesOnAfterUpdate:
+        return SentenceTail(text: Copy.SleepV5.updateTail(filed: filed, frozen: frozen, locale))
     case "bank_switched":
         return SentenceTail(text: Copy.SleepV5.bankSwitchedTail)
     default:

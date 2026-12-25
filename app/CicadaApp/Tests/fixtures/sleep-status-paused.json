@@ -160,7 +160,8 @@
       "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": "Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
-      "startedBy": "user"
+      "startedBy": "user",
+      "update": null
     },
     "progress": "Failed: Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "progressPct": null,
@@ -177,6 +178,7 @@
     "startedAt": "2026-09-30T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   },
   "plan_window": {
@@ -326,7 +328,8 @@
       "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": "Your plan's 5-hour window is full.",
-      "startedBy": "user"
+      "startedBy": "user",
+      "update": null
     },
     "progress": "Stopped after batch 1 of 3. Your plan's 5-hour window is full.",
     "progressPct": null,
@@ -343,6 +346,7 @@
     "startedAt": "2026-09-30T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   },
   "reserve": {
@@ -506,7 +510,8 @@
       "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": "Paused to leave room in your plan.",
-      "startedBy": "user"
+      "startedBy": "user",
+      "update": null
     },
     "progress": "Stopped after batch 2 of 3. Paused to leave room in your plan.",
     "progressPct": null,
@@ -523,6 +528,7 @@
     "startedAt": "2026-09-30T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   },
   "restart": {
@@ -576,7 +582,8 @@
       "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": null,
-      "startedBy": "user"
+      "startedBy": "user",
+      "update": null
     },
     "progress": "Failed: Stage 1 extracted nothing: every episode failed on the Claude Code engine. Run `claude auth status` to check the plan is signed in. The queue is intact; trigger Sleep again once it is. (signed in)",
     "progressPct": null,
@@ -593,6 +600,7 @@
     "startedAt": "2026-09-30T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   },
   "user": {
@@ -737,7 +745,8 @@
       "resumesByItself": null,
       "runId": "sleep_2026-09-30_101500",
       "sentence": null,
-      "startedBy": "user"
+      "startedBy": "user",
+      "update": null
     },
     "progress": "Cancelled: 3 of 9 filed; the rest stay queued for the next Consolidate",
     "progressPct": null,
@@ -754,6 +763,7 @@
     "startedAt": "2026-09-30T10:15:00",
     "status": "idle",
     "totalStages": 5,
+    "updateWaiting": false,
     "writing": false
   }
 }

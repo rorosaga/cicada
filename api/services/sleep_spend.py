@@ -230,6 +230,21 @@ class SpendGuard:
     def stop_values(self) -> tuple[int | None, str]:
         return None, LIMIT
 
+    def carry(self) -> dict:
+        """What this run has spent, for the same run going on in another process (`sleep_update`): one figure, not two."""
+        with self._lock:
+            return {"spent_usd": self.spent_usd, "no_price": self.no_price, "dearest": self._dearest,
+                    "per_conversation": self._per_conversation, "asked": self._asked, "reserve_usd": self.reserve_usd}
+
+    def restore(self, kept: dict) -> None:
+        with self._lock:
+            self.spent_usd = self._spent_at_filing = float(kept.get("spent_usd") or 0.0)
+            self.no_price = self.no_price or bool(kept.get("no_price"))
+            self._dearest, self._per_conversation = kept.get("dearest"), kept.get("per_conversation")
+            if kept.get("asked"):
+                self._asked, self.reserve_usd = True, float(kept.get("reserve_usd") or 0.0)
+                self._answered.set()
+
     @property
     def sentence(self) -> str:
         return NO_PRICE_SENTENCE if self.no_price else SENTENCE

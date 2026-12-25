@@ -41,6 +41,14 @@
 # for a whole day after one failed scheduled run (2026-10-17). CICADA_AUTOUPDATE_FORCE=1
 # skips that wait.
 #
+# A run that is reading makes room (api/services/sleep_update.py): when what waits on dev changes something that runs
+# (docs, tests and benchmarks alone never do), the tick asks the backend and defers; the run stops at its next committed
+# step, a later tick finds it stopped, asks once more right before anything moves (which holds the run while this works)
+# and goes in like any update. The new backend goes on with the run by itself. A tick that asked and restarted nothing
+# says it is done, so the run goes on at once instead of when its wait is up. A backend that does not know the question,
+# or says "wait" (its last step, an update this run already made room for, too soon after the last), is waited out as
+# before.
+#
 # A backend that answers NOTHING is not a busy one (2026-11-26: the backend froze on an endless loop on its
 # event loop, the process alive at 100% CPU, for about 100 minutes until it was restarted by hand; with its accept
 # queue full it REFUSED connections at once, so those ticks read "nothing is listening", found nothing new on dev,
@@ -116,7 +124,14 @@ find "$LOCK" -maxdepth 0 -mmin +90 -exec rmdir {} \; 2>/dev/null   # a run kille
 if ! mkdir "$LOCK" 2>/dev/null; then
   exit 0
 fi
-trap 'rmdir "$LOCK"' EXIT
+room=0          # 1: a run stopped for this update and nothing has restarted the backend yet
+finish_tick() {
+  [ "$room" = 1 ] && room_done
+  rmdir "$LOCK"
+  [ "${HEAVY_HELD:-0}" = 1 ] && rm -rf "$HEAVY_LOCK"
+  return 0
+}
+trap finish_tick EXIT
 
 branch="$(git rev-parse --abbrev-ref HEAD 2>/dev/null)"
 [ "$branch" = "dev" ] || exit 0
@@ -255,8 +270,35 @@ sleep_busy() {
     return $?
   fi
   [ "$rc" = 0 ] || return 0
+  status_body="$body"
   printf '%s' "$body" | /usr/bin/python3 -c "$STATUS_PY" 2>/dev/null
 }
+# What the answer says about making room: `reading` (a run this computer can ask to stop), `stopped` (one that did and
+# goes on by itself), or nothing. Never on a copy: the run in its answer is the home's.
+status_body=""
+room_state() {
+  printf '%s' "$status_body" | /usr/bin/python3 -c '
+import json, sys
+b = json.load(sys.stdin)
+d, p = b.get("drain") or {}, b.get("paused") or {}
+if not isinstance(b.get("replica"), dict):
+    if b.get("status") == "running":
+        print("reading" if d.get("active") is True and d.get("finished") is not True else "")
+    elif p.get("reason") == "update" and (p.get("update") or {}).get("goesOn") is True:
+        print("stopped")' 2>/dev/null
+}
+# One POST to the backend's update door; prints the answer's state (and why), nothing when it could not be had.
+room_post() {
+  local token
+  token="$(tr -d '[:space:]' < "${CICADA_HOME:-$HOME/.cicada}/api_token" 2>/dev/null)" || return 0
+  curl -sf -m 10 -X POST -H "Authorization: Bearer $token" -H "Content-Type: application/json" -d "$2" \
+    "http://127.0.0.1:${CICADA_PORT:-8000}/sleep/update/$1" 2>/dev/null | /usr/bin/python3 -c '
+import json, sys
+a = json.load(sys.stdin)
+print(a["state"], a.get("why") or "")' 2>/dev/null
+}
+room_ask() { room_post ask "{\"version\": \"$1\"}"; }
+room_done() { room=0; room_post done '{}' >/dev/null; log "nothing was restarted: Sleep goes on now"; }
 # Is the backend busy? Exit 0 busy, 1 not. On a copy (the answer carries its own `replica` state, 2026-11-30) the Sleep,
 # writes and drain in the answer are the HOME's: a copy runs none of them, so they never hold its update (a long Sleep on
 # the home kept saga-01 at an old commit for hours). Only the copy's own first copy (`copying`) does. With `copy-only`,
@@ -354,6 +396,7 @@ restart_backend() {
     fi
     [ "$frozen" = 1 ] && ask_for_stacks
     if systemctl --user restart "$unit"; then
+      room=0
       log "$what"; [ "$frozen" = 1 ] && silence_clear
       return 0
     fi
@@ -366,6 +409,7 @@ restart_backend() {
   fi
   [ "$frozen" = 1 ] && ask_for_stacks
   if launchctl kickstart -k "gui/$(id -u)/com.cicada.backend"; then
+    room=0
     log "$what"; [ "$frozen" = 1 ] && silence_clear
     return 0
   fi
@@ -373,9 +417,48 @@ restart_backend() {
   return 1
 }
 
+# A fetch has no bound of its own. On 2026-11-28 its ssh hung across a network change and never returned: launchd
+# starts no second run of a job while one is alive, so every update stopped for 40 hours with nothing in the log.
+# So the fetch gets a bound, and one that passes it is ended (its transport first) and logged like any failed fetch.
+FETCH_BOUND="${CICADA_AUTOUPDATE_FETCH_BOUND_S:-120}"
+bounded_fetch() {
+  git fetch -q origin dev &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$FETCH_BOUND" ]; then
+      pkill -P "$pid" 2>/dev/null
+      kill "$pid" 2>/dev/null
+      wait "$pid" 2>/dev/null
+      return 124
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$pid"
+}
+# Is what waits on dev worth stopping a run for? Sets target. Only something that runs, and only a fast-forward: nothing
+# is moved here, a fetch only learns what there is.
+RUNS=(api ":(exclude)api/tests" mcp app tailnet enclave)
+target=""
+worth_a_stop() {
+  local head from
+  bounded_fetch || return 1
+  head="$(git rev-parse HEAD)"; target="$(git rev-parse origin/dev)"
+  git merge-base --is-ancestor "$head" "$target" || return 1
+  from="$(cat "$LOG_DIR/.auto-update-installed" 2>/dev/null)"
+  { [ -n "$from" ] && git cat-file -e "$from^{commit}" 2>/dev/null; } || from="$head"
+  ! git diff --quiet "$from" "$target" -- "${RUNS[@]}"
+}
+
 if [ "${CICADA_AUTOUPDATE_FORCE:-}" != "1" ]; then
   sleep_busy; busy_rc=$?
   if [ "$busy_rc" = 0 ]; then
+    if [ "$(room_state)" = reading ] && worth_a_stop; then
+      case "$(room_ask "$target")" in
+        soon*) defer_why="it makes room for ${target:0:7} at its next step" ;;
+        wait*) defer_why="it does not stop for ${target:0:7} now" ;;
+      esac
+    fi
     log "deferred: Sleep is running${defer_why:+ ($defer_why)}"
     exit 0
   elif [ "$busy_rc" = 2 ]; then
@@ -399,25 +482,6 @@ if [ "${CICADA_AUTOUPDATE_FORCE:-}" != "1" ]; then
   fi
 fi
 
-# A fetch has no bound of its own. On 2026-11-28 its ssh hung across a network change and never returned: launchd
-# starts no second run of a job while one is alive, so every update stopped for 40 hours with nothing in the log.
-# So the fetch gets a bound, and one that passes it is ended (its transport first) and logged like any failed fetch.
-FETCH_BOUND="${CICADA_AUTOUPDATE_FETCH_BOUND_S:-120}"
-bounded_fetch() {
-  git fetch -q origin dev &
-  local pid=$! waited=0
-  while kill -0 "$pid" 2>/dev/null; do
-    if [ "$waited" -ge "$FETCH_BOUND" ]; then
-      pkill -P "$pid" 2>/dev/null
-      kill "$pid" 2>/dev/null
-      wait "$pid" 2>/dev/null
-      return 124
-    fi
-    sleep 1
-    waited=$((waited + 1))
-  done
-  wait "$pid"
-}
 bounded_fetch
 fetched=$?
 if [ "$fetched" -ne 0 ]; then
@@ -430,6 +494,17 @@ head="$(git rev-parse HEAD)"
 target="$(git rev-parse origin/dev)"
 if [ "$head" != "$target" ]; then
   git merge-base --is-ancestor "$head" "$target" || { log "skip: dev has diverged from origin/dev"; exit 0; }
+fi
+if [ "$(room_state)" = stopped ] && { [ "$head" != "$target" ] ||
+    [ "$(cat "$LOG_DIR/.auto-update-installed" 2>/dev/null)" != "$target" ]; }; then
+  # A run stopped for an update: held while this works, and never moved under if it has gone on in the meantime.
+  # With nothing to put in it is left alone: another updater on this computer may be the one it waits for.
+  case "$(room_ask "$target")" in
+    go*) room=1 ;;
+    *) log "deferred: Sleep went on before the update could go in"; exit 0 ;;
+  esac
+fi
+if [ "$head" != "$target" ]; then
   git merge -q --ff-only "$target" || { log "fail: fast-forward refused"; exit 1; }
 fi
 
@@ -485,7 +560,6 @@ take_heavy_lock() {
   }
   echo "auto-update $$" > "$HEAVY_LOCK/owner"
   HEAVY_HELD=1
-  trap 'rmdir "$LOCK"; rm -rf "$HEAVY_LOCK"' EXIT
   return 0
 }
 
@@ -585,6 +659,7 @@ if [ "$frozen" = 1 ] || [ "$tailnet_restart" = 1 ] || bmoved api ":(exclude)api/
   restart_backend
 fi
 echo "$target" > "$BACKEND_STAMP"
+[ "$room" = 1 ] && room_done   # nothing the backend runs moved: Sleep does not wait for the app's build
 
 if ! moved app; then
   echo "$target" > "$STAMP"

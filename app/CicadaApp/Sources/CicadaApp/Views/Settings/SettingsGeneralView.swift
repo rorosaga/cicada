@@ -291,7 +291,9 @@ struct UpdateStatusLine: View {
             HStack(alignment: .center, spacing: CicadaTheme.spacingSM) {
                 if let line = Copy.Updates.statusLine(updates.state, now: context.date,
                                                       deferredVersion: updates.deferredVersion,
-                                                      sleepRefused: mustInsist) {
+                                                      sleepRefused: updates.sleepRefusedRestart,
+                                                      makingRoom: updates.makingRoom,
+                                                      sleepReading: ProjectWriteGate.sleepRunning(store.status.value)) {
                     Text(line)
                         .font(CicadaTheme.captionFont.monospacedDigit())
                         .foregroundStyle(CicadaTheme.textSecondary)
@@ -327,8 +329,8 @@ struct UpdateStatusLine: View {
         }
     }
 
-    /// Sleep is reading, or the backend wouldn't say: the line names what a restart costs, and the button goes ahead.
-    private var mustInsist: Bool { updates.sleepRefusedRestart || ProjectWriteGate.sleepRunning(store.status.value) }
+    /// Asked already: the run is making room, or won't, or the backend wouldn't say. The button then goes ahead now.
+    private var mustInsist: Bool { updates.sleepRefusedRestart || updates.makingRoom }
 
     /// The release notes, only from a secure address the manifest named; opened in the person's browser on their click.
     @ViewBuilder private func notes(_ manifest: UpdateManifest) -> some View {

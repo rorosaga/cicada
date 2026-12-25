@@ -38,7 +38,10 @@ def test_the_classes_follow_their_rules():
         elif key.split(" ", 1)[1].startswith(("/banks", "/devices", "/remote", "/agent-api", "/sync/publish", "/v1")):
             assert cls == replica_routes.REFUSE, key
     # Sleep's controls are the home's ("Sleep now" pressed anywhere is a transaction to the home).
-    assert all(cls == replica_routes.FORWARD for key, cls in r.items() if key.split(" ", 1)[1].startswith("/sleep"))
+    # An updater asks the Sleep of the computer it is about to restart, never the home's.
+    own_updater = {"POST /sleep/update/ask", "POST /sleep/update/done"}
+    assert all(cls == (replica_routes.LOCAL if key in own_updater else replica_routes.FORWARD)
+               for key, cls in r.items() if key.split(" ", 1)[1].startswith("/sleep"))
     # What is captured waits in the outbox while the home is away.
     for key in ("POST /capture/note", "POST /capture/file", "POST /capture/session", "POST /capture/turn",
                 "POST /sources/save"):
