@@ -43,6 +43,17 @@ from api.services.id_utils import resolve_entity_file
 MAX_DEPTH = 3
 
 
+#: The "Mentioned here" chips a client draws for a claim with no evidence (the app's ``legacyCap``).
+_MENTIONS = 3
+
+
+def _mention_days(claim: Claim, turns: turn_authorship.TurnAuthorship | None) -> dict[str, str]:
+    if turns is None or claim.evidence:
+        return {}
+    episodes = list(dict.fromkeys(e for e in claim.source_episodes if e.startswith("ep_")))[:_MENTIONS]
+    return {e: day for e in episodes if (day := turns.day(e))}
+
+
 def claim_to_model(claim: Claim, *, turns: turn_authorship.TurnAuthorship | None) -> ClaimModel:
     """The ONE ``Claim`` → ``ClaimModel`` builder. ``routers/claims._claim_to_model``
     delegates here, so ``/entities/{id}/claims``, ``/timeline`` and
@@ -79,6 +90,7 @@ def claim_to_model(claim: Claim, *, turns: turn_authorship.TurnAuthorship | None
         authored_by=author,
         origin=claim.origin,
         evidence=[turn_authorship.evidence_model(e, turns) for e in (claim.evidence or [])],
+        episode_days=_mention_days(claim, turns),
         # G118 slice 2 (R-PB13) — additive.
         session_ids=claim.all_session_ids(),
         recorded_at=claim.recorded_at,

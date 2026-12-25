@@ -41,7 +41,7 @@ def _tend(memory, line, answer):
     ep = _episode(memory, "ep_2026-10-05_001", f"user: {line}\nassistant: Noted.")
     _commit(memory)
     calls: list = []
-    fn = _fake({"answered": True, "answer": answer, "quote": line, "states": True}, calls)
+    fn = _fake({"answered": True, "answer": answer, "quote": line, "same": True, "states": True}, calls)
     report = run(inbox_tend.tend(memory, _Settings(memory), episodes=[ep], run_policy=False, llm_fn=fn))
     return report, calls
 

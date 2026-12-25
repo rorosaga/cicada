@@ -69,8 +69,8 @@ and it is not our service.
 **A run that is reading makes room (G294, 2026-12-25).** When the run in the answer is reading and what waits on `dev`
 changes something that runs (`api` outside its tests, `mcp`, `app`, `tailnet`, `enclave`), the tick asks
 `POST /sleep/update/ask {"version": sha}` and defers. The run stops at its next committed step. A later tick finds it
-stopped (`paused.reason` is `update` and `goesOn`), asks once more right before anything moves, which holds the run for
-15 more minutes, and goes in. However often it asks, a run is held an hour at most. The new backend goes on with the run a minute after it starts. A tick that asked and
+stopped (`paused.reason` is `update` and `goesOn`), asks once more right before anything moves, and goes in. A run waits 15 minutes
+in all, however often it is asked; `touch ~/.cicada/sleep-update-off` turns this off at once. The new backend goes on with the run a minute after it starts. A tick that asked and
 restarted nothing (a failed sync, an app-only change) says so (`POST /sleep/update/done`), so the run goes on at once.
 `wait`, a backend from before the question (404) and a computer that keeps a copy are waited out as before. See
 `docs/architecture/capture-and-sleep/sleep-pauses.md`.

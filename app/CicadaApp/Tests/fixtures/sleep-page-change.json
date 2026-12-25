@@ -118,9 +118,11 @@
             "context": "general",
             "dateBasis": null,
             "decayClass": null,
+            "episodeDays": {},
             "epistemic": "explicit",
             "evidence": [
               {
+                "day": "2026-10-02",
                 "effort": null,
                 "end": 10,
                 "episode": "ep_2026-10-02_000",
@@ -191,6 +193,9 @@
             "context": "general",
             "dateBasis": null,
             "decayClass": null,
+            "episodeDays": {
+              "ep_2026-09-01_000": "2026-09-01"
+            },
             "epistemic": "explicit",
             "evidence": [],
             "expectedEnd": null,
@@ -371,6 +376,9 @@
             "context": "general",
             "dateBasis": null,
             "decayClass": null,
+            "episodeDays": {
+              "ep_2026-09-01_000": "2026-09-01"
+            },
             "epistemic": "explicit",
             "evidence": [],
             "expectedEnd": null,

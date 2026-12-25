@@ -1368,6 +1368,9 @@ class EvidenceModel(CamelModel):
     # (`turn_authorship.TurnAuthorship.for_span`); null everywhere else.
     model: Optional[str] = None
     effort: Optional[str] = None
+    # Derived at read: the day these words were said, as the person counts days (ruling 34), as ``EpisodeSpan.day``.
+    # Never the day in the id. Null for a page span, and from a caller with no bank to read.
+    day: Optional[str] = None
 
 
 class ParticipantModel(CamelModel):
@@ -1432,6 +1435,9 @@ class ClaimModel(CamelModel):
     # `author_model`/`author_effort` are joined at read for a harness write
     # (`turn_authorship.TurnAuthorship.for_claim`) and null when no captured
     # turn answers — the app then says the model wasn't shared.
+    # The day each conversation in ``source_episodes`` was said (ruling 34), by id: only for a claim with no evidence,
+    # whose "Mentioned here" chips have no span to carry it. Additive.
+    episode_days: dict[str, str] = Field(default_factory=dict)
     recorded_ts: Optional[str] = None
     author_model: Optional[str] = None
     author_effort: Optional[str] = None
@@ -4011,7 +4017,7 @@ class SleepUpdateAsk(BaseModel):
 
 
 class SleepUpdateAnswer(CamelModel):
-    """``go | soon | wait`` to an ask (``why``: ``ending | tried | used | too_soon``), ``going_on | none`` to a done."""
+    """``go | soon | wait`` to an ask (``why``: ``ending | tried | used | too_soon | off``), ``going_on | none`` to a done."""
     state: str
     why: Optional[str] = None
 

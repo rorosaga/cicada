@@ -390,24 +390,68 @@ def _conflict(memory: Path, *, later: str | None) -> None:
     _commit(memory)
 
 
+#: The first reader's own second look (`inbox_tend._confirmed`), before this step's.
+STATES = {"of": "where Tool A runs", "same": True, "states": True}
 PICK_B = {"answered": True, "option": "b", "conversation": "C1", "quote": "Tool A runs on beta-os now, I moved everything"}
 
 
-def test_a_conflict_is_settled_by_the_persons_newest_words_read_twice(memory):
+def test_a_conflict_is_settled_by_the_persons_newest_words_and_two_more_looks_at_them(memory):
     _conflict(memory, later="user: Tool A runs on beta-os now, I moved everything last week.\n")
     calls: list = []
-    fn = _llm(PICK_B, {"option": "b"}, calls=calls)
+    fn = _llm(PICK_B, STATES, {"option": "b"}, calls=calls)
     report = run(question_revisit.tend(memory, _Settings(memory), fn, model="fake-main"))
-    assert report.settled == 1 and len(calls) == 2 and "WRONG" in calls[1]
+    assert report.settled == 1 and len(calls) == 3 and "WRONG" in calls[2]
     row = web_settle.list_settled(memory)[0]
     assert row["rule"] == "said_on_record" and row["episode"] == "ep_2026-10-01_001"
     claims = {c.id: c for c in parse_claims((memory / "entities" / "tool-a.md").read_text())}
     assert claims["clm_old"].valid_to == "2026-10-01"      # the other value is kept, closed: none is dropped (ruling 73)
 
 
+def test_lines_sleep_just_read_are_not_sent_again_to_the_same_reader(memory, monkeypatch):
+    from api.services import same_name_tend
+
+    monkeypatch.setattr(inbox_tend, "_LINES_READ", {})
+    _conflict(memory, later="user: Tool A runs on beta-os, I think.\n")
+    settings = _Settings(memory)
+    calls: list = []
+    fn = _llm({"answered": False}, calls=calls)
+    tonight = inbox_tend.Report()
+    run(inbox_tend.run_pass(memory, settings, [["ep_2026-10-01_001"]], tonight, llm_fn=fn))
+    assert tonight.read == 1 and len(calls) == 1
+
+    async def engine(_settings, *, user_triggered):
+        return settings, ""
+
+    monkeypatch.setattr(same_name_tend, "main_engine", engine)
+    monkeypatch.setattr(inbox_tend, "default_llm_fn", lambda _s, **_kw: fn)
+    report = run(question_revisit.run_tail(memory, settings, user_triggered=True))
+    assert len(calls) == 1 and report.read == 0 and report.skipped == {"read_already": 1}
+    # and it is remembered as read, so a restarted backend does not send it either
+    monkeypatch.setattr(inbox_tend, "_LINES_READ", {})
+    run(question_revisit.run_tail(memory, settings, user_triggered=True))
+    assert len(calls) == 1
+
+
+def test_a_re_read_by_another_model_or_over_a_new_line_is_still_made(memory, monkeypatch):
+    monkeypatch.setattr(inbox_tend, "_LINES_READ", {})
+    _conflict(memory, later="user: Tool A runs on beta-os, I think.\n")
+    settings = _Settings(memory)
+    calls: list = []
+    fn = _llm({"answered": False}, calls=calls)
+    run(inbox_tend.run_pass(memory, settings, [["ep_2026-10-01_001"]], inbox_tend.Report(), llm_fn=fn))
+    stronger = _Settings(memory)
+    stronger.litellm_model = "another-model"
+    run(question_revisit.tend(memory, stronger, fn, model="another-model", reader=inbox_tend.reader_of(stronger)))
+    assert len(calls) == 2
+    _episode(memory, "ep_2026-11-20_001", "user: Tool A may go back to alpha-os.\n")
+    _commit(memory)
+    run(question_revisit.tend(memory, settings, fn, model="test-model", reader=inbox_tend.reader_of(settings)))
+    assert len(calls) == 3
+
+
 def test_a_second_read_that_names_another_option_leaves_the_conflict_alone(memory):
     _conflict(memory, later="user: Tool A runs on beta-os now, I moved everything last week.\n")
-    report = run(question_revisit.tend(memory, _Settings(memory), _llm(PICK_B, {"option": "none"}), model="fake-main"))
+    report = run(question_revisit.tend(memory, _Settings(memory), _llm(PICK_B, STATES, {"option": "none"}), model="fake-main"))
     assert report.settled == 0 and (memory / "inbox" / "inbox-002.md").exists()
 
 

@@ -1,4 +1,4 @@
-"""A long Sleep makes room for an update (G294; not yet the owner's ruling: a draft until he says so).
+"""A long Sleep makes room for an update (ruling 127, G294).
 
 An updater used to wait for the whole run, hours on a long night. Now it asks (:func:`ask`), the run stops where
 everything it did is committed (before its next batch, or between two slices of the finishing pass), and it goes on by
@@ -10,12 +10,15 @@ failure keep their own reasons and never go on because of this module; a Pause p
 theirs (:func:`keep_paused`).
 
 **Never a loop.** One version is let in once per run, at most :data:`MAX_UPDATES` a run, :data:`GAP_S` apart. No update
-within :data:`HOLD_S`: the run goes on. A start that dies before the run is reading again is tried :data:`MAX_TRIES`
+within :data:`HOLD_S` of the stop, however often an updater asks again: the run goes on. A start that dies before the run is reading again is tried :data:`MAX_TRIES`
 times. A run that was reading again and died is an ordinary ``restart`` pause: this module never touches it.
 
 **Between two versions.** ``FORMAT`` names what the record and the files beside it mean (:data:`CARRIED`). A version that
 does not know the number starts nothing: the record stays a paused run the person can continue or end, and a scheduled
 one is the next night's to read afresh. Nothing is lost by a refusal: what was read is filed, the rest still waits.
+
+**Off, without a restart:** a file named :data:`OFF_FILE` in ``$CICADA_HOME``. No run stops for an update then, one that
+already did goes on when its time comes, and updates wait for the run's end as they did before.
 
 Together with the Continue route and ``sleep_autocontinue`` the only caller of ``run(continue_from=...)``.
 """
@@ -39,13 +42,14 @@ CARRIED = ("links_ran", "policy_ran", "prose_owed", "returned_saves", "finish_se
 MAX_UPDATES = 3            # a run, so a day of many merges can't stop it again and again
 GAP_S = 60 * 60            # between two of them
 ASK_FRESH_S = 15 * 60      # three of the developer updater's turns: an updater that stopped asking is gone
-HOLD_S = 15 * 60           # how long a stopped run waits for the update before it goes on without it
-HOLD_MAX_S = 60 * 60       # and how long in all, however often an updater that never finishes asks again
+HOLD_S = 15 * 60           # how long a stopped run waits for the update in all, however often an updater asks again
+LAST_GO_S = 4 * 60         # an updater is told to go only with this much of it left, so the run never goes on under one
 GO_ON_S = 60               # after a restart, before it goes on
 AGAIN_S = 5 * 60           # something else was running: look again
 MAX_TRIES = 3              # starts that never got to reading
 MAX_AGE_S = 12 * 3600      # a Mac that slept longer than this in between: the person's to continue
 JOB_ID = "sleep-update-continue"
+OFF_FILE = "sleep-update-off"
 HOLD_ID = "sleep-update"   # Caffeinate's hold while the run is stopped
 
 SENTENCE = "An update is going in. Sleep goes on by itself afterwards."
@@ -65,6 +69,13 @@ def _now() -> float:
     return time.time()
 
 
+def off() -> bool:
+    """Switched off on this computer (:data:`OFF_FILE`)."""
+    from api.services.auth import cicada_home
+
+    return (cicada_home() / OFF_FILE).exists()
+
+
 # --------------------------------------------------------------------------- the updater's side
 
 
@@ -80,19 +91,22 @@ def ask(settings, version: str) -> dict:
     if state.status != "running":
         rec = sleep_paused.get_paused(memory_path)
         if waiting(rec):
-            if _now() - float(rec.get("paused_at_ts") or 0) > HOLD_MAX_S:
+            if off():
+                return {"state": "wait", "why": "off"}
+            left = float(rec.get("paused_at_ts") or 0) + HOLD_S - _now()
+            if left < LAST_GO_S:
                 return {"state": "wait", "why": "used"}      # it has waited long enough: it goes on when its time comes
             _held_at = _now()
             block = dict(rec["update"])
             block["versions"] = list(dict.fromkeys([*(block.get("versions") or []), version]))
             rec = {**rec, "update": block}
             sleep_paused.save(memory_path, rec)
-            _arm(memory_path, rec, HOLD_S)   # the updater is here: a new stretch of waiting for it
+            _arm(memory_path, rec, min(left, HOLD_S))   # the updater is here: the rest of the wait is its
         return {"state": "go", "why": None}
     ds = state.drain
     if not getattr(state, "drain_run", False) or ds is None or not ds.active or ds.memory_path is None:
         return {"state": "wait", "why": "ending"}      # a run's start, its last step, or upkeep: minutes, not hours
-    why = refused(getattr(ds, "updates", None), version)
+    why = "off" if off() else refused(getattr(ds, "updates", None), version)
     if why is not None:
         return {"state": "wait", "why": why}
     _asked = {"version": version, "at": _now(), "bank": str(ds.memory_path)}
@@ -134,8 +148,9 @@ def asked() -> bool:
 
 
 def wanted(ds) -> bool:
-    """Asked at each place a run may stop. Cheap: no file is read."""
-    return asked() and _asked["bank"] == str(ds.memory_path) and refused(ds.updates, _asked["version"]) is None
+    """Asked at each place a run may stop. Cheap: a file is looked for only when an updater waits."""
+    return asked() and _asked["bank"] == str(ds.memory_path) and refused(ds.updates, _asked["version"]) is None \
+        and not off()
 
 
 def stop():

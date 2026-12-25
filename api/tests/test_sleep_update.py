@@ -285,11 +285,50 @@ def test_how_often_it_made_room_outlives_another_pause(tmp_path, monkeypatch, sc
     assert waiting(cfg.memory_path) == []
 
 
-def test_an_updater_that_never_finishes_holds_a_run_an_hour_at_most(tmp_path, monkeypatch, sched):
+def test_a_run_waits_fifteen_minutes_in_all_however_often_an_updater_asks(tmp_path, monkeypatch, sched):
     _rig, cfg = _stopped(tmp_path, monkeypatch)
+    stopped_at = sleep_paused.get_paused(cfg.memory_path)["paused_at_ts"]
+    assert up.HOLD_S == 15 * 60
+    monkeypatch.setattr(up, "_now", lambda: stopped_at + 10 * 60)
+    assert up.ask(cfg, "v8") == {"state": "go", "why": None}
     at = sched.jobs[up.JOB_ID].at
-    monkeypatch.setattr(up, "_now", lambda: time.time() + up.HOLD_MAX_S + 60)
+    assert at == pytest.approx(stopped_at + up.HOLD_S, abs=2), "asking again never makes the wait longer"
+    monkeypatch.setattr(up, "_now", lambda: stopped_at + up.HOLD_S - up.LAST_GO_S + 1)
     assert up.ask(cfg, "v9") == {"state": "wait", "why": "used"} and sched.jobs[up.JOB_ID].at == at
+
+
+def test_switched_off_no_run_stops_and_one_that_did_goes_on(tmp_path, monkeypatch, sched):
+    from api.services.auth import cicada_home
+
+    rig, cfg = _stopped(tmp_path, monkeypatch)
+    cicada_home().mkdir(parents=True, exist_ok=True)
+    (cicada_home() / up.OFF_FILE).touch()
+    at = sched.jobs[up.JOB_ID].at
+    assert up.ask(cfg, "v3") == {"state": "wait", "why": "off"} and sched.jobs[up.JOB_ID].at == at
+    seen = []
+
+    async def hook(_batch_no, _eps):
+        seen.append(up.ask(cfg, "v4"))
+
+    rig.on_extract = hook
+    assert _go_on(cfg, monkeypatch, sched).drain.finished
+    assert seen and all(got == {"state": "wait", "why": "off"} for got in seen)
+
+
+def test_switched_off_after_the_ask_the_run_does_not_stop(tmp_path, monkeypatch, sched):
+    from api.services.auth import cicada_home
+
+    rig = install(monkeypatch)
+    cfg = _cfg(seed_bank(tmp_path, IDS))
+
+    async def hook(batch_no, _eps):
+        if batch_no == 1:
+            assert up.ask(cfg, "v2")["state"] == "soon"
+            cicada_home().mkdir(parents=True, exist_ok=True)
+            (cicada_home() / up.OFF_FILE).touch()
+
+    rig.on_extract = hook
+    assert _run(cfg).drain.finished and waiting(cfg.memory_path) == []
 
 
 def test_an_updater_told_to_go_is_never_met_by_a_run_that_was_starting(tmp_path, monkeypatch, sched):
