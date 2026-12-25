@@ -74,9 +74,12 @@ class Line:
         return hashlib.sha256("\0".join((self.page, self.kind, self.text)).encode()).hexdigest()[:16]
 
     def shown(self) -> dict:
-        """What the person reads before they give it: everything the file would say of this line."""
+        """What the person reads before they give it: everything the file would say of this line. One that never goes is
+        counted by its kind: its words are a password or a number, and stay off the screen."""
+        if self.state == NEVER:
+            return {"id": "", "kind": self.kind, "text": "", "date": None, "state": NEVER, "why": self.why, "quote": None}
         return {"id": self.id, "kind": self.kind, "text": self.text, "date": self.date, "state": self.state,
-                "why": self.why, "quote": self.quote}
+                "why": None, "quote": self.quote}
 
 
 @dataclass
@@ -299,8 +302,8 @@ def _project_pages(bank: Path, project: str) -> list[tuple[str, bool]]:
     from api.services import project_timeline
 
     built = project_timeline.build(bank, project, tz_name=None)
-    if built is None:
-        raise FileRefused("That project isn't here any more.", "gone", 404)
+    if built is None:                             # merged away or put aside
+        return [(project, True)]
     reader = project_timeline._Bank(bank, None)   # noqa: SLF001 - its one reading of a project's tree
     tree = project_timeline._tree(reader, built.project.id)[0]   # noqa: SLF001
     out = [(p, True) for p in dict.fromkeys([built.project.id, *tree])]
@@ -329,13 +332,18 @@ def _check(bank: Path, pages: list[str]) -> list[str]:
 
 
 @private_store.raw("asks which conversations a page's lines stand on, for the person to see before they give it")
-def look(root: Path, name: str, *, project: str | None = None, pages: list[str] | None = None) -> dict:
-    """What each page would give, line by line, for the person to read and tick. Nothing is written.
+def look(root: Path, name: str, pages: list[str]) -> dict:
+    """What each page would give, line by line, for the person to read and tick. A project brings its pages
+    (:func:`_project_pages`); any other page picked is ticked, a person too. Nothing is written.
     ``{title, pages: [{id, name, type, ticked, more, lines: [...]}], morePages, password}``."""
     bank, sources, held, names = _held(root, name)
-    picked = _project_pages(bank, project) if project else [(p, True) for p in pages or []]
-    over = max(0, len(picked) - MOST_PAGES)
-    ticked = dict(picked[:MOST_PAGES])
+    ticked: dict[str, bool] = {}
+    for page in _check(bank, pages):
+        inside = _project_pages(bank, page) if _type(bank, page) == "project" else [(page, True)]
+        for found, tick in inside:
+            ticked[found] = tick or ticked.get(found, False)
+    over = max(0, len(ticked) - MOST_PAGES)
+    ticked = dict(list(ticked.items())[:MOST_PAGES])
     out = []
     for page in _check(bank, list(ticked)):
         lines, more = _lines(bank, page, sources, held, names)
@@ -370,8 +378,10 @@ def _given(line: Line, picked: dict[str, str], names: dict[str, str]) -> dict:
     claim = line.claim
     if claim is not None and claim.predicate:
         node = claim.object_kind == "node"
-        out["fact"] = {"predicate": claim.predicate, "object": names.get(claim.object, claim.object) if node else claim.object,
-                       "page": claim.object if node and claim.object in picked else None}
+        value = str(names.get(claim.object, claim.object) if node else claim.object)
+        if value.casefold() in line.text.casefold():      # only what the person read: never a value the words leave out
+            out["fact"] = {"predicate": claim.predicate, "object": value,
+                           "page": claim.object if node and claim.object in picked else None}
     return {k: v for k, v in out.items() if v is not None}
 
 

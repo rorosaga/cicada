@@ -40,6 +40,7 @@ struct ProjectPageView: View {
     @State private var eventsShown = Self.eventsAtOnce
     @State private var addingInfluence = false
     @State private var addingPage = false
+    @State private var sharing: ShareModel?
     @State private var taken: [ProjectMemories.Taken] = []
     /// The one group of memories the person asked for whole.
     @State var memoryGroup: ProjectMemoryGroup?
@@ -121,6 +122,9 @@ struct ProjectPageView: View {
                 .map { (id: $0.id, name: $0.name, type: $0.type.rawValue) }) { url, what, entity, how, note in
                 Task { await change(.addInfluence(id: projectId, url: url, what: what, entity: entity, how: how, note: note)) }
             }
+        }
+        .sheet(isPresented: Binding(get: { sharing != nil }, set: { if !$0 { sharing = nil } })) {
+            if let sharing { ShareSheet(model: sharing) { self.sharing = nil } }
         }
         .sheet(isPresented: $addingPage) {
             AddProjectPageSheet(candidates: attachCandidates) { c in
@@ -231,6 +235,7 @@ struct ProjectPageView: View {
                 Menu {
                     Button(Copy.ProjectPages.rename) { rename(name) }.disabled(blocked)
                     Button(Copy.Projects.openCard) { openEntity(projectId) }
+                    Button(Copy.Share.menu) { sharing = ShareModel(pages: [projectId], calls: .live(bank: store.bank)) }
                     if let t, t.project.mine {
                         Divider()
                         Button(t.project.finishedOn == nil ? Copy.ProjectPages.markFinished : Copy.ProjectPages.reopen) {

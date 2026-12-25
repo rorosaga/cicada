@@ -68,6 +68,21 @@ not know is named, never dropped in silence. Exports from before this file open 
 objects and refs from their `.git`, never its config or hooks. The two Macs do not stay in step afterwards, and the sheet
 says so. There is no command-line form.
 
+**Pages for someone else** (proposed ruling, `TODO.md`; G279; `api/services/for_someone.py`). `POST
+/banks/{name}/export/for-someone/look {pages}` answers every line those pages would give, a project standing for its
+pages (people, saves and proposed pages unticked): the paragraphs, the key facts and the current facts, each with its day
+and a state. `go`: the person's own to give, meaning a fact they said or wrote, or a line whose every conversation is
+between them and their AI apps. `others`: somebody else said or wrote it (a message, a meeting, an invite, a saved page,
+a paste). `unsourced`: no conversation is on record. `never`: a password, card, ID, phone number or a locked note's
+words; only its kind is answered, never the words, and no request moves it. `POST …/export/for-someone {to, lines,
+password}` takes the ids of the lines the person left ticked, works them out again from the memory and refuses all of it
+(409 `changed`) when one is no longer there, so what was read is what goes. The file is a `.cicada` for `someone`:
+`pages.json` and `contents.json`, sealed like the one above, or as `memory.zip` when `password` is null. Never a
+conversation or its id, an earlier version, or a page nobody picked beyond its name. A fact carries the person's quote
+when it is their own and short, and its value only when the line says it. `$CICADA_HOME/given/<memory id>.json`
+(`given_away.py`) keeps to whom, when and which page and conversation ids, no words, so a later Delete can say whose copy
+stays; it goes with its memory. Until receiving is built, opening one answers that a newer Cicada is needed.
+
 **One door for conversations** (G281 stage 2, slice 1; `api/services/private_store.py`). Every read, listing and write
 of a conversation goes through `private_store`, so a later slice can seal them behind it; until then each call does what
 the code it replaced did, byte for byte. A conversation is still named by `<memory>/episodes/<id>.md` (ids, citations by

@@ -67,16 +67,15 @@ async def export_for_my_mac(name: str, request: Request, settings: Settings = De
 
 @router.post("/banks/{name}/export/for-someone/look")
 async def look_for_someone(name: str, request: Request, settings: Settings = Depends(get_settings)):
-    """``{"project": "<id>"}`` or ``{"pages": ["<id>", …]}`` in; every line those pages would give out, each saying
+    """``{"pages": ["<id>", …]}`` in, a project standing for its pages; every line they would give out, each saying
     whether it goes, waits for a tick or never goes (`for_someone.look`). Nothing is written."""
     only_here(request, HERE)
     body = await _body(request)
-    project, pages = body.get("project"), body.get("pages")
-    if not isinstance(project, str) and not (isinstance(pages, list) and all(isinstance(p, str) for p in pages)):
-        raise HTTPException(400, "Say which project or which pages.")
+    pages = body.get("pages")
+    if not isinstance(pages, list) or not all(isinstance(p, str) for p in pages):
+        raise HTTPException(400, "Say which pages.")
     try:
-        return await run_in_threadpool(lambda: for_someone.look(
-            settings.memory_root, name, project=project if isinstance(project, str) else None, pages=pages))
+        return await run_in_threadpool(lambda: for_someone.look(settings.memory_root, name, pages))
     except bank_registry.UnknownBank as exc:
         raise HTTPException(404, str(exc))
     except memory_file.FileRefused as exc:

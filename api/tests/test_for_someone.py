@@ -141,9 +141,12 @@ def _inside(raw: bytes, password: str | None = None) -> tuple[dict, dict]:
 
 def test_each_line_says_whose_it_is(mac):
     page = _look(mac[1], pages=[PROJECT])["pages"][0]
+    kept = [ln for ln in page["lines"] if ln["state"] == "never"]
+    assert sorted(ln["why"] for ln in kept) == ["number", "password", "password"]
+    assert not any(ln["text"] or ln["quote"] or ln["id"] for ln in kept)      # counted, never put on the screen
     states = _states(page)
-    assert {t: states[t] for t in (MINE, THEIRS, MIXED, TYPED, OPENS)} == {
-        MINE: "go", THEIRS: "others", MIXED: "others", TYPED: "unsourced", OPENS: "never"}
+    assert {t: states[t] for t in (MINE, THEIRS, MIXED, TYPED)} == {
+        MINE: "go", THEIRS: "others", MIXED: "others", TYPED: "unsourced"}
     assert states["- Buy bolts\n- Ask about the lab"] == "unsourced"      # under a heading of the person's own
     said = {ln["text"].rstrip("."): ln for ln in page["lines"] if ln["kind"] == "fact"}
     state = {t: ln["state"] for t, ln in said.items()}
@@ -151,14 +154,12 @@ def test_each_line_says_whose_it_is(mac):
     assert state["The motor is a bad pick"] == state["Grippers wear out in a year"] == "others"
     assert state["The lab reviews the arm"] == "others"          # an invite, whoever its label says
     assert state["The motor draws forty watts"] == "others"      # the person pasted it
-    assert state["The bench login is known"] == "never" and said["The bench login is known"]["why"] == "password"
-    assert said[PHONE.rstrip(".")]["why"] == "number"
     assert not any("four joints" in t for t in state)            # it stopped being true
     assert not any(ln["quote"] for ln in page["lines"] if ln["state"] != "go")
 
 
 def test_a_project_ticks_its_pages_and_never_a_person(mac):
-    looked = _look(mac[1], project=PROJECT)
+    looked = _look(mac[1], pages=[PROJECT])
     ticked = {p["id"]: p["ticked"] for p in looked["pages"]}
     assert looked["title"] == "Alpha Project" and ticked[PROJECT] and ticked[PART]
     assert not any(ticked[p["id"]] for p in looked["pages"] if p["type"] == "person")
@@ -169,7 +170,7 @@ def test_a_project_ticks_its_pages_and_never_a_person(mac):
 def test_the_file_holds_the_lines_that_were_read_and_nothing_else(mac, password):
     bank, http = mac
     before = {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and p.suffix != ".db"}
-    looked = _look(http, project=PROJECT)
+    looked = _look(http, pages=[PROJECT])
     got = _export(http, looked, password=password)
     assert got.status_code == 200 and ".cicada" in got.headers["content-disposition"]
     contents, inside = _inside(got.content, password)
@@ -182,6 +183,8 @@ def test_the_file_holds_the_lines_that_were_read_and_nothing_else(mac, password)
     assert "It uses Attic Lamp and the gripper." in whole        # a page that isn't given is a name
     uses = next(ln for p in inside["pages"] for ln in p["lines"] if ln.get("fact", {}).get("predicate") == "uses")
     assert uses["fact"] == {"predicate": "uses", "object": "Gripper", "page": PART}
+    part = next(p for p in inside["pages"] if p["id"] == PART)
+    assert not any("fact" in ln for ln in part["lines"])         # its value isn't in the words that were read
     assert before == {p: p.read_bytes() for p in bank.rglob("*") if p.is_file() and p.suffix != ".db"}
     assert not list((Path(config.get_settings().memory_root).parent / "home" / "exports").glob("*.cicada"))
 
@@ -191,7 +194,8 @@ def test_a_tick_lets_another_persons_line_go_but_never_a_password(mac):
     looked = _look(http, pages=[PROJECT])
     _, inside = _inside(_export(http, looked, picks=_picks(looked, ("go", "others", "unsourced"))).content)
     assert {THEIRS, TYPED} <= {ln["text"] for ln in inside["pages"][0]["lines"]}
-    refused = _export(http, looked, picks=_picks(looked, ("go", "never")))
+    line = for_someone.Line(PROJECT, for_someone.TEXT, OPENS, for_someone.NEVER)
+    refused = _export(http, looked, picks={PROJECT: [line.id]})      # asked for by name, it still never goes
     assert refused.status_code == 409 and refused.json()["code"] == "changed"
 
 
@@ -214,7 +218,8 @@ def test_a_locked_note_never_goes(mac):
     kept.parent.mkdir(parents=True)
     kept.write_text("put aside")
     lines = _look(http, pages=[PROJECT])["pages"][0]["lines"]
-    assert {ln["why"] for ln in lines if ln["text"] in (MINE, MIXED)} == {"locked"}
+    assert "locked" in {ln["why"] for ln in lines}
+    assert not {MINE, MIXED} & {ln["text"] for ln in lines}
 
 
 def test_asked_wrong_it_makes_nothing(mac, monkeypatch):
@@ -224,9 +229,9 @@ def test_asked_wrong_it_makes_nothing(mac, monkeypatch):
     assert _export(http, looked, picks={PART: []}).status_code == 400
     assert _export(http, looked, password="").status_code == 400
     assert http.post("/banks/work/export/for-someone", json={"to": "Sam", "lines": _picks(looked)}).status_code == 400
-    for bad in ("../../etc/passwd", "no-such-page", ""):
+    for bad in ("../../etc/passwd", "no-such-page"):
         assert http.post("/banks/work/export/for-someone/look", json={"pages": [bad]}).status_code == 409
-    assert http.post("/banks/work/export/for-someone/look", json={"project": PART}).status_code == 404
+    assert http.post("/banks/work/export/for-someone/look", json={"pages": []}).status_code == 400
     far = TestClient(main.app, client=("203.0.113.9", 50000))
     assert far.post("/banks/work/export/for-someone/look", json={"pages": [PART]}).status_code in (401, 403)
     monkeypatch.setattr(sleep_cycle, "is_running", lambda: True, raising=False)

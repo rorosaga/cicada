@@ -200,7 +200,7 @@ struct PrivacyView: View {
             }, onPair: {
                 chosenExport = { router?.openSettings(.devices) }
                 pendingExport = nil
-            })
+            }, candidates: bank.active ? ProjectAttachModel.candidates(nodes: store.graph.value?.nodes ?? [], media: []) : [])
         }
         .sheet(item: $pendingDelete) { bank in
             BankDeleteSheet(bank: bank) { pendingDelete = nil } onDelete: { trash(bank) }
