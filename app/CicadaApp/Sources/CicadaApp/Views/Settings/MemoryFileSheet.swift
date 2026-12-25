@@ -11,18 +11,29 @@ final class MemoryFileCenter {
     nonisolated static let fileExtension = "cicada"
     static let shared = MemoryFileCenter()
 
-    struct Request: Identifiable, Equatable {
+    /// One file being opened. Its model lives here and not in the sheet: SwiftUI may build a sheet more than once, and a
+    /// second model would send the whole memory again and leave that copy waiting.
+    struct Request: Identifiable {
         let id = UUID()
-        let url: URL
+        let model: MemoryFileModel
+        var url: URL { model.url }
     }
 
     var request: Request?
+    private let calls: MemoryFileCalls
+
+    init(calls: MemoryFileCalls = .live) { self.calls = calls }
+
+    /// The one already on screen is finished first.
+    private func ask(_ url: URL) {
+        if request == nil { request = Request(model: MemoryFileModel(url: url, calls: calls)) }
+    }
 
     nonisolated static func isMemory(_ url: URL) -> Bool { url.isFileURL && url.pathExtension.lowercased() == fileExtension }
 
     /// Takes the first memory among `urls` and answers with the rest, which are someone else's to read.
     func take(_ urls: [URL]) -> [URL] {
-        if let mine = urls.first(where: Self.isMemory) { request = Request(url: mine) }
+        if let mine = urls.first(where: Self.isMemory) { ask(mine) }
         return urls.filter { !Self.isMemory($0) }
     }
 
@@ -33,7 +44,7 @@ final class MemoryFileCenter {
             .compactMap { $0 }
         panel.directoryURL = IntakePicker.startFolder
         panel.message = Copy.MemoryFile.pickerMessage
-        if panel.runModal() == .OK, let url = panel.url { request = Request(url: url) }
+        if panel.runModal() == .OK, let url = panel.url { ask(url) }
     }
 }
 
@@ -65,6 +76,9 @@ final class MemoryFileModel {
     var password = ""
     private let calls: MemoryFileCalls
     private var held: String?
+    private var started = false
+    /// The step under way. Closing waits for it: a file that lands after Cancel would stay behind.
+    private var step: Task<Void, Never>?
 
     init(url: URL, phase: Phase = .reading, calls: MemoryFileCalls = .live) {
         self.url = url
@@ -72,20 +86,31 @@ final class MemoryFileModel {
         self.calls = calls
     }
 
+    /// Once, however often the sheet appears, and not stopped by its going away.
     func start() async {
-        guard phase == .reading else { return }
-        do {
-            let look = try await calls.send(url)
-            held = look.id
-            if look.sealed { phase = .locked(look, problem: nil) } else { await open(look) }
-        } catch {
-            phase = .failed(Self.why(error))
+        guard !started, phase == .reading else { return }
+        started = true
+        await run { [self] in
+            do {
+                let look = try await calls.send(url)
+                held = look.id
+                if look.sealed { phase = .locked(look, problem: nil) } else { await open(look) }
+            } catch {
+                phase = .failed(Self.why(error))
+            }
         }
     }
 
     func unlock() async {
         guard case .locked(let look, _) = phase, !password.isEmpty else { return }
-        await open(look)
+        phase = .opening
+        await run { [self] in await open(look) }
+    }
+
+    private func run(_ work: @escaping @MainActor () async -> Void) async {
+        let task = Task { await work() }
+        step = task
+        await task.value
     }
 
     private func open(_ look: MemoryFileLook) async {
@@ -101,6 +126,7 @@ final class MemoryFileModel {
 
     /// Closed before anything was chosen: the waiting file goes. One handed on is no longer this sheet's.
     func close() async {
+        await step?.value
         if let held { await calls.drop(held) }
         held = nil
     }
@@ -271,24 +297,32 @@ struct MemoryFileSheet: View {
 struct MemoryFileHost: ViewModifier {
     let store: Store
     @State private var center = MemoryFileCenter.shared
-    @State private var bringingIn: MemoryFileOpened?
+    @State private var bringingIn: BringingIn?
     @State private var next: MemoryFileOpened?
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $center.request, onDismiss: { bringingIn = next; next = nil }) { request in
-                MemoryFileSheet(model: MemoryFileModel(url: request.url), onUse: use, onBringIn: { file in
+            .sheet(item: $center.request, onDismiss: {
+                bringingIn = next.map { BringingIn(id: $0.id, model: BringInModel(file: $0.id, name: $0.name)) }
+                next = nil
+            }) { request in
+                MemoryFileSheet(model: request.model, onUse: use, onBringIn: { file in
                     next = file
                     center.request = nil
                 }, onClose: { center.request = nil })
                 .id(request.id)
             }
-            .sheet(item: $bringingIn) { file in
-                BringInSheet(model: BringInModel(file: file.id, name: file.name)) {
+            .sheet(item: $bringingIn) { one in
+                BringInSheet(model: one.model) {
                     bringingIn = nil
                     Task { await store.refresh(Set(SyncDomain.allCases)) }
                 }
             }
+    }
+
+    private struct BringingIn: Identifiable {
+        let id: String
+        let model: BringInModel
     }
 
     /// The same serialized switch as every other change of memory: an answer on its way lands in the one it was made in.
@@ -297,5 +331,3 @@ struct MemoryFileHost: ViewModifier {
                                        roster: { $0 })
     }
 }
-
-extension MemoryFileOpened: Identifiable {}

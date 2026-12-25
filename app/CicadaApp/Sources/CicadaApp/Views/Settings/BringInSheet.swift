@@ -25,6 +25,7 @@ final class BringInModel {
     var ticked: Set<String> = []
     private let api: APIClient
     private var mergeId: String?
+    private var begun = false
 
     init(device: String, name: String, api: APIClient = .shared) {
         self.device = device; self.file = nil; self.name = name; self.api = api
@@ -59,6 +60,13 @@ final class BringInModel {
     private static func quoted(_ text: String?) -> String {
         let data = try? JSONSerialization.data(withJSONObject: [text ?? "The bring-in stopped."])
         return data.flatMap { String(data: $0, encoding: .utf8) }.map { String($0.dropFirst().dropLast()) } ?? "\"\""
+    }
+
+    /// The first plan, once however often the sheet appears: a file is there for one plan only (G279).
+    func begin() async {
+        guard !begun, case .planning(step: nil) = phase else { return }
+        begun = true
+        await plan()
     }
 
     func plan() async {
@@ -122,7 +130,7 @@ struct BringInSheet: View {
         .frame(width: CicadaTheme.scaled(520), alignment: .leading)
         .background(CicadaTheme.bgBase)
         // Only a fresh sheet asks the server; a sheet seeded with a phase (a render) draws it as it is.
-        .task { if case .planning(step: nil) = model.phase { await model.plan() } }
+        .task { await model.begin() }
         .interactiveDismissDisabled(model.phase == .applying)
     }
 

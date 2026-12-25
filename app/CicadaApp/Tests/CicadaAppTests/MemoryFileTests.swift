@@ -57,6 +57,32 @@ final class MemoryFileTests: XCTestCase {
         XCTAssertEqual(calls.dropped, [look.id])
     }
 
+    /// Seen in the real app: the sheet's task ran twice and sent the memory twice; the second copy stayed behind.
+    func testTheFileIsSentOnceAndCancelWhileItIsSentLeavesNothing() async {
+        let calls = Calls()
+        var sent = 0
+        var arrive: CheckedContinuation<Void, Never>?
+        let look = look
+        let center = MemoryFileCenter(calls: MemoryFileCalls(
+            send: { _ in sent += 1; await withCheckedContinuation { arrive = $0 }; return look },
+            open: { _, _ in throw CancellationError() }, drop: { calls.dropped.append($0) }))
+        _ = center.take([URL(fileURLWithPath: "/tmp/a.cicada")])
+        let m = center.request!.model
+        _ = center.take([URL(fileURLWithPath: "/tmp/b.cicada")])
+        XCTAssertTrue(center.request!.model === m, "the one on screen is finished first")
+        let first = Task { await m.start() }
+        while arrive == nil { await Task.yield() }
+        await m.start()
+        let closed = Task { await m.close() }
+        await Task.yield()
+        XCTAssertEqual(calls.dropped, [])
+        arrive?.resume()
+        await first.value
+        await closed.value
+        XCTAssertEqual(sent, 1)
+        XCTAssertEqual(calls.dropped, [look.id])
+    }
+
     func testAnOpenExportIsOpenedWithNoPasswordAndADamagedOneSaysSo() async {
         let calls = Calls()
         var plain = look
