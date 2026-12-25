@@ -11,6 +11,7 @@ Status, in order: `proposed` → `building` (a branch exists) → `PR #n` (open 
 
 | ID | Feature | Status | PR | Updated |
 |---|---|---|---|---|
+| [G279](memory-evolution.md#g279) | Opening what somebody else sent: every line can be read first, the person says who it is from, it stays marked as that person's words, changes nothing of theirs and can be undone whole. Draft: waits on the owner's answer | PR #1654 | [#1654](https://github.com/rorosaga/cicada/pull/1654) | 2026-12-25 |
 | [G279](memory-evolution.md#g279) | Pages for someone else: a project or pages the person picks, never a conversation; what others said waits for a tick, passwords and numbers never go, and every line can be read first. Draft: waits on the owner's answer | PR #1653 | [#1653](https://github.com/rorosaga/cicada/pull/1653) | 2026-12-25 |
 | [G279](memory-evolution.md#g279) | An export asks who it is for. For the person's other Mac: one `.cicada` file with everything in it, always behind a password; a new Mac opens it as its memory, a Mac in use brings it in and can undo it. Draft: waits on the owner's answer | PR #1652 | [#1652](https://github.com/rorosaga/cicada/pull/1652) | 2026-12-25 |
 | [G279](memory-evolution.md#g279) | An export leaves the history out unless asked, masks what is likely a password, card or ID, and its sheet says what is inside and how many are masked. Draft: waits on the owner's answer | PR #1650 | [#1650](https://github.com/rorosaga/cicada/pull/1650) | 2026-12-25 |
